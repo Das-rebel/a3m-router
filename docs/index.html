@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A3M Router — documentation</title>
+  <meta name="description" content="Documentation index for the A3M Router OpenAI-compatible multi-provider routing gateway.">
+</head>
+<body>
+  <h1>A3M Router — documentation</h1>
+
+  <p>
+    This directory holds the documentation for the A3M Router gateway: an OpenAI-compatible
+    HTTP server that routes requests across configured providers. It is the source for the
+    GitHub Pages site of this repository.
+  </p>
+
+  <h2>Start here</h2>
+  <ul>
+    <li><a href="../README.md">README</a> — install, run and configure the gateway</li>
+    <li><a href="API.md">API reference</a> — the HTTP API surface</li>
+    <li><a href="CONFIGURATION.md">Configuration</a> — every environment variable</li>
+    <li><a href="QUICK_START.md">Quick start</a> — first request</li>
+    <li><a href="provider-catalogue.md">Provider catalogue</a> — providers and their support levels</li>
+    <li><a href="BENCHMARK.md">Benchmark</a> — measured numbers and the artifacts behind them</li>
+  </ul>
+
+  <h2>Run it</h2>
+  <pre><code>npm ci
+npm run build
+npm start                 # listens on 127.0.0.1:8787
+</code></pre>
+  <p>
+    Every endpoint except <code>GET /health</code> requires
+    <code>Authorization: Bearer $A3M_API_KEY</code> when a key is configured; a non-loopback
+    bind without a key refuses to start.
+  </p>
+</body>
+</html>
