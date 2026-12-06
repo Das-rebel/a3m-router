@@ -194,6 +194,11 @@ export class CostAnalytics {
 
   // ---- Savings ----
 
+  /**
+   * Compare recorded costs against a baseline provider's rates.
+   * `baselineProvider` must be a key of BASELINE_COSTS; an unrecognized name
+   * falls back to the gpt-4o baseline (documented default, not a request price).
+   */
   getSavings(baselineProvider: string = 'gpt-4o'): SavingsReport {
     const baseline = BASELINE_COSTS[baselineProvider] || { input: 2.50, output: 10.00 };
     let totalActual = 0;

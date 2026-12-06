@@ -26,8 +26,8 @@ export type ProviderType = 'api' | 'cli' | 'local';
 export type ProviderStrategy = 'aggressive' | 'balanced' | 'conservative';
 
 export interface ProviderCost {
-  input: number;  // per 1M tokens
-  output: number; // per 1M tokens
+  input: number;  // USD per 1M tokens
+  output: number; // USD per 1M tokens
 }
 
 export interface ProviderDefinition {
@@ -36,7 +36,26 @@ export interface ProviderDefinition {
   baseUrl: string;
   apiKeyEnv: string;
   models: string[];
+  /**
+   * @deprecated DEPRECATED NAME — misnomer kept for public API compatibility.
+   * The values are USD per 1,000,000 tokens (NOT per 1K), as the old
+   * `// per 1M tokens` comment already said. Use `costPerMillion` (same
+   * object) or src/utils/costCalc.ts for all cost arithmetic.
+   */
   costPerK: ProviderCost;
+  /**
+   * Documented alias of `costPerK` — the SAME object under a correct name.
+   * Values are USD per 1M tokens. Built-in providers get this backfilled to
+   * reference the identical object as `costPerK`.
+   */
+  costPerMillion?: ProviderCost;
+  /**
+   * Where the prices came from (e.g. "manually configured estimates" for the
+   * built-in table — these are NOT verified live prices).
+   */
+  pricingSource?: string;
+  /** ISO date the prices were last verified against the provider (unset = unverified). */
+  pricingVerified?: string;
   tier: ProviderTier;
   format: ProviderFormat;
   type: ProviderType;
@@ -1794,8 +1813,25 @@ export const DEFAULT_PROVIDERS: Record<string, ProviderDefinition> = {
 // RUNTIME STATE
 // ============================================================
 
+/**
+ * Provenance of the built-in price table: these values are manually
+ * configured estimates, NOT verified live provider prices. Set on every
+ * built-in provider below; `pricingVerified` is intentionally left unset
+ * (unset = never verified).
+ */
+export const BUILTIN_PRICING_SOURCE = 'manually configured estimates';
+
 let _registeredProviders: Record<string, ProviderDefinition> = { ...DEFAULT_PROVIDERS };
 let _configLoaded = false;
+
+// Backfill documented metadata onto the built-in table:
+// - `costPerMillion` aliases `costPerK` (same object; the values were always
+//   USD per 1M tokens — `costPerK` is a misnomer kept for API compatibility).
+// - `pricingSource` marks the table as manually configured estimates.
+for (const provider of Object.values(DEFAULT_PROVIDERS)) {
+  provider.costPerMillion = provider.costPerK;
+  provider.pricingSource = BUILTIN_PRICING_SOURCE;
+}
 
 // ============================================================
 // CONFIGURATION LOADING
@@ -1863,6 +1899,17 @@ export function loadConfig(configPath?: string): Record<string, ProviderDefiniti
   }
 
   return _registeredProviders;
+}
+
+/**
+ * Current provider catalogue (built-ins + runtime-registered, including any
+ * providers merged by a previous loadConfig()). Unlike getAvailableProviders(),
+ * this does NOT trigger config loading or filesystem access, so it is safe
+ * for pure lookups (e.g. cost rate resolution) and in tests.
+ * Returns a shallow copy; the provider objects themselves are shared.
+ */
+export function getProviderCatalogSnapshot(): Record<string, ProviderDefinition> {
+  return { ..._registeredProviders };
 }
 
 export function getAvailableProviders(): Record<string, ProviderDefinition> {

@@ -10,6 +10,7 @@ import { RouteContext } from '../router';
 import { resolveModel } from '../modelMapper';
 import { costTracker } from '../state';
 import { recordRequest, recordProviderError, recordActiveRequest } from '../metrics';
+import { calculateCost, findRatesForModel, TokenUsage } from '../../utils/costCalc';
 
 // ============================================================
 // TYPES (local, matching OpenAI API)
@@ -74,7 +75,17 @@ export async function handleChatCompletions(
 ): Promise<void> {
   recordActiveRequest(1);
 
-  const body = await readBody(req);
+  let body: string;
+  try {
+    body = await readBody(req);
+  } catch (err: unknown) {
+    // Body read failed (aborted request, or a limit error surfaced by the
+    // shared reader). Always release the active-request gauge.
+    recordActiveRequest(-1);
+    const message = err instanceof Error ? err.message : String(err);
+    if (!res.headersSent) errorResponse(res, 400, message, 'invalid_request_error');
+    return;
+  }
   let request: ChatRequest;
 
   try {
@@ -133,9 +144,19 @@ export async function handleChatCompletions(
     );
 
     const latencyMs = Date.now() - startTime;
-    const inputCost = (result.usage.prompt_tokens / 1000) * usedMapping.costPerK.input;
-    const outputCost = (result.usage.completion_tokens / 1000) * usedMapping.costPerK.output;
-    const totalCost = inputCost + outputCost;
+
+    // Cost accounting (canonical module: USD per 1M tokens).
+    // (a) provider-reported actual usage -> TokenUsage
+    // (b) calculated cost from configured rates for the provider/model
+    //     actually used (after fallback). When pricing is unknown the result
+    //     is flagged known:false with total 0 — never a guessed rate.
+    const usage: TokenUsage = {
+      inputTokens: result.usage.prompt_tokens,
+      outputTokens: result.usage.completion_tokens,
+    };
+    const rates = findRatesForModel(usedMapping.providerId, usedMapping.model);
+    const cost = calculateCost(usage, rates);
+    const totalCost = cost.total;
 
     costTracker.record(usedMapping.providerId, usedMapping.model, result.usage.prompt_tokens, result.usage.completion_tokens);
 
@@ -156,11 +177,16 @@ export async function handleChatCompletions(
       durationMs: latencyMs,
       tokensIn: result.usage.prompt_tokens,
       tokensOut: result.usage.completion_tokens,
-      cost: totalCost,
+      // Omit when pricing is unknown so unknown cost is never counted as spend.
+      ...(cost.known ? { cost: totalCost } : {}),
       model,
     });
 
-    console.log(`[a3m-router] ${requestId} chat model=${model}→${usedMapping.providerId}/${usedMapping.model} latency=${latencyMs}ms tokens=${result.usage.total_tokens} cost=$${totalCost.toFixed(6)}`);
+    // cost is USD (calculated from configured per-million rates).
+    const costLabel = cost.known
+      ? `$${totalCost.toFixed(6)} USD`
+      : 'unknown (no pricing configured; not counted as spend)';
+    console.log(`[a3m-router] ${requestId} chat model=${model}→${usedMapping.providerId}/${usedMapping.model} latency=${latencyMs}ms tokens=${result.usage.total_tokens} cost=${costLabel}`);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     const latencyMs = Date.now() - startTime;

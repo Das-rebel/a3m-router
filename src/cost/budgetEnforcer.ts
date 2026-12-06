@@ -7,6 +7,12 @@
  * - Emit alerts at configurable thresholds (50%, 80%, 100%)
  * - Support hard cap (reject requests) or soft cap (warn only)
  * - In-memory storage (Redis backup can be added later)
+ *
+ * UNIT: all monetary values in this module (monthlyLimit, spent, remaining,
+ * additionalCost, cost) are USD — the same unit produced by
+ * calculateCost() in src/utils/costCalc.ts. Callers MUST pass the
+ * `total` of a `known` CostResult (unknown-pricing results with total 0
+ * must not be recorded as spend). No internal unit conversion happens here.
  */
 
 import { EventEmitter } from 'events';
@@ -17,16 +23,16 @@ import { EventEmitter } from 'events';
 
 export interface BudgetConfig {
   apiKey: string;
-  monthlyLimit: number;        // in cents
+  monthlyLimit: number;        // USD per calendar month
   alertThresholds?: number[];   // e.g., [0.5, 0.8, 1.0] for 50%, 80%, 100%
   hardCap?: boolean;            // reject requests when exceeded (default: false)
 }
 
 export interface SpendRecord {
   apiKey: string;
-  spent: number;                // cents
-  budget: number;               // cents
-  remaining: number;            // cents
+  spent: number;                // USD
+  budget: number;               // USD
+  remaining: number;            // USD
   resetDate: Date;
   alertEmitted: Set<number>;     // track which thresholds have fired
 }
@@ -102,7 +108,7 @@ export class BudgetEnforcer extends EventEmitter {
   /**
    * Check if a request is allowed within budget
    * @param apiKey - The API key making the request
-   * @param additionalCost - The cost of the request in cents
+   * @param additionalCost - The cost of the request in USD (calculateCost().total)
    * @returns BudgetCheckResult with allowed status and remaining budget
    */
   checkBudget(apiKey: string, additionalCost: number): BudgetCheckResult {
@@ -126,7 +132,7 @@ export class BudgetEnforcer extends EventEmitter {
       if (config.hardCap) {
         return {
           allowed: false,
-          reason: `Budget exceeded. Spent: ${record.spent} cents, Budget: ${record.budget} cents, Additional: ${additionalCost} cents`,
+          reason: `Budget exceeded. Spent: ${record.spent} USD, Budget: ${record.budget} USD, Additional: ${additionalCost} USD`,
           remaining: record.remaining,
         };
       }
@@ -137,7 +143,7 @@ export class BudgetEnforcer extends EventEmitter {
         spent: record.spent,
         budget: record.budget,
         remaining: record.remaining,
-        message: `Soft cap: Budget would be exceeded by ${projectedSpend - record.budget} cents`,
+        message: `Soft cap: Budget would be exceeded by ${projectedSpend - record.budget} USD`,
       });
     }
 
@@ -152,7 +158,7 @@ export class BudgetEnforcer extends EventEmitter {
   /**
    * Record spend for an API key
    * @param apiKey - The API key that incurred the cost
-   * @param cost - The cost in cents
+   * @param cost - The cost in USD (calculateCost().total from a known result)
    */
   recordSpend(apiKey: string, cost: number): void {
     // Auto-initialize if no budget set
@@ -347,7 +353,7 @@ export class BudgetExceededError extends Error {
   public readonly remaining: number;
 
   constructor(apiKey: string, spent: number, budget: number) {
-    const message = `Budget exceeded for API key ${apiKey}. Spent: ${spent} cents, Budget: ${budget} cents`;
+    const message = `Budget exceeded for API key ${apiKey}. Spent: ${spent} USD, Budget: ${budget} USD`;
     super(message);
     this.name = 'BudgetExceededError';
     this.apiKey = apiKey;
