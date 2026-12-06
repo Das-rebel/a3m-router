@@ -115,7 +115,11 @@ Request ─▸ Authentication (A3M_API_KEY) ─▸ Body-size + schema validation
 **Routing modes** (set via `model`):
 - `model="auto"` — heuristic router
 - `model="jev-auto"` — ML decision head, calibrated probabilities, ~2 ms warm
-- `model="llm-bridge"` — unified facade with circuit breaking and cost budget caps
+- any configured provider/model id — routed straight to that provider
+
+`llm-bridge` ([`src/routing/llmBridge.ts`](src/routing/llmBridge.ts)) is a library facade that
+unifies routing, circuit breaking and budget caps, but it is **not** reachable through the HTTP
+gateway yet.
 
 ---
 

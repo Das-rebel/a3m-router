@@ -260,6 +260,26 @@ describe('docs truthfulness: endpoint mentions match the route table', () => {
     expect(violations, violations.join('\n')).toEqual([]);
   });
 
+  it('every model="..." mode mentioned in the docs is handled by the server', () => {
+    // A README that advertises a routing mode the gateway does not implement
+    // is a false claim, so the modes are checked against the request path.
+    const serverSrc = ['src/server/router.ts', 'src/server/proxyServer.ts', 'src/server/modelMapper.ts']
+      .map((f) => readFileSync(join(REPO_ROOT, f), 'utf-8'))
+      .join('\n');
+    const violations: string[] = [];
+    for (const file of endpointFiles) {
+      const rel = relative(REPO_ROOT, file);
+      const text = readFileSync(file, 'utf-8');
+      for (const m of text.matchAll(/model="([^"]{1,40})"/g)) {
+        const mode = m[1];
+        if (!serverSrc.includes(`"${mode}"`) && !serverSrc.includes(`'${mode}'`)) {
+          violations.push(`${rel}: model="${mode}" is not handled by the server`);
+        }
+      }
+    }
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
   it('the gate catches deliberately bad strings (sanity check)', () => {
     const bad = [
       'Saves 70-95% on your LLM bill',
