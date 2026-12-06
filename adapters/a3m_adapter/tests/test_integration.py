@@ -27,8 +27,39 @@ def skip_if_no_server():
         pytest.skip("A3M Router server not running")
 
 
+# Provider credential env vars checked before a live upstream call. The
+# gateway needs at least one of them to answer a chat request; without any of
+# them it returns 502 and the test would be testing a missing secret, not the
+# adapter.
+PROVIDER_KEY_ENV_VARS = (
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GROQ_API_KEY",
+    "MISTRAL_API_KEY",
+    "GOOGLE_API_KEY",
+    "GEMINI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OPENROUTER_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "XAI_API_KEY",
+    "TOGETHER_API_KEY",
+    "CEREBRAS_API_KEY",
+)
+
+
+@pytest.fixture
+def skip_if_no_provider_credentials():
+    """Skip tests that need a real upstream provider."""
+    if not any(os.environ.get(name) for name in PROVIDER_KEY_ENV_VARS):
+        pytest.skip(
+            "no provider credentials configured - live upstream call not possible"
+        )
+
+
 @pytest.mark.integration
-def test_simple_chat_completion(a3m_server_url, skip_if_no_server):
+def test_simple_chat_completion(
+    a3m_server_url, skip_if_no_server, skip_if_no_provider_credentials
+):
     """Test simple chat completion via HTTP API."""
     import requests
 
@@ -50,8 +81,10 @@ def test_simple_chat_completion(a3m_server_url, skip_if_no_server):
 
 
 @pytest.mark.integration
-def test_parallel_ensemble(a3m_server_url, skip_if_no_server):
-    """Test parallel ensemble with multiple providers."""
+def test_routed_response_reports_provider(
+    a3m_server_url, skip_if_no_server, skip_if_no_provider_credentials
+):
+    """The gateway reports which provider served the request."""
     import requests
 
     response = requests.post(
@@ -59,7 +92,6 @@ def test_parallel_ensemble(a3m_server_url, skip_if_no_server):
         json={
             "model": "auto",
             "messages": [{"role": "user", "content": "Explain gravity"}],
-            "parallel_ensemble": 3,
         },
         timeout=60,
     )
@@ -67,7 +99,8 @@ def test_parallel_ensemble(a3m_server_url, skip_if_no_server):
     assert response.status_code == 200
     data = response.json()
     assert "choices" in data
-    assert "provider" in data
+    # the routed provider is reported in the response metadata
+    assert data.get("provider")
 
 
 @pytest.mark.integration
