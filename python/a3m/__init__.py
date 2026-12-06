@@ -1,7 +1,6 @@
 """A3M Router Python SDK"""
 from .client import A3MRouter, A3MRouterError
 from .sync_client import A3MRouterSync
-from .models import RoutingDecision, CostReport
 
 __version__ = "2.2.1"
 
@@ -9,8 +8,6 @@ __all__ = [
     "A3MRouter",
     "A3MRouterSync",
     "A3MRouterError",
-    "RoutingDecision",
-    "CostReport",
     # Framework adapters
     "LangChainAdapter",
     "LlamaIndexAdapter",

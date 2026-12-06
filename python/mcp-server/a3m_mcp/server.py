@@ -1,14 +1,19 @@
 """
 A3M Router MCP Server - MCP Protocol Server for A3M Router
 
-MCP 2.0.0 compatible server that provides A3M Router functionality
+MCP-compatible server that provides A3M Router functionality
 as MCP tools for AI agents.
+
+Tools only cover endpoints the gateway actually registers
+(POST /v1/chat/completions, GET /v1/models — see
+src/server/proxyServer.ts). There is no /v1/route or /dashboard
+endpoint, so no routing-decision or cost-report tool is exposed.
 """
 
 import os
 import asyncio
 import json
-from typing import Optional, List, Any
+from typing import Any, Optional
 
 try:
     from mcp.server.lowlevel import Server
@@ -38,6 +43,10 @@ def get_router() -> "A3MRouter":
     """Get or create A3MRouter instance."""
     global _router
     if _router is None:
+        if A3MRouter is None:
+            raise RuntimeError(
+                "The 'a3m' package is not installed. Run: pip install a3m-router"
+            )
         base_url = os.environ.get("A3M_BASE_URL", "http://localhost:8787")
         api_key = os.environ.get("A3M_API_KEY", "")
         _router = A3MRouter(base_url=base_url, api_key=api_key)
@@ -47,28 +56,11 @@ def get_router() -> "A3MRouter":
 # Tool definitions
 TOOLS = [
     Tool(
-        name="a3m_route",
-        title="Route Query",
-        description="Route a query to the optimal LLM provider using A3M's adaptive routing. Returns model selection, tier, estimated cost, and reasoning.",
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "The user query to route (e.g. 'Write Python code to sort a list')",
-                },
-                "provider": {
-                    "type": "string",
-                    "description": "Optional: Force a specific provider (e.g. 'groq', 'google')",
-                },
-            },
-            "required": ["query"],
-        },
-    ),
-    Tool(
         name="a3m_chat",
         title="Chat with A3M",
-        description="Send a chat message through A3M Router's adaptive routing.",
+        description="Send a chat message through A3M Router's adaptive routing. "
+        "Returns an OpenAI-compatible completion; the provider that served it "
+        "is in the top-level 'provider' field.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -81,18 +73,9 @@ TOOLS = [
         },
     ),
     Tool(
-        name="a3m_cost_report",
-        title="Cost Report",
-        description="Get cost analytics across all providers.",
-        inputSchema={
-            "type": "object",
-            "properties": {},
-        },
-    ),
-    Tool(
         name="a3m_models",
         title="List Models",
-        description="List all available models with cost/latency info.",
+        description="List all models exposed by the A3M Router gateway.",
         inputSchema={
             "type": "object",
             "properties": {},
@@ -107,51 +90,40 @@ class A3MServer:
     def __init__(self):
         pass
 
-    async def handle_list_tools(self, request_context=None) -> ListToolsResult:
+    async def handle_list_tools(self, request_context, params=None) -> ListToolsResult:
         """Handle tools/list request."""
         return ListToolsResult(
             tools=[
                 {
                     "name": t.name,
                     "description": t.description,
-                    "inputSchema": t.inputSchema,
+                    "inputSchema": t.input_schema,
                 }
                 for t in TOOLS
             ]
         )
 
-    async def handle_call_tool(self, request_context, name: str, arguments: dict) -> CallToolResult:
+    async def handle_call_tool(self, request_context, params) -> CallToolResult:
         """Handle tools/call request."""
+        name = params.name
+        arguments = params.arguments or {}
         try:
-            if name == "a3m_route":
+            if name == "a3m_chat":
                 router = get_router()
                 query = arguments.get("query")
-                provider = arguments.get("provider")
-
-                result = router.route(query, provider=provider)
+                if not query:
+                    return CallToolResult(
+                        content=[TextContent(type="text", text="Error: 'query' is required")],
+                        isError=True,
+                    )
+                result = await router.chat(query)
                 return CallToolResult(
                     content=[TextContent(type="text", text=json.dumps(result, indent=2))]
                 )
 
-            elif name == "a3m_chat":
-                router = get_router()
-                query = arguments.get("query")
-
-                result = router.chat(query)
-                return CallToolResult(
-                    content=[TextContent(type="text", text=str(result))]
-                )
-
-            elif name == "a3m_cost_report":
-                router = get_router()
-                report = router.cost_report()
-                return CallToolResult(
-                    content=[TextContent(type="text", text=json.dumps(report, indent=2))]
-                )
-
             elif name == "a3m_models":
                 router = get_router()
-                models = router.models()
+                models = await router.models()
                 return CallToolResult(
                     content=[TextContent(type="text", text=json.dumps(models, indent=2))]
                 )
