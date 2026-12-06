@@ -61,7 +61,7 @@ interface Embedder {
 }
 
 class NomicEmbedder implements Embedder {
-  constructor(private url: string = 'http://127.0.0.1:11434/api/embeddings') {}
+  constructor(private url: string = 'http://127.0.0.1:11439/api/embeddings') {}
 
   async embed(text: string): Promise<number[]> {
     const response = await fetch(this.url, {
@@ -109,7 +109,7 @@ class OpenAIEmbedder implements Embedder {
 
 class LocalOllamaEmbedder implements Embedder {
   constructor(
-    private baseUrl: string = 'http://127.0.0.1:11434/api/embeddings',
+    private baseUrl: string = 'http://127.0.0.1:11439/api/embeddings',
     private model: string = 'nomic-embed-text'
   ) {}
 
@@ -210,14 +210,14 @@ export class SemanticCache {
         break;
       case 'local':
         this.embedder = new LocalOllamaEmbedder(
-          config.embedderUrl || 'http://127.0.0.1:11434/api/embeddings',
+          config.embedderUrl || 'http://127.0.0.1:11439/api/embeddings',
           'nomic-embed-text'
         );
         break;
       case 'nomic':
       default:
         this.embedder = new NomicEmbedder(
-          config.embedderUrl || 'http://127.0.0.1:11434/api/embeddings'
+          config.embedderUrl || 'http://127.0.0.1:11439/api/embeddings'
         );
         break;
     }

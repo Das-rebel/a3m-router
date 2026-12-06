@@ -59,7 +59,7 @@ export const DEFAULT_PROVIDERS: Record<string, ProviderDefinition> = {
   ollama: {
     id: 'ollama',
     name: 'Ollama',
-    baseUrl: 'http://127.0.0.1:11434/v1/chat/completions',
+    baseUrl: 'http://127.0.0.1:11439/v1/chat/completions',
     apiKeyEnv: '',
     models: ['llama3', 'mistral', 'qwen2', 'codellama', 'phi3', 'gemma2'],
     costPerK: { input: 0, output: 0 },

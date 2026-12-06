@@ -405,13 +405,13 @@ async function callLocalProvider(
 
   // Ollama uses /api/chat
   if (providerId === "ollama") {
-    const ollamaUrl = (baseUrl || "http://127.0.0.1:11434/api/chat").replace("/api/generate", "/api/chat");
+    const ollamaUrl = (baseUrl || "http://127.0.0.1:11439/api/chat").replace("/api/generate", "/api/chat");
     if (!isValidUrl(ollamaUrl) && !ollamaUrl.startsWith("http://127.0.0.1") && !ollamaUrl.startsWith("http://localhost")) {
       throw new Error('Invalid Ollama URL: ' + ollamaUrl);
     }
     const ollamaBody: any = { model, messages, stream: false, options: { num_predict: maxTokens } };
     if (options.tools) ollamaBody.tools = options.tools;
-    const resp = await fetch(ollamaUrl, {
+    const resp = await fetchWithGuards(ollamaUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(ollamaBody),
@@ -536,7 +536,7 @@ export async function streamProviderResponse(
 
   // Ollama streaming
   if (providerId === "ollama") {
-    streamUrl = (baseUrl || "http://127.0.0.1:11434/api/chat").replace("/api/generate", "/api/chat");
+    streamUrl = (baseUrl || "http://127.0.0.1:11439/api/chat").replace("/api/generate", "/api/chat");
     body.stream = true;
   }
 
