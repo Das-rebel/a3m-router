@@ -21,6 +21,9 @@ import { readBodyLimited, HttpBodyError, fetchWithGuards, isTimeoutError } from 
 import { getAvailableProviders, healthCheck as providerHealthCheck } from '../providers/providerConfig';
 import { costTracker, requestLogs, RequestLog } from './state';
 import { registerRoute, createRequestHandler } from './router';
+import { globalHealthManager, ProviderHealthManager } from '../routing/providerHealth';
+import { getDefaultRetryHandler, ProviderHttpError, ProviderRetryHandler } from '../routing/providerRetry';
+import { routeQuery } from '../routing/advancedRouter';
 import { handleChatCompletions } from './handlers/chatHandler';
 import { handleCompletions } from './handlers/completionsHandler';
 import { handleModels } from './handlers/modelsHandler';
@@ -182,6 +185,25 @@ export async function callProvider(
 }
 
 /**
+ * Build a ProviderHttpError from a non-ok upstream Response. The body is
+ * truncated and only the status and header NAMES/values needed by the retry
+ * policy (e.g. Retry-After) are kept — never credentials.
+ */
+async function providerHttpErrorFromResponse(resp: Response): Promise<Error> {
+  const headers: Record<string, string> = {};
+  resp.headers?.forEach((value, name) => {
+    headers[name.toLowerCase()] = value;
+  });
+  let bodySnippet = '';
+  try {
+    bodySnippet = (await resp.text()).substring(0, 200);
+  } catch {
+    // body unreadable — the status line is still enough
+  }
+  return new ProviderHttpError(resp.status, `Upstream ${resp.status}: ${bodySnippet}`, headers);
+}
+
+/**
  * Standard OpenAI-compatible API call.
  */
 async function callOpenAICompatibleProvider(
@@ -217,6 +239,14 @@ async function callOpenAICompatibleProvider(
     headers,
     body: JSON.stringify(body),
   });
+
+  // Non-2xx: raise a structured error carrying the status + headers so the
+  // retry policy can classify it (retryable 5xx/429 vs permanent 4xx) and
+  // honour Retry-After. (Previously the raw body was pushed through
+  // resp.json() and surfaced as a status-less SyntaxError/generic Error.)
+  if (!resp.ok) {
+    throw await providerHttpErrorFromResponse(resp);
+  }
 
   const data = await resp.json() as any;
 
@@ -276,6 +306,10 @@ async function callAnthropicProvider(
     },
     body: JSON.stringify(body),
   });
+
+  if (!resp.ok) {
+    throw await providerHttpErrorFromResponse(resp);
+  }
 
   const data = await resp.json() as any;
 
@@ -358,6 +392,10 @@ async function callGoogleProvider(
     body: JSON.stringify(body),
   });
 
+  if (!resp.ok) {
+    throw await providerHttpErrorFromResponse(resp);
+  }
+
   const data = await resp.json() as any;
 
   if (data.error) {
@@ -426,6 +464,9 @@ async function callLocalProvider(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(ollamaBody),
     });
+    if (!resp.ok) {
+      throw await providerHttpErrorFromResponse(resp);
+    }
     const data = await resp.json() as any;
     return {
       content: data.message?.content || "",
@@ -444,6 +485,9 @@ async function callLocalProvider(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(localBody),
   });
+  if (!resp.ok) {
+    throw await providerHttpErrorFromResponse(resp);
+  }
   const data = await resp.json() as any;
 
   if (data.error) {
@@ -463,42 +507,87 @@ async function callLocalProvider(
 // ============================================================
 
 /**
- * Stream a provider response as SSE chunks.
+ * SSE error event payload — the DOCUMENTED failure shape for streaming
+ * responses. An upstream failure must NEVER be turned into a normal
+ * assistant content chunk (e.g. "Error: ..." text): clients cannot
+ * distinguish it from a real answer. Before any byte is written the stream
+ * path returns a structured JSON error like the non-streaming path; once
+ * the stream has started, failures are reported with this event:
+ *
+ *   data: {"id":...,"object":"chat.completion.chunk","created":...,
+ *          "model":...,"error":{"message":...,"type":"upstream_error","code":...}}
+ *
+ *   data: [DONE]
  */
-export async function streamProviderResponse(
+export function sseErrorPayload(
+  requestId: string,
+  model: string,
+  message: string,
+  code: number = 502
+): Record<string, unknown> {
+  return {
+    id: requestId,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model,
+    error: { message, type: "upstream_error", code },
+  };
+}
+
+/**
+ * Emit the documented SSE error event and terminate the stream cleanly.
+ * Only valid once the SSE headers are already sent.
+ */
+export function writeSseError(
+  res: http.ServerResponse,
+  requestId: string,
+  model: string,
+  message: string,
+  code: number = 502
+): void {
+  res.write(`data: ${JSON.stringify(sseErrorPayload(requestId, model, message, code))}\n\n`);
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+/** Result of one provider streaming attempt. */
+interface StreamAttemptResult {
+  ok: boolean;
+  /** True once the SSE headers were sent — no other provider may be tried. */
+  committed: boolean;
+  error?: any;
+}
+
+/**
+ * Stream a single provider response as SSE chunks.
+ *
+ * Failure semantics:
+ *  - connect/HTTP-status failures happen BEFORE the SSE headers are written
+ *    (committed=false) so the caller can fall through to the next candidate
+ *    or answer with a structured JSON error;
+ *  - failures after the stream started are reported with the documented SSE
+ *    error event (writeSseError) — never a fake content chunk.
+ */
+async function streamFromProvider(
   res: http.ServerResponse,
   mapping: ModelMapping,
   messages: ChatMessage[],
   options: ProviderCallOptions,
   requestId: string
-): Promise<void> {
+): Promise<StreamAttemptResult> {
   const { model, baseUrl, apiKey, type, providerId } = mapping;
   const maxTokens = options.max_tokens || 1024;
 
-  // Set SSE headers (the router enforces the configured CORS policy on
-  // every writeHead, including this one).
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-  });
-
-  // Build request body
-  const body: any = { model, messages, max_tokens: maxTokens, stream: true };
-  if (options.temperature !== undefined) body.temperature = options.temperature;
-  if (options.stop) body.stop = options.stop;
-
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-
-  // Provider-specific header setup
-  if (providerId === "anthropic") {
-    headers["x-api-key"] = apiKey || "";
-    headers["anthropic-version"] = "2023-06-01";
-    // Anthropic streaming format is different but we handle it below
-  } else if (providerId === "google") {
-    // Google doesn't support SSE streaming in the same way; fall back to non-streaming
-    try {
+  try {
+    // Google doesn't support SSE streaming in the same way; buffer via the
+    // non-streaming call. Failures here are pre-commit.
+    if (providerId === "google") {
       const result = await callProvider(mapping, messages, { ...options, stream: false });
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      });
       const chunk = {
         id: requestId,
         object: "chat.completion.chunk",
@@ -517,61 +606,63 @@ export async function streamProviderResponse(
       res.write(`data: ${JSON.stringify(doneChunk)}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
-    } catch (err: any) {
-      const errorChunk = {
-        id: requestId,
-        object: "chat.completion.chunk",
-        created: Math.floor(Date.now() / 1000),
-        model,
-        choices: [{ index: 0, delta: { content: `Error: ${err.message}` }, finish_reason: "stop" }],
-      };
-      res.write(`data: ${JSON.stringify(errorChunk)}\n\n`);
-      res.write("data: [DONE]\n\n");
-      res.end();
+      return { ok: true, committed: true };
     }
-    return;
-  } else if (apiKey) {
-    headers["Authorization"] = `Bearer ${apiKey}`;
-  }
 
-  // Determine the correct URL for streaming
-  let streamUrl = baseUrl;
+    // Build request body
+    const body: any = { model, messages, max_tokens: maxTokens, stream: true };
+    if (options.temperature !== undefined) body.temperature = options.temperature;
+    if (options.stop) body.stop = options.stop;
 
-  // Anthropic streaming URL is the same but we need to set stream: true
-  if (providerId === "anthropic") {
-    body.stream = true;
-  }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
 
-  // Ollama streaming
-  if (providerId === "ollama") {
-    streamUrl = (baseUrl || "http://127.0.0.1:11439/api/chat").replace("/api/generate", "/api/chat");
-    body.stream = true;
-  }
+    // Provider-specific header setup
+    if (providerId === "anthropic") {
+      headers["x-api-key"] = apiKey || "";
+      headers["anthropic-version"] = "2023-06-01";
+    } else if (apiKey) {
+      headers["Authorization"] = `Bearer ${apiKey}`;
+    }
 
-  try {
+    // Determine the correct URL for streaming
+    let streamUrl = baseUrl;
+
+    // Anthropic streaming URL is the same but we need to set stream: true
+    if (providerId === "anthropic") {
+      body.stream = true;
+    }
+
+    // Ollama streaming
+    if (providerId === "ollama") {
+      streamUrl = (baseUrl || "http://127.0.0.1:11439/api/chat").replace("/api/generate", "/api/chat");
+      body.stream = true;
+    }
+
     if (!isValidUrl(streamUrl) && !streamUrl.startsWith("http://127.0.0.1") && !streamUrl.startsWith("http://localhost")) {
       throw new Error('Invalid stream URL: ' + streamUrl);
     }
+
     const resp = await fetchWithGuards(streamUrl, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
     });
 
+    // Non-2xx is a pre-commit failure: status + headers travel in a
+    // ProviderHttpError so the caller can retry/fall back or answer with a
+    // structured JSON error — never a fake content chunk.
     if (!resp.ok) {
-      const errText = await resp.text();
-      const errorChunk = {
-        id: requestId,
-        object: "chat.completion.chunk",
-        created: Math.floor(Date.now() / 1000),
-        model,
-        choices: [{ index: 0, delta: { content: `Error: ${resp.status} ${errText.substring(0, 200)}` }, finish_reason: "stop" }],
-      };
-      res.write(`data: ${JSON.stringify(errorChunk)}\n\n`);
-      res.write("data: [DONE]\n\n");
-      res.end();
-      return;
+      throw await providerHttpErrorFromResponse(resp);
     }
+
+    // Commit point: SSE headers go out only after a healthy upstream
+    // connection (the router enforces the configured CORS policy on every
+    // writeHead, including this one).
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    });
 
     if (!resp.body) {
       // No streaming body available; fall back to reading full response
@@ -609,7 +700,7 @@ export async function streamProviderResponse(
       res.write(`data: ${JSON.stringify(doneChunk)}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
-      return;
+      return { ok: true, committed: true };
     }
 
     // Stream the response through
@@ -710,79 +801,313 @@ export async function streamProviderResponse(
     // Ensure [DONE] is sent
     res.write("data: [DONE]\n\n");
     res.end();
+    return { ok: true, committed: true };
   } catch (err: any) {
-    const errorChunk = {
-      id: requestId,
-      object: "chat.completion.chunk",
-      created: Math.floor(Date.now() / 1000),
-      model,
-      choices: [{ index: 0, delta: { content: `Stream error: ${err.message}` }, finish_reason: "stop" }],
-    };
-    res.write(`data: ${JSON.stringify(errorChunk)}\n\n`);
-    res.write("data: [DONE]\n\n");
-    res.end();
+    if (res.headersSent) {
+      // The stream already started — report with the documented SSE error
+      // event and terminate cleanly. NEVER emit a fake content chunk.
+      const status = isTimeoutError(err) ? 504 : 502;
+      writeSseError(res, requestId, mapping.model, err.message, status);
+      return { ok: false, committed: true, error: err };
+    }
+    // Pre-commit failure — the caller may fall through to the next candidate.
+    return { ok: false, committed: false, error: err };
   }
 }
 
+/**
+ * Stream a response with the SAME provider eligibility, retry, health and
+ * failure policy as the non-streaming path (callWithFallback): candidates
+ * are tried in fallback-chain order until one commits; circuit-open
+ * providers are skipped; outcomes are recorded in the health manager.
+ *
+ * Returns the mapping of the provider that ACTUALLY served the stream, or
+ * null when every candidate failed (a structured JSON error response is
+ * written before headers, matching the non-streaming error shape).
+ */
+export async function streamProviderResponse(
+  res: http.ServerResponse,
+  mapping: ModelMapping,
+  messages: ChatMessage[],
+  options: ProviderCallOptions,
+  requestId: string,
+  execOpts?: FallbackExecOptions
+): Promise<ModelMapping | null> {
+  const health = execOpts?.health ?? globalHealthManager;
+  const retry = execOpts?.retry ?? getDefaultRetryHandler();
+  const deadline = execOpts?.deadlineMs ? Date.now() + execOpts.deadlineMs : undefined;
+
+  const chain = buildFallbackChainFromSeed(mapping, health);
+  let timeoutError: Error | null = null;
+  let lastError: any = null;
+
+  for (const candidate of chain) {
+    const key = providerHealthKey(candidate);
+    const startedAt = Date.now();
+
+    // Retry policy for the connection phase (pre-commit): only transient
+    // failures are retried, bounded by the shared deadline.
+    let attempt: StreamAttemptResult | undefined;
+    try {
+      await retry.executeWithRetry(
+        candidate.providerId,
+        async () => {
+          attempt = await streamFromProvider(res, candidate, messages, options, requestId);
+          if (!attempt.ok && !attempt.committed) {
+            throw attempt.error;
+          }
+          return true;
+        },
+        { deadline }
+      );
+    } catch (err: any) {
+      // Pre-commit failure after retries (or permanent): record and try the
+      // next candidate.
+      health.recordFailure(key, String(err?.message || err));
+      if (isTimeoutError(err) && !timeoutError) timeoutError = err;
+      lastError = err;
+      console.error(`[a3m-router] ${requestId} stream provider ${key} failed: ${err?.message || err}`);
+      if (String(err?.message || '').includes('Client disconnected')) {
+        throw err; // client is gone — do not start any further upstream spend
+      }
+      continue;
+    }
+
+    if (attempt && attempt.ok) {
+      const latencyMs = Date.now() - startedAt;
+      health.recordSuccess(key, latencyMs, 0);
+      console.log(`[a3m-router] ${requestId} stream provider=${candidate.providerId}/${candidate.model} latency=${latencyMs}ms`);
+      return candidate;
+    }
+
+    // attempt committed but reported not-ok: SSE error event already sent.
+    if (attempt && attempt.committed) {
+      health.recordFailure(key, String(attempt.error?.message || 'stream failed'));
+      return null;
+    }
+  }
+
+  // Every candidate failed before the SSE headers were sent — answer with a
+  // normal structured JSON error response (same shape as non-streaming).
+  if (lastError && String(lastError.message || '').includes('Client disconnected')) {
+    throw lastError;
+  }
+  const status = timeoutError ? 504 : 502;
+  const message = timeoutError
+    ? timeoutError.message
+    : (lastError?.message || `All providers failed for model "${mapping.model}".`);
+  jsonResponse(res, status, { error: { message, type: "upstream_error", code: status } });
+  return null;
+}
+
 // ============================================================
-// FALLBACK CHAIN
+// FALLBACK CHAIN (health-aware, deterministic)
 // ============================================================
+//
+// Request lifecycle (P1-B):
+//   route selection (modelMapper.resolveModel / advancedRouter.routeQuery)
+//     -> fallback chain build (buildFallbackChain: router intent, then
+//        remaining credentialed providers, filtered by circuit-breaker state)
+//     -> per-provider retry (ProviderRetryHandler.executeWithRetry: only
+//        transient failures retried, bounded backoff honouring Retry-After,
+//        ONE overall deadline across the whole chain)
+//     -> health update (ProviderHealthManager records success/failure for the
+//        provider/model pair that ACTUALLY served the attempt)
+//     -> fall through to the next candidate on permanent failure
+//     -> response (actual provider observable in the response metadata,
+//        the request log and the console log).
+//
+// Before this change the fallback loop ignored the router's fallback order,
+// the health/circuit state and the retry handler entirely, and always used
+// `provider.models[0]` for every fallback provider.
+
+/** Dependency-injectable collaborators for callWithFallback / streaming. */
+export interface FallbackExecOptions {
+  /** Health manager to consult and update (default: globalHealthManager). */
+  health?: ProviderHealthManager;
+  /** Retry policy handler (default: getDefaultRetryHandler()). */
+  retry?: ProviderRetryHandler;
+  /** Overall deadline for the WHOLE chain, in ms from now. */
+  deadlineMs?: number;
+}
+
+/** Health-manager key for a concrete provider/model pair. */
+function providerHealthKey(mapping: ModelMapping): string {
+  return `${mapping.providerId}/${mapping.model}`;
+}
 
 /**
- * Try the primary mapping, then fall back to alternatives.
+ * Eligibility for a chain candidate: credentialed (for API providers) and
+ * not circuit-open in the health manager. Providers with no history are
+ * eligible (optimistic — getHealth materializes their default state first,
+ * since isAvailable reports false for completely unknown keys).
+ */
+function isCandidateEligible(mapping: ModelMapping, health: ProviderHealthManager): boolean {
+  if (mapping.type === "api" && !mapping.apiKey) return false;
+  if (mapping.type === "local" || mapping.type === "cli") return true;
+  const key = providerHealthKey(mapping);
+  health.getHealth(key);
+  return health.isAvailable(key);
+}
+
+/** Append a candidate unless it duplicates an earlier key or is ineligible. */
+function pushCandidate(
+  chain: ModelMapping[],
+  seen: Set<string>,
+  mapping: ModelMapping | null | undefined,
+  health: ProviderHealthManager
+): void {
+  if (!mapping) return;
+  const key = providerHealthKey(mapping);
+  if (seen.has(key)) return;
+  seen.add(key);
+  // Circuit-open providers are skipped, never retried into.
+  if (!isCandidateEligible(mapping, health)) return;
+  chain.push(mapping);
+}
+
+/**
+ * Deterministic sweep of the remaining credentialed API providers
+ * (getAvailableProviders is priority-sorted), each with its INTENDED model:
+ * the requested model when the provider serves it, otherwise the provider's
+ * first configured model.
+ */
+function appendProviderSweep(
+  chain: ModelMapping[],
+  seen: Set<string>,
+  requestedModel: string,
+  health: ProviderHealthManager
+): void {
+  for (const [providerId, provider] of Object.entries(getAvailableProviders())) {
+    if (provider.type !== "api") continue;
+    if (!provider.apiKey) continue;
+    const models = provider.models || [];
+    const intended = models.includes(requestedModel) ? requestedModel : models[0];
+    if (!intended) continue;
+    pushCandidate(chain, seen, {
+      providerId,
+      model: intended,
+      baseUrl: provider.baseUrl || "",
+      apiKey: provider.apiKey || null,
+      costPerK: provider.costPerK || { input: 0, output: 0 },
+      type: provider.type || "api",
+    }, health);
+  }
+}
+
+/**
+ * Build the explicit fallback chain for a model request:
+ *   1. the router's primary nomination,
+ *   2. for "auto"/"jev-auto": the router's own fallback order,
+ *   3. every other credentialed API provider (priority order, intended model).
+ * Circuit-open providers are skipped; the result is deterministic.
+ */
+export function buildFallbackChain(
+  model: string,
+  prompt: string,
+  health: ProviderHealthManager = globalHealthManager
+): ModelMapping[] {
+  const chain: ModelMapping[] = [];
+  const seen = new Set<string>();
+
+  // Router intent: primary first, then the router's own fallback order.
+  pushCandidate(chain, seen, resolveModel(model, prompt), health);
+  if (model === "auto" || model === "jev-auto") {
+    try {
+      const route = routeQuery(prompt || "");
+      for (const fallback of route.fallback_models || []) {
+        pushCandidate(chain, seen, resolveModel(fallback, prompt), health);
+      }
+    } catch {
+      // Router unavailable — the provider sweep below still applies.
+    }
+  }
+
+  const requestedModel = model.includes("/") ? model.slice(model.indexOf("/") + 1) : model;
+  appendProviderSweep(chain, seen, requestedModel, health);
+  return chain;
+}
+
+/**
+ * Fallback chain for an already-resolved primary mapping (streaming path).
+ */
+export function buildFallbackChainFromSeed(
+  primary: ModelMapping,
+  health: ProviderHealthManager = globalHealthManager
+): ModelMapping[] {
+  const chain: ModelMapping[] = [];
+  const seen = new Set<string>();
+  pushCandidate(chain, seen, primary, health);
+  appendProviderSweep(chain, seen, primary.model, health);
+  return chain;
+}
+
+/**
+ * Try the primary mapping, then fall back through an explicit health-aware
+ * chain. Every attempt goes through the retry handler (transient failures
+ * only), and every outcome is recorded in the health manager against the
+ * provider/model pair that actually served the attempt.
  */
 export async function callWithFallback(
   model: string,
   messages: ChatMessage[],
   options: ProviderCallOptions,
-  prompt: string
+  prompt: string,
+  execOpts?: FallbackExecOptions
 ): Promise<{ result: ProviderCallResult; mapping: ModelMapping }> {
-  const mapping = resolveModel(model, prompt);
-  if (!mapping) {
+  const health = execOpts?.health ?? globalHealthManager;
+  const retry = execOpts?.retry ?? getDefaultRetryHandler();
+  const deadline = execOpts?.deadlineMs ? Date.now() + execOpts.deadlineMs : undefined;
+
+  const chain = buildFallbackChain(model, prompt, health);
+  if (chain.length === 0) {
     throw new Error(`No provider available for model "${model}". Check your API keys and provider configuration.`);
   }
 
-  // Try primary — empty 200s (dead key returning blank content) count as
-  // failures so the caller falls through to a working provider.
+  const primaryKey = providerHealthKey(chain[0]);
+
+  // Empty 200s (dead key returning blank content) count as failures so the
+  // caller falls through to a working provider.
   let lastEmpty: { result: ProviderCallResult; mapping: ModelMapping } | null = null;
   // Upstream timeouts are surfaced verbatim (504-style) instead of being
   // masked by the generic "all providers failed" message.
   let timeoutError: Error | null = null;
-  try {
-    const result = await callProvider(mapping, messages, options);
-    if (isUsableResult(result)) return { result, mapping };
-    lastEmpty = { result, mapping };
-    console.error(`[a3m-proxy] Primary provider ${mapping.providerId}/${mapping.model} returned empty content — falling through`);
-  } catch (primaryError: any) {
-    if (isTimeoutError(primaryError)) timeoutError = primaryError;
-    console.error(`[a3m-proxy] Primary provider ${mapping.providerId} failed: ${primaryError.message}`);
-  }
+  let lastError: any = null;
 
-  // Try fallback providers
-  const available = getAvailableProviders();
-  for (const [providerId, provider] of Object.entries(available)) {
-    if (providerId === mapping.providerId) continue;
-    if (provider.type !== "api") continue;
-    if (!provider.apiKey) continue;
-    if (!provider.models || provider.models.length === 0) continue;
-
-    const fallbackMapping: ModelMapping = {
-      providerId,
-      model: provider.models[0],
-      baseUrl: provider.baseUrl || "",
-      apiKey: provider.apiKey || null,
-      costPerK: provider.costPerK || { input: 0, output: 0 },
-      type: provider.type || "api",
-    };
-
+  for (const mapping of chain) {
+    const key = providerHealthKey(mapping);
+    const startedAt = Date.now();
     try {
-      const result = await callProvider(fallbackMapping, messages, options);
-      if (isUsableResult(result)) return { result, mapping: fallbackMapping };
-      lastEmpty = { result, mapping: fallbackMapping };
-      console.error(`[a3m-proxy] Fallback provider ${providerId} returned empty content — trying next`);
-    } catch (fallbackError: any) {
-      if (isTimeoutError(fallbackError) && !timeoutError) timeoutError = fallbackError;
-      console.error(`[a3m-proxy] Fallback provider ${providerId} failed: ${fallbackError.message}`);
+      const result = await retry.executeWithRetry(
+        mapping.providerId,
+        () => callProvider(mapping, messages, options),
+        { deadline }
+      );
+      const latencyMs = Date.now() - startedAt;
+      if (isUsableResult(result)) {
+        health.recordSuccess(key, latencyMs, result.usage.total_tokens);
+        const isFallback = key !== primaryKey;
+        console.log(
+          `[a3m-proxy] provider=${mapping.providerId}/${mapping.model} latency=${latencyMs}ms` +
+          (isFallback ? " (fallback)" : "")
+        );
+        return { result, mapping };
+      }
+      health.recordFailure(key, "empty_response");
+      lastEmpty = { result, mapping };
+      console.error(`[a3m-proxy] provider ${key} returned empty content — trying next candidate`);
+    } catch (attemptError: any) {
+      // Permanent failures (auth, invalid request, quota) arrive here
+      // un-retried; transient failures arrive only after the retry policy
+      // gave up. Either way: record, log, move to the next candidate.
+      health.recordFailure(key, String(attemptError?.message || attemptError));
+      if (isTimeoutError(attemptError) && !timeoutError) timeoutError = attemptError;
+      lastError = attemptError;
+      console.error(`[a3m-proxy] provider ${key} failed: ${attemptError?.message || attemptError}`);
+      if (String(attemptError?.message || "").includes("Client disconnected")) {
+        // Client is gone — do not start any further upstream spend.
+        throw attemptError;
+      }
     }
   }
 
@@ -793,7 +1118,7 @@ export async function callWithFallback(
   // A provider timeout is more actionable than the generic message.
   if (timeoutError) throw timeoutError;
 
-  throw new Error(`All providers failed for model "${model}". Check your API keys.`);
+  throw lastError ?? new Error(`All providers failed for model "${model}". Check your API keys.`);
 }
 
 // ============================================================

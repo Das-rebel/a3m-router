@@ -12,6 +12,24 @@ import { countTokens, estimateTokens } from '../utils/tokenUtils';
 // TYPES
 // ============================================================
 
+/**
+ * Structured upstream HTTP failure. Carries the numeric status and response
+ * headers so the retry policy can classify the error exactly (5xx/429 →
+ * retryable, 4xx → permanent) and honour `Retry-After` — plain `Error`
+ * objects lose all of that.
+ */
+export class ProviderHttpError extends Error {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+
+  constructor(status: number, message: string, headers?: Record<string, string>) {
+    super(message);
+    this.name = 'ProviderHttpError';
+    this.status = status;
+    this.headers = headers || {};
+  }
+}
+
 export interface RetryConfig {
   maxRetries: number;
   initialDelayMs: number;
@@ -180,6 +198,38 @@ const PROVIDER_CONTEXT_LIMITS: Record<string, number> = {
 // PROVIDER RETRY HANDLER
 // ============================================================
 
+/**
+ * Exact network failure codes that are always transient.
+ */
+const NETWORK_RETRYABLE_CODES = [
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'NETWORK_ERROR',
+  'SOCKET_HANG_UP',
+  'UND_ERR_SOCKET',
+];
+
+/**
+ * Conservative transient phrasing for errors that carry no numeric status
+ * or code. Deliberately excludes bare numbers (substring "500" matching
+ * misclassified unrelated messages as retryable).
+ */
+const RETRYABLE_MESSAGE_PATTERNS = [
+  'econnreset',
+  'etimedout',
+  'econnrefused',
+  'eai_again',
+  'socket hang up',
+  'network error',
+  'timed out',
+  'timeout',
+  'temporarily unavailable',
+  'service unavailable',
+  'rate limit',
+];
+
 export class ProviderRetryHandler {
   private configs: Map<string, { timeout: number; retry: RetryConfig; rateLimitRetries: number }>;
   private stats: Map<string, RetryStats>;
@@ -264,12 +314,24 @@ export class ProviderRetryHandler {
   }
 
   /**
-   * Execute a function with retry logic
+   * Execute a function with retry logic.
+   *
+   * @param options.timeout    Per-attempt timeout in ms (default: provider config).
+   * @param options.deadline   Overall request deadline (epoch ms). ONE deadline
+   *                           bounds all attempts and backoff waits — when the
+   *                           next attempt cannot fit inside it, the last
+   *                           error is thrown immediately instead of starting
+   *                           an attempt that is doomed to be cut off.
+   * @param options.onRetry    Called before each retry with (attempt, error, delayMs).
    */
   async executeWithRetry<T>(
     provider: string,
     fn: () => Promise<T>,
-    options?: { timeout?: number; onRetry?: (attempt: number, error: any, delayMs: number) => void }
+    options?: {
+      timeout?: number;
+      deadline?: number;
+      onRetry?: (attempt: number, error: any, delayMs: number) => void;
+    }
   ): Promise<T> {
     const config = this.getConfig(provider);
     const timeout = options?.timeout ?? config.timeout;
@@ -280,12 +342,19 @@ export class ProviderRetryHandler {
     for (let retryAttempt = 0; retryAttempt <= config.retry.maxRetries; retryAttempt++) {
       attempts++;
 
+      // Per-attempt timeout never exceeds the overall deadline.
+      const remainingMs = options?.deadline ? options.deadline - Date.now() : Infinity;
+      if (remainingMs <= 0) {
+        break;
+      }
+      const attemptTimeout = Math.min(timeout, remainingMs);
+
       try {
-        const result = await this.executeWithTimeout(fn, timeout);
-        
+        const result = await this.executeWithTimeout(fn, attemptTimeout);
+
         // Success - update stats
         this.recordSuccess(provider, 0);
-        
+
         return result;
       } catch (error: any) {
         lastError = error;
@@ -304,16 +373,24 @@ export class ProviderRetryHandler {
         // Handle rate limiting (429)
         const isRateLimit = this.isRateLimitError(error);
         const rateLimitRetries = isRateLimit ? config.rateLimitRetries : 0;
-        
+
         if (isRateLimit && retryAttempt >= rateLimitRetries) {
           // Exceeded rate limit retries
           this.recordFailure(provider, attempts - 1);
           throw error;
         }
 
-        // Calculate delay
+        // Calculate delay (Retry-After honoured for 429)
         const delayMs = this.calculateBackoffDelay(retryAttempt, config.retry, error);
-        
+
+        // One overall deadline: if the backoff wait plus a fresh attempt
+        // cannot finish inside the remaining budget, stop here and surface
+        // the last error rather than looping past the deadline.
+        if (options?.deadline && Date.now() + delayMs >= options.deadline) {
+          this.recordFailure(provider, attempts - 1);
+          throw error;
+        }
+
         // Notify callback if provided
         if (options?.onRetry) {
           options.onRetry(retryAttempt + 1, error, delayMs);
@@ -321,7 +398,7 @@ export class ProviderRetryHandler {
 
         // Wait before retry
         await this.sleep(delayMs);
-        
+
         this.recordRetry(provider, isRateLimit);
       }
     }
@@ -352,7 +429,14 @@ export class ProviderRetryHandler {
   }
 
   /**
-   * Check if an error should trigger a retry
+   * Check if an error should trigger a retry.
+   *
+   * Policy (P1-B): ONLY transient failures are retryable — network errors,
+   * timeouts, 5xx and 429. Authentication (401/403), invalid requests
+   * (400/404/422), payment/quota hard stops and every other 4xx are
+   * permanent and fail fast. Statuses are matched NUMERICALLY (never by
+   * substring — a message containing "500" or a status like 1500 must not
+   * classify as a 500).
    */
   isRetryableError(error: any): boolean {
     if (!error) return false;
@@ -362,27 +446,33 @@ export class ProviderRetryHandler {
       return false;
     }
 
-    const config = this.configs.get('default')!.retry;
-    const retryableErrors = config.retryableErrors || DEFAULT_RETRY_CONFIG.retryableErrors!;
-
-    // Check error code/message
-    const errorCode = error.code || error.status || error.statusCode || '';
-    const errorMessage = error.message || '';
-    const errorString = String(errorCode).toUpperCase();
-
-    for (const retryable of retryableErrors) {
-      if (
-        errorString.includes(retryable) ||
-        errorMessage.includes(retryable)
-      ) {
-        return true;
-      }
+    // Numeric status — exact classification.
+    const status = Number(error.status ?? error.statusCode ?? 0);
+    if (Number.isFinite(status) && status > 0) {
+      if (status === 408 || status === 429) return true;   // timeout / rate limit
+      if (status >= 500 && status < 600) return true;      // server-side, transient
+      if (status >= 400 && status < 500) return false;     // client error — permanent
     }
 
-    // Check for specific error patterns
-    if (error.status === 429) return true;
-    if (error.status >= 500 && error.status < 600) return true;
-    if (error.errno === 'ETIMEDOUT' || error.errno === 'ECONNRESET') return true;
+    // Network-level failure codes — exact match on code/errno.
+    const code = String(error.code ?? error.errno ?? '').toUpperCase();
+    if (code && NETWORK_RETRYABLE_CODES.includes(code)) return true;
+
+    // Configured extension codes (non-numeric entries only; numeric ones are
+    // superseded by the exact status logic above).
+    const config = this.configs.get('default')!.retry;
+    const retryableErrors = config.retryableErrors || DEFAULT_RETRY_CONFIG.retryableErrors!;
+    for (const retryable of retryableErrors) {
+      if (/\d/.test(retryable)) continue;
+      if (code === retryable.toUpperCase()) return true;
+    }
+
+    // Message heuristics for errors that carry no status/code (conservative
+    // transient phrasing only — never numeric substrings).
+    const message = String(error.message || '').toLowerCase();
+    if (message && RETRYABLE_MESSAGE_PATTERNS.some((p) => message.includes(p))) {
+      return true;
+    }
 
     return false;
   }

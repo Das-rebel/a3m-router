@@ -6,7 +6,7 @@
  */
 
 import * as http from 'http';
-import { RouteContext } from '../router';
+import { RouteContext, isTimeoutError } from '../router';
 import { resolveModel } from '../modelMapper';
 import { costTracker } from '../state';
 import { recordRequest, recordProviderError, recordActiveRequest } from '../metrics';
@@ -119,15 +119,25 @@ export async function handleChatCompletions(
   if (stream) {
     try {
       const { streamProviderResponse } = await import('../proxyServer');
-      await streamProviderResponse(res, mapping, request.messages,
+      // streamProviderResponse shares the fallback chain / retry / health
+      // policy with the non-streaming path and returns the mapping of the
+      // provider that ACTUALLY served the stream (null = it already wrote a
+      // structured JSON error response before the SSE headers).
+      const usedMapping = await streamProviderResponse(res, mapping, request.messages,
         { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice },
         requestId);
       const latencyMs = Date.now() - startTime;
-      recordRequest({ endpoint: '/v1/chat/completions', provider: mapping.providerId, status: 'success', durationMs: latencyMs, model });
+      if (usedMapping) {
+        recordRequest({ endpoint: '/v1/chat/completions', provider: usedMapping.providerId, status: 'success', durationMs: latencyMs, model });
+        console.log(`[a3m-router] ${requestId} chat(stream) model=${model}→${usedMapping.providerId}/${usedMapping.model} latency=${latencyMs}ms`);
+      } else {
+        recordRequest({ endpoint: '/v1/chat/completions', provider: mapping.providerId, status: 'error', durationMs: latencyMs, model });
+        recordProviderError(mapping.providerId, 'stream_failed');
+      }
       recordActiveRequest(-1);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      if (!res.headersSent) errorResponse(res, 500, message);
+      if (!res.headersSent) errorResponse(res, isTimeoutError(err) ? 504 : 502, message, 'upstream_error');
       recordProviderError(mapping.providerId, 'stream_error');
       recordActiveRequest(-1);
     }
@@ -165,6 +175,10 @@ export async function handleChatCompletions(
       object: 'chat.completion',
       created: Math.floor(Date.now() / 1000),
       model: result.model,
+      // Observability: the provider that ACTUALLY served the request (after
+      // fallback). Extra top-level field — OpenAI-compatible clients ignore
+      // unknown fields.
+      provider: usedMapping.providerId,
       choices: [{ index: 0, message: { role: 'assistant' as const, content: result.content, ...(result.tool_calls ? { tool_calls: result.tool_calls } : {}) }, finish_reason: result.finish_reason }],
       usage: result.usage,
     };
@@ -193,7 +207,9 @@ export async function handleChatCompletions(
     recordRequest({ endpoint: '/v1/chat/completions', provider: mapping.providerId, status: 'error', durationMs: latencyMs, model });
     recordProviderError(mapping.providerId, message.slice(0, 50));
     console.error(`[a3m-router] ${requestId} ERROR model=${model}→${mapping.providerId}/${mapping.model} latency=${latencyMs}ms error=${message}`);
-    if (!res.headersSent) errorResponse(res, 502, message, 'upstream_error');
+    // Timeout → 504 so the streaming path (which maps it the same way) and
+    // the non-streaming path report upstream failures identically.
+    if (!res.headersSent) errorResponse(res, isTimeoutError(err) ? 504 : 502, message, 'upstream_error');
   }
 
   recordActiveRequest(-1);

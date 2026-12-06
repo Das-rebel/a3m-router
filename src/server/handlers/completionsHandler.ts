@@ -81,11 +81,20 @@ export async function handleCompletions(
   if (stream) {
     try {
       const { streamProviderResponse } = await import('../proxyServer');
-      await streamProviderResponse(res, mapping, messages,
+      const usedMapping = await streamProviderResponse(res, mapping, messages,
         { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop },
         requestId);
       const latencyMs = Date.now() - startTime;
-      recordRequest({ endpoint: '/v1/completions', provider: mapping.providerId, status: 'success', durationMs: latencyMs, model });
+      // streamProviderResponse returns the mapping that ACTUALLY served the
+      // request (null when the stream failed). Record the real provider and
+      // do not claim success when the stream failed.
+      recordRequest({
+        endpoint: '/v1/completions',
+        provider: usedMapping?.providerId ?? mapping.providerId,
+        status: usedMapping ? 'success' : 'error',
+        durationMs: latencyMs,
+        model,
+      });
       recordActiveRequest(-1);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
