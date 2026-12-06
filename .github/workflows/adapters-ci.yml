@@ -130,10 +130,13 @@ jobs:
       
       - name: Run container health check
         run: |
-          docker run -d --name a3m-test -p 8787:8787 ghcr.io/das-rebel/a3m-router:latest
+          # A3M_API_KEY is required: the image binds 0.0.0.0 and the
+          # insecure-startup guard refuses to start without a key.
+          docker run -d --name a3m-test -p 8787:8787 -e A3M_API_KEY=ci-healthcheck-key ghcr.io/das-rebel/a3m-router:latest
           sleep 5
           curl -f http://localhost:8787/health
           docker stop a3m-test
+          docker rm a3m-test
       
       - name: Push to GHCR
         if: github.event_name == 'push'

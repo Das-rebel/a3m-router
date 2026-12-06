@@ -11,28 +11,28 @@ env:
 
 jobs:
   # ============================================================
-  # BUILD & TYPE CHECK
+  # BUILD & TYPE CHECK (hard gate)
   # ============================================================
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Cache node_modules
         uses: actions/cache@v4
         with:
           path: node_modules
           key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
-      - name: Verify installation
-        run: node --version && npm --version
+
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
 
   # ============================================================
   # CORE TESTS (Legacy)
@@ -42,39 +42,44 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
+
+      # test.js requires ./dist/index.js — build from src/ so the legacy tests
+      # exercise current code, not the stale dist/ checked out from git.
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
+
       - name: Run core tests (test.js)
         run: node test.js
-        
+
       - name: Run provider tests
         run: node test/provider-test.js
 
   # ============================================================
-  # VITEST TESTS
+  # VITEST TESTS (tests/ — routing, security, memory, cost, ci contract)
   # ============================================================
   vitest-tests:
     runs-on: ubuntu-latest
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
+
       - name: Run vitest tests
         run: npx vitest run tests/
-        
+
   # ============================================================
   # TEST COUNCIL - STRUCTURE TESTS
   # ============================================================
@@ -83,17 +88,14 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
-      - name: Run Structure Agent Analysis
-        run: node test-council/agents/structure-agent.ts || true
-        
+
       - name: Run Structure Tests
         run: npx vitest run test-council/1-structure-tests.test.ts --reporter=verbose
 
@@ -105,17 +107,14 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
-      - name: Run Edge Case Agent Analysis
-        run: node test-council/agents/edge-case-agent.ts || true
-        
+
       - name: Run Edge Case Tests
         run: npx vitest run test-council/2-edge-case-tests.test.ts --reporter=verbose
 
@@ -127,17 +126,14 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
-      - name: Run Performance Agent Analysis
-        run: node test-council/agents/performance-agent.ts || true
-        
+
       - name: Run Performance Tests
         run: npx vitest run test-council/3-performance-tests.test.ts --reporter=verbose
 
@@ -149,14 +145,14 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
+
       - name: Run Integration Tests
         run: npx vitest run test-council/4-integration-tests.test.ts --reporter=verbose
 
@@ -168,96 +164,61 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          
+
       - name: Install dependencies
         run: npm ci
-        
+
       - name: Run Agent Council Evaluation
         run: npx vitest run test-council/5-agent-council-eval.test.ts --reporter=verbose
 
   # ============================================================
-  # PYTHON TESTS
+  # PYTHON PACKAGE TESTS (python/ package, supported versions)
   # ============================================================
   python-tests:
     runs-on: ubuntu-latest
     needs: build
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12']
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Set up Python
+
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-          
-      - name: Install pytest
-        run: pip install pytest
-        
-      - name: Run Python tests
-        run: |
-          python -m pytest test_universal_router.py -v || echo "test_universal_router.py not found, skipping"
+          python-version: ${{ matrix.python-version }}
 
-  # ============================================================
-  # COVERAGE REPORT
-  # ============================================================
-  coverage:
-    runs-on: ubuntu-latest
-    needs: [structure-tests, edge-case-tests, performance-tests, integration-tests]
-    steps:
-      - uses: actions/checkout@v4
-      
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          
-      - name: Install dependencies
-        run: npm ci
-        
-      - name: Generate coverage report
+      - name: Install package and test dependencies
         run: |
-          echo "========================================"
-          echo "TEST COVERAGE SUMMARY"
-          echo "========================================"
-          echo ""
-          echo "Test Files:"
-          echo "  - test.js: 27 tests"
-          echo "  - provider-test.js: 28 tests"
-          echo "  - vitest tests/: 91 tests"
-          echo "  - test-council/1-structure-tests.ts: ~120 tests"
-          echo "  - test-council/2-edge-case-tests.ts: ~150 tests"
-          echo "  - test-council/3-performance-tests.ts: ~50 tests"
-          echo "  - test-council/4-integration-tests.ts: ~60 tests"
-          echo "  - test-council/5-agent-council-eval.ts: ~20 tests"
-          echo "  - test_universal_router.py: 5 tests"
-          echo ""
-          echo "Total Test Count: ~551 tests"
-          echo "========================================"
+          python -m pip install --upgrade pip
+          python -m pip install -e './python'
+          python -m pip install pytest pytest-asyncio
+
+      # No CI-portable pytest suite exists under python/ yet: the root-level
+      # test_*.py scripts hardcode sys.path to a local checkout that does not
+      # exist on CI runners. Until a real suite lands, gate on the package
+      # importing cleanly — a real check that fails if the package is broken.
+      - name: Smoke test package imports
+        run: python -c "import a3m, a3m.client, a3m.sync_client, a3m.models; print('a3m package imports OK')"
 
   # ============================================================
   # ALL TESTS PASS GATE
+  # (runs only if every required job above succeeded; no unconditional-run
+  #  condition and no continue-on-error — a skipped or failed job fails this gate)
   # ============================================================
   all-tests-pass:
     runs-on: ubuntu-latest
-    needs: [core-tests, vitest-tests, structure-tests, edge-case-tests, performance-tests, integration-tests, agent-council-eval, python-tests, coverage]
+    needs: [build, core-tests, vitest-tests, structure-tests, edge-case-tests, performance-tests, integration-tests, agent-council-eval, python-tests]
     steps:
-      - name: All tests passed
+      - name: All required CI jobs passed
         run: |
-          echo "========================================"
-          echo "ALL TESTS PASSED"
-          echo "========================================"
-          echo ""
-          echo "Test Categories:"
-          echo "  [PASS] Core Tests"
-          echo "  [PASS] Vitest Tests"
-          echo "  [PASS] Structure Tests"
-          echo "  [PASS] Edge Case Tests"
-          echo "  [PASS] Performance Tests"
-          echo "  [PASS] Integration Tests"
-          echo "  [PASS] Agent Council Evaluation"
-          echo "  [PASS] Python Tests"
-          echo ""
-          echo "Total Tests: ~551"
-          echo "========================================"
+          echo "All required CI jobs passed:"
+          echo "  build (tsc type-check + compile)"
+          echo "  core-tests (test.js, test/provider-test.js)"
+          echo "  vitest-tests (tests/)"
+          echo "  structure-tests, edge-case-tests, performance-tests, integration-tests, agent-council-eval (test-council/)"
+          echo "  python-tests (3.11, 3.12)"
