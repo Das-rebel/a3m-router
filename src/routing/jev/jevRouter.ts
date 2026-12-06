@@ -14,6 +14,15 @@
  * Confidence guard: if the top provider probability is below MIN_CONFIDENCE,
  * we fall back to the full heuristic router (System 2) — Jev decides the easy
  * 90%, the heavy router handles the hard 10%.
+ *
+ * INTEGRATION REACHABILITY (verified 2026-12, P1-C):
+ *   - SYNCHRONOUS jevRoute() is the supported proxy integration point
+ *     (called from src/server/modelMapper.ts).
+ *   - ASYNC jevRouteAsync() has NO production call sites — it exists as the
+ *     only path into remoteDecide() (src/routing/jev/remote.ts, enabled via
+ *     A3M_JEV_URL). Remote mode is therefore NOT exercised by any supported
+ *     request path today; it is documented as an un wired integration, not a
+ *     live feature. Any future caller should wire jevRouteAsync explicitly.
  */
 
 import * as fs from "fs";
@@ -94,12 +103,9 @@ export function jevRoute(
   available_models?: string[],
   budget_multiplier: number = 1.0
 ): RouteDecision & { jev?: JevResponse } {
-  // 1. Remote backend (openjev-sglang / typesafe) takes precedence if configured
-  if (remoteConfigured()) {
-    // remoteDecide is async; jevRoute is sync to match routeQuery's contract.
-    // Remote mode is exposed via jevRouteAsync below.
-  }
-
+  // 1. jevRoute is sync to match routeQuery's contract; the remote backend is
+  //    only reachable via jevRouteAsync (see module docblock — currently has
+  //    no production call sites).
   const weights = loadWeights();
   if (!weights) return fallbackRoute(prompt, available_models, budget_multiplier, "no weights");
 

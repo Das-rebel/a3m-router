@@ -18,6 +18,8 @@
  *   - CPU-fast: single matmul chain, sub-millisecond for 100+ options.
  */
 
+import tokenizerSpec from "./tokenizer.json";
+
 export interface OptionAttentionWeights {
   /** Hashed trigram embedding table: VOCAB × D. */
   emb: number[][];
@@ -35,29 +37,40 @@ export interface OptionAttentionWeights {
   dim: number;
 }
 
-/** Number of trigram hash buckets (must match tools/train_jev.py). */
-export const VOCAB = 2048;
+/**
+ * Tokenizer specification — single source of truth shared with the Python
+ * trainer (tools/train_jev.py reads src/routing/jev/tokenizer.json).
+ * See tests/routing/jevParity.test.ts which proves both sides agree.
+ */
+export const TOKENIZER_SPEC = tokenizerSpec;
+
+/** Number of trigram hash buckets. */
+export const VOCAB: number = tokenizerSpec.vocab;
+
+/** Maximum context trigrams — MUST match what the weights were trained with. */
+export const CTX_CAP: number = tokenizerSpec.ctx_cap;
 
 /**
  * FNV-1a 32-bit hash of a character trigram → bucket id.
- * Must match the Python trainer exactly.
+ * Must match the Python trainer exactly (parity-tested in jevParity.test.ts).
  */
 function trigramHash(b0: number, b1: number, b2: number): number {
-  let h = 0x811c9dc5;
-  h = Math.imul(h ^ (b0 & 0xff), 0x01000193) >>> 0;
-  h = Math.imul(h ^ (b1 & 0xff), 0x01000193) >>> 0;
-  h = Math.imul(h ^ (b2 & 0xff), 0x01000193) >>> 0;
+  let h = tokenizerSpec.fnv_offset_basis >>> 0;
+  h = Math.imul(h ^ (b0 & 0xff), tokenizerSpec.fnv_prime) >>> 0;
+  h = Math.imul(h ^ (b1 & 0xff), tokenizerSpec.fnv_prime) >>> 0;
+  h = Math.imul(h ^ (b2 & 0xff), tokenizerSpec.fnv_prime) >>> 0;
   return h % VOCAB;
 }
 
 /**
  * Hashed trigram tokenization — character trigrams give much sharper text
  * discrimination than raw bytes ("chat" vs "code" produce disjoint buckets).
+ * Iterates UTF-16 code units (JS charCodeAt semantics), capped at CTX_CAP.
  */
 export function tokenize(text: string): number[] {
-  const s = " " + text + " ";
+  const s = tokenizerSpec.pad_prefix + text + tokenizerSpec.pad_suffix;
   const out: number[] = [];
-  const cap = 384;
+  const cap = CTX_CAP;
   for (let i = 0; i + 2 < s.length && out.length < cap; i++) {
     out.push(
       trigramHash(
@@ -67,7 +80,10 @@ export function tokenize(text: string): number[] {
       )
     );
   }
-  if (out.length === 0) out.push(trigramHash(32, 32, 32));
+  if (out.length === 0) {
+    const [b0, b1, b2] = tokenizerSpec.empty_fallback_bytes;
+    out.push(trigramHash(b0, b1, b2));
+  }
   return out;
 }
 

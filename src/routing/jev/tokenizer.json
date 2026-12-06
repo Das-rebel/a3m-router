@@ -1,0 +1,12 @@
+{
+  "$comment": "Single source of truth for the JEV trigram tokenizer. Read by BOTH src/routing/jev/optionAttention.ts (TS inference) and tools/train_jev.py + tools/calibrate_temp.py (Python training). Changing any value here changes both sides together — they cannot drift.",
+  "name": "jev-trigram-tokenizer-v2",
+  "vocab": 2048,
+  "ctx_cap": 160,
+  "fnv_offset_basis": 2166136261,
+  "fnv_prime": 16777619,
+  "pad_prefix": " ",
+  "pad_suffix": " ",
+  "empty_fallback_bytes": [32, 32, 32],
+  "text_units": "utf-16-code-units"
+}

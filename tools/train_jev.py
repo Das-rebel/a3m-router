@@ -13,50 +13,100 @@ Architecture (must match src/routing/jev/optionAttention.ts):
   c_i  = Σ_j a_ij E_j
   s_i  = w · (q_i ⊙ c_i) + b          →  softmax(s/T) = probs
 
+Tokenizer (hash, cap, normalisation) is loaded from src/routing/jev/tokenizer.json —
+the SAME file the TypeScript inference side reads, so the two cannot drift.
+
+Data partitions: distill.mjs writes a disjoint "split" field per row
+(train / validation / test). Training uses ONLY split=="train". Validation is
+used for temperature calibration; split=="test" is reported as held-out
+teacher-agreement AFTER training and is never trained or tuned on.
+
+EVALUATION HONESTY: the reported metric is agreement with the heuristic
+teacher (advancedRouter.routeQuery) on a distillation corpus. That is NOT
+evidence of routing quality — answer quality, actual provider cost and task
+outcome are NOT measured by this harness. Do not interpret "test top-1" as
+"JEV routes better than the heuristic router".
+
+Weights safety: by default this script writes a CANDIDATE file
+(jev-router-weights.candidate.json). The shipped
+jev-router-weights.json is only overwritten with --promote.
+
 Usage:
     python3 tools/train_jev.py [--epochs 200] [--dim 64] [--lr 0.5]
+        [--data data/jev-distill.jsonl]
+        [--out PATH]      # explicit candidate output path
+        [--promote]       # REQUIRED to overwrite the shipped weights file
 """
 
 import argparse
 import json
 import math
 import os
+import struct
 import sys
 import time
 
 import numpy as np
 
-VOCAB = 2048
-CTX_CAP = 160
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOKENIZER_SPEC_PATH = os.path.join(ROOT, "src", "routing", "jev", "tokenizer.json")
+
+with open(TOKENIZER_SPEC_PATH) as _f:
+    SPEC = json.load(_f)
+
+VOCAB = SPEC["vocab"]
+CTX_CAP = SPEC["ctx_cap"]
+
+SHIPPED_WEIGHTS = os.path.join(ROOT, "src", "routing", "jev", "weights", "jev-router-weights.json")
+CANDIDATE_WEIGHTS = os.path.join(ROOT, "src", "routing", "jev", "weights", "jev-router-weights.candidate.json")
+
 
 def trigram_hash(b0, b1, b2):
-    h = 0x811C9DC5
+    h = SPEC["fnv_offset_basis"] & 0xFFFFFFFF
     for c in (b0 & 0xFF, b1 & 0xFF, b2 & 0xFF):
-        h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF
+        h = ((h ^ c) * SPEC["fnv_prime"]) & 0xFFFFFFFF
     return h % VOCAB
 
-def tokenize(text, cap=CTX_CAP):
-    s = " " + text + " "
+
+def _utf16_units(text):
+    """UTF-16 code units — matches JS String.prototype.charCodeAt semantics,
+    including surrogate pairs for astral characters."""
+    raw = (SPEC["pad_prefix"] + text + SPEC["pad_suffix"]).encode("utf-16-le")
+    return struct.unpack("<%dH" % (len(raw) // 2), raw)
+
+
+def tokenize(text, cap=None):
+    if cap is None:
+        cap = CTX_CAP
+    units = _utf16_units(text)
     out = []
-    for i in range(len(s) - 2):
-        out.append(trigram_hash(ord(s[i]), ord(s[i+1]), ord(s[i+2])))
+    for i in range(len(units) - 2):
+        out.append(trigram_hash(units[i], units[i + 1], units[i + 2]))
         if len(out) >= cap:
             break
-    return out or [trigram_hash(32, 32, 32)]
+    fb = SPEC["empty_fallback_bytes"]
+    return out or [trigram_hash(fb[0], fb[1], fb[2])]
+
 
 def softmax(x, axis=-1):
     x = x - np.max(x, axis=axis, keepdims=True)
     e = np.exp(x)
     return e / np.maximum(e.sum(axis=axis, keepdims=True), 1e-9)
 
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/jev-distill.jsonl")
-    ap.add_argument("--out", default="src/routing/jev/weights/jev-router-weights.json")
+    ap.add_argument("--out", default=None, help="candidate output path (default: alongside shipped weights)")
+    ap.add_argument("--promote", action="store_true",
+                    help="overwrite the SHIPPED weights file (otherwise writes the candidate file)")
     ap.add_argument("--epochs", type=int, default=200)
     ap.add_argument("--dim", type=int, default=64)
     ap.add_argument("--lr", type=float, default=0.5)
     args = ap.parse_args()
+
+    if args.promote and args.out:
+        sys.exit("--promote and --out are mutually exclusive")
 
     rows = []
     with open(args.data) as f:
@@ -66,6 +116,16 @@ def main():
                 rows.append(json.loads(line))
     if not rows:
         sys.exit("no training rows — run tools/distill.mjs first")
+
+    if any("split" not in r for r in rows):
+        sys.exit("rows missing 'split' field — regenerate the corpus with tools/distill.mjs "
+                 "(it emits disjoint train/validation/test partitions)")
+    train_rows = [r for r in rows if r["split"] == "train"]
+    val_rows = [r for r in rows if r["split"] == "validation"]
+    test_rows = [r for r in rows if r["split"] == "test"]
+    if not train_rows:
+        sys.exit("no rows with split=='train' in " + args.data)
+    print(f"rows train={len(train_rows)} validation={len(val_rows)} test={len(test_rows)}")
 
     rng = np.random.default_rng(42)
     D = args.dim
@@ -86,20 +146,20 @@ def main():
     nq_yes_tok = np.array(tokenize(NQ + " — yes"))
     nq_no_tok = np.array(tokenize(NQ + " — no"))
 
-    labels = np.array([r["label"] for r in rows])
-    complexity = np.array([r["complexity"] for r in rows])
-    needs_code = np.array([1.0 if r["needs_code"] else 0.0 for r in rows])
-    n = len(rows)
+    labels = np.array([r["label"] for r in train_rows])
+    complexity = np.array([r["complexity"] for r in train_rows])
+    needs_code = np.array([1.0 if r["needs_code"] else 0.0 for r in train_rows])
+    n = len(train_rows)
 
-    ctx_tok = [np.array(tokenize(r["context"])) for r in rows]
-    opt_tok = [[np.array(tokenize(o)) for o in r["options"]] for r in rows]
+    ctx_tok = [np.array(tokenize(r["context"])) for r in train_rows]
+    opt_tok = [[np.array(tokenize(o)) for o in r["options"]] for r in train_rows]
     opt_lens = np.array([[len(t) for t in orow] for orow in opt_tok], dtype=float)
 
     scale = 1.0 / math.sqrt(D)
-    M = len(rows[0]["options"])
+    M = len(train_rows[0]["options"])
 
-    def forward_choice(i, opt_tokens):
-        E = emb[ctx_tok[i]]                              # (T, D)
+    def forward_choice_tokens(ctx_tokens, opt_tokens):
+        E = emb[ctx_tokens]                              # (T, D)
         Ho = np.stack([emb[ot].mean(axis=0) for ot in opt_tokens])  # (M, D)
         Q = np.tanh(Ho @ wq.T + bq)                      # (M, D)
         S = (Q @ E.T) * scale                            # (M, T)
@@ -108,7 +168,23 @@ def main():
         scores = (Q * C) @ w + b[0]
         return E, Ho, Q, A, C, scores
 
-    print(f"rows={n} options={M} dim={D} epochs={args.epochs} lr={lr}")
+    def forward_choice(i, opt_tokens):
+        return forward_choice_tokens(ctx_tok[i], opt_tokens)
+
+    def agreement(split_rows):
+        """Top-1 agreement with the heuristic teacher on a split (no training)."""
+        if not split_rows:
+            return None
+        correct = 0
+        for r in split_rows:
+            t = np.array(tokenize(r["context"]))
+            ot = [np.array(tokenize(o)) for o in r["options"]]
+            _, _, _, _, _, scores = forward_choice_tokens(t, ot)
+            if int(np.argmax(scores)) == r["label"]:
+                correct += 1
+        return correct / len(split_rows)
+
+    print(f"train rows={n} options={M} dim={D} epochs={args.epochs} lr={lr}")
     t_start = time.time()
     for epoch in range(args.epochs):
         ce = se = ne = 0.0
@@ -179,35 +255,51 @@ def main():
             print(f"epoch {epoch:4d}  CE={ce/n:.4f} (chance={math.log(M):.3f})  "
                   f"SE={se/n:.5f}  NE={ne/n:.4f}  top1={correct/n:.3f}  [{el:.0f}s]")
 
-    # ---------- final eval ----------
+    # ---------- final eval: training agreement vs held-out agreement ----------
     correct = 0
     for i in range(n):
         _, _, _, _, _, scores = forward_choice(i, opt_tok[i])
         if int(np.argmax(scores)) == labels[i]:
             correct += 1
-    print(f"FINAL train top-1: {correct/n:.3f}")
+    train_top1 = correct / n
+    print(f"FINAL train top-1 (teacher agreement): {train_top1:.3f}")
+    val_top1 = agreement(val_rows)
+    test_top1 = agreement(test_rows)
+    if val_top1 is not None:
+        print(f"VALIDATION teacher agreement: {val_top1:.3f} (n={len(val_rows)})")
+    if test_top1 is not None:
+        print(f"HELD-OUT TEST teacher agreement: {test_top1:.3f} (n={len(test_rows)})")
+    print("NOTE: these numbers measure agreement with the heuristic teacher on a "
+          "distillation corpus, NOT routing quality. Answer quality, actual provider "
+          "cost and task outcome are NOT measured by this harness.")
 
-    # ---------- temperature calibration on train confidence ----------
-    # scale T so mean top-prob lands near the observed accuracy (calibrated)
+    # ---------- temperature calibration on VALIDATION data only ----------
+    cal_rows = val_rows if val_rows else train_rows
+    if not val_rows:
+        print("WARNING: no validation split rows — calibrating on TRAIN data (not ideal).")
     gaps = []
-    for i in range(0, n, 4):
-        _, _, _, _, _, scores = forward_choice(i, opt_tok[i])
+    for r in cal_rows:
+        t = np.array(tokenize(r["context"]))
+        ot = [np.array(tokenize(o)) for o in r["options"]]
+        _, _, _, _, _, scores = forward_choice_tokens(t, ot)
         srt = np.sort(scores)[::-1]
         gaps.append(srt[0] - srt[1])
     mean_gap = float(np.mean(gaps)) if gaps else 1.0
     temperature = max(0.25, min(4.0, mean_gap))
-    print(f"calibrated temperature: {temperature:.3f}")
+    print(f"calibrated temperature (fit on {'validation' if val_rows else 'train'}): {temperature:.3f}")
 
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    out_path = SHIPPED_WEIGHTS if args.promote else (args.out or CANDIDATE_WEIGHTS)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     weights = {
         "emb": emb.tolist(), "wq": wq.tolist(), "bq": bq.tolist(),
         "w": w.tolist(), "b": b.tolist(),
         "ws": ws.tolist(), "bs": bs.tolist(),
         "temperature": temperature, "dim": D,
     }
-    with open(args.out, "w") as f:
+    with open(out_path, "w") as f:
         json.dump(weights, f)
-    print(f"wrote {args.out} ({os.path.getsize(args.out)/1024:.0f} KB)")
+    print(f"wrote {out_path} ({os.path.getsize(out_path)/1024:.0f} KB)"
+          + ("  [PROMOTED — shipped weights overwritten]" if args.promote else "  [candidate — run with --promote to ship]"))
 
 if __name__ == "__main__":
     main()
