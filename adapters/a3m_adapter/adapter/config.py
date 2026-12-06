@@ -9,7 +9,7 @@ Provides settings for:
 
 Usage:
     from a3m_adapter_config import A3MConfig
-    
+
     config = A3MConfig.from_file("a3m_config.yaml")
     llm = A3MChatModel(**config.to_dict())
 """
@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field, asdict
-from typing import Any, Dict, List, Optional, Union
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class A3MConfig:
 
     # Model selection
     model: str = "auto"
-    
+
     # Sampling parameters
     temperature: float = 0.0
     max_tokens: Optional[int] = 4096
@@ -42,16 +42,24 @@ class A3MConfig:
     parallel_ensemble: int = 1
     fallback_enabled: bool = True
     cost_threshold: float = 0.05  # Max $ per 1k tokens
-    
+
     # Provider preferences (highest priority first)
-    preferred_providers: List[str] = field(default_factory=lambda: [
-        "openai", "anthropic", "google", "azure_openai", 
-        "azure_ais", "litellm", "groq", "together"
-    ])
-    
+    preferred_providers: List[str] = field(
+        default_factory=lambda: [
+            "openai",
+            "anthropic",
+            "google",
+            "azure_openai",
+            "azure_ais",
+            "litellm",
+            "groq",
+            "together",
+        ]
+    )
+
     # Excluded providers (never use)
     excluded_providers: List[str] = field(default_factory=lambda: [])
-    
+
     # API configuration
     api_endpoint: str = "http://localhost:8787/v1"
     api_key: Optional[str] = None
@@ -65,7 +73,8 @@ class A3MConfig:
         """Load configuration from YAML file."""
         try:
             import yaml
-            with open(path, 'r') as f:
+
+            with open(path, "r") as f:
                 data = yaml.safe_load(f)
             return cls(**data)
         except ImportError:
@@ -75,7 +84,7 @@ class A3MConfig:
     @classmethod
     def from_json(cls, path: str) -> "A3MConfig":
         """Load configuration from JSON file."""
-        with open(path, 'r') as f:
+        with open(path, "r") as f:
             data = json.load(f)
         return cls(**data)
 
@@ -87,7 +96,7 @@ class A3MConfig:
         """Convert to JSON string or save to file."""
         data = json.dumps(self.to_dict(), indent=2)
         if path:
-            with open(path, 'w') as f:
+            with open(path, "w") as f:
                 f.write(data)
         return data
 

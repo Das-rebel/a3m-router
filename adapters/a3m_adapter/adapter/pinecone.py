@@ -7,13 +7,13 @@ intelligent query routing and cost-optimized embeddings.
 Usage:
     from pinecone import Pinecone
     from a3m_adapter import A3MPineconeAdapter
-    
+
     # Create A3M-powered embeddings
     embed_adapter = A3MPineconeAdapter(model="auto")
-    
+
     # Generate embeddings
     embedding = embed_adapter.embed("What is quantum computing?")
-    
+
     # Query Pinecone
     results = index.query(
         vector=embedding,
@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter
+    from a3m.router import A3MRouter  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
     logger.warning(
@@ -69,13 +70,13 @@ class A3MPineconeAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             parallel_ensemble=self.parallel_ensemble,
@@ -93,18 +94,19 @@ class A3MPineconeAdapter:
     ) -> List[List[float]]:
         """
         Generate embeddings for texts using A3M Router.
-        
+
         Args:
             texts: List of text strings to embed
-            
+
         Returns:
             List of embedding vectors
         """
         self._ensure_router()
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
-        
+
         # For embeddings, we typically call the router with a special embedding mode
         # Since A3M supports /v1/embeddings endpoint
         results = loop.run_in_executor(
@@ -115,7 +117,7 @@ class A3MPineconeAdapter:
                 **kwargs,
             ),
         )
-        
+
         return results
 
     def embed_query(
@@ -125,10 +127,10 @@ class A3MPineconeAdapter:
     ) -> List[float]:
         """
         Generate embedding for a single query.
-        
+
         Args:
             text: Text to embed
-            
+
         Returns:
             Embedding vector
         """
@@ -142,13 +144,13 @@ class A3MPineconeAdapter:
     ) -> List[List[float]]:
         """Async version of embed."""
         self._ensure_router()
-        
+
         results = await self._a3m_router.aembed(
             texts=texts,
             model=self.embed_model,
             **kwargs,
         )
-        
+
         return results
 
     def rag_query(
@@ -160,52 +162,57 @@ class A3MPineconeAdapter:
     ) -> Dict[str, Any]:
         """
         Perform RAG query: embed + Pinecone search + context.
-        
+
         Args:
             query: The search query
             index: Pinecone index to query
             top_k: Number of results to retrieve
-            
+
         Returns:
             Dict with 'results', 'context', 'provider', 'cost'
         """
         # 1. Embed query
         query_embedding = self.embed_query(query)
-        
+
         # 2. Search Pinecone
         search_results = index.query(
             vector=query_embedding,
             top_k=top_k,
             include_metadata=True,
         )
-        
+
         # 3. Build context from results
-        context = "\n\n".join([
-            match.get('metadata', {}).get('text', str(match.get('id', '')))
-            for match in search_results.get('matches', [])[:3]
-        ])
-        
+        context = "\n\n".join(
+            [
+                match.get("metadata", {}).get("text", str(match.get("id", "")))
+                for match in search_results.get("matches", [])[:3]
+            ]
+        )
+
         # 4. Route the full query through A3M
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
             lambda: self._a3m_router.route(
-                messages=[{
-                    "role": "user",
-                    "content": f"Context:\n{context}\n\nQuestion: {query}"
-                }],
+                messages=[
+                    {
+                        "role": "user",
+                        "content": f"Context:\n{context}\n\nQuestion: {query}",
+                    }
+                ],
                 temperature=self._kwargs.get("temperature", 0.7),
                 **kwargs,
             ),
         )
-        
+
         return {
-            "results": search_results.get('matches', []),
+            "results": search_results.get("matches", []),
             "context": context,
             "answer": route_result.content,
-            "provider": getattr(route_result, 'provider', 'a3m'),
-            "cost": getattr(route_result, 'cost', 0.0),
+            "provider": getattr(route_result, "provider", "a3m"),
+            "cost": getattr(route_result, "cost", 0.0),
         }
 
     def __repr__(self) -> str:

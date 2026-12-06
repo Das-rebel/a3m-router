@@ -5,35 +5,37 @@ Drop-in replacement for LangGraph's stateful agent that routes through A3M Route
 for intelligent, cost-optimized multi-step conversations.
 
 Usage:
-    from langgraph.prebuilt import create_react_agent
+    from langgraph.prebuilt import create_react_agent  # noqa: F401
     from a3m_adapter import A3MLangGraphAdapter
-    
+
     adapter = A3MLangGraphAdapter(model='auto', parallel_ensemble=2)
-    
+
     agent = create_react_agent(adapter, tools=[...])
-    
+
     result = agent.invoke({"messages": [{"role": "user", "content": "Hello"]})
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, TypedDict
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
 LANGGRAPH_AVAILABLE = False
 try:
-    import langgraph
-    from langgraph.prebuilt import create_react_agent
-    from langchain_core.messages import BaseMessage, AIMessage, HumanMessage
+    import langgraph  # noqa: F401
+    from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+    from langgraph.prebuilt import create_react_agent  # noqa: F401
+
     LANGGRAPH_AVAILABLE = True
 except ImportError:
     logger.warning("LangGraph not installed. Install with: pip install langgraph")
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter, RouteResponse
+    from a3m.router import A3MRouter, RouteResponse  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
     logger.warning(
@@ -74,13 +76,13 @@ class A3MLangGraphAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             temperature=self.temperature,
@@ -96,7 +98,7 @@ class A3MLangGraphAdapter:
     def get_model(self):
         """
         Get the underlying model for LangGraph.
-        
+
         Returns an object compatible with LangGraph's prebuilt agents.
         """
         self._ensure_router()
@@ -109,21 +111,22 @@ class A3MLangGraphAdapter:
     ) -> Dict[str, Any]:
         """
         LangGraph-compatible callable for node execution.
-        
+
         Args:
             state: LangGraph state dict with 'messages' key
-            
+
         Returns:
             Updated state dict
         """
         self._ensure_router()
-        
+
         messages = state.get("messages", [])
-        
+
         # Convert LangGraph messages to A3M format
         a3m_messages = self._convert_messages(messages)
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -134,12 +137,10 @@ class A3MLangGraphAdapter:
                 **kwargs,
             ),
         )
-        
+
         # Add response to messages
-        new_messages = messages + [
-            AIMessage(content=route_result.content)
-        ]
-        
+        new_messages = messages + [AIMessage(content=route_result.content)]
+
         return {
             **state,
             "messages": new_messages,
@@ -167,21 +168,19 @@ class A3MLangGraphAdapter:
     ) -> Dict[str, Any]:
         """Async version of __call__."""
         self._ensure_router()
-        
+
         messages = state.get("messages", [])
         a3m_messages = self._convert_messages(messages)
-        
+
         route_result = await self._a3m_router.aroute(
             messages=a3m_messages,
             temperature=kwargs.get("temperature", self.temperature),
             max_tokens=kwargs.get("max_tokens", self.max_tokens),
             **kwargs,
         )
-        
-        new_messages = messages + [
-            AIMessage(content=route_result.content)
-        ]
-        
+
+        new_messages = messages + [AIMessage(content=route_result.content)]
+
         return {
             **state,
             "messages": new_messages,

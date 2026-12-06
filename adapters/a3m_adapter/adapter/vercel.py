@@ -15,20 +15,21 @@ Usage (JavaScript):
 
 Usage (Python):
     from a3m_adapter import A3MVercelAdapter
-    
+
     adapter = A3MVercelAdapter(model='auto', temperature=0.7)
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter, RouteResponse
+    from a3m.router import A3MRouter, RouteResponse  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
     logger.warning(
@@ -69,13 +70,13 @@ class A3MVercelAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             temperature=self.temperature,
@@ -94,18 +95,19 @@ class A3MVercelAdapter:
     ) -> Dict[str, Any]:
         """
         Generate text from prompt (Vercel AI SDK compatible interface).
-        
+
         Args:
             prompt: The prompt string
-            
+
         Returns:
             Dict with 'text', 'provider', 'usage', 'finishReason'
         """
         self._ensure_router()
-        
+
         messages = [{"role": "user", "content": prompt}]
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -116,15 +118,15 @@ class A3MVercelAdapter:
                 **kwargs,
             ),
         )
-        
+
         return {
             "text": route_result.content,
-            "provider": getattr(route_result, 'provider', 'a3m'),
-            "finishReason": getattr(route_result, 'finish_reason', 'stop'),
+            "provider": getattr(route_result, "provider", "a3m"),
+            "finishReason": getattr(route_result, "finish_reason", "stop"),
             "usage": {
-                "promptTokens": getattr(route_result, 'prompt_tokens', 0),
-                "completionTokens": getattr(route_result, 'completion_tokens', 0),
-                "totalTokens": getattr(route_result, 'total_tokens', 0),
+                "promptTokens": getattr(route_result, "prompt_tokens", 0),
+                "completionTokens": getattr(route_result, "completion_tokens", 0),
+                "totalTokens": getattr(route_result, "total_tokens", 0),
             },
         }
 
@@ -135,24 +137,24 @@ class A3MVercelAdapter:
     ) -> Dict[str, Any]:
         """Async generate for Vercel AI SDK."""
         self._ensure_router()
-        
+
         messages = [{"role": "user", "content": prompt}]
-        
+
         route_result = await self._a3m_router.aroute(
             messages=messages,
             temperature=kwargs.get("temperature", self.temperature),
             max_tokens=kwargs.get("max_tokens", self.max_tokens),
             **kwargs,
         )
-        
+
         return {
             "text": route_result.content,
-            "provider": getattr(route_result, 'provider', 'a3m'),
-            "finishReason": getattr(route_result, 'finish_reason', 'stop'),
+            "provider": getattr(route_result, "provider", "a3m"),
+            "finishReason": getattr(route_result, "finish_reason", "stop"),
             "usage": {
-                "promptTokens": getattr(route_result, 'prompt_tokens', 0),
-                "completionTokens": getattr(route_result, 'completion_tokens', 0),
-                "totalTokens": getattr(route_result, 'total_tokens', 0),
+                "promptTokens": getattr(route_result, "prompt_tokens", 0),
+                "completionTokens": getattr(route_result, "completion_tokens", 0),
+                "totalTokens": getattr(route_result, "total_tokens", 0),
             },
         }
 
@@ -169,11 +171,11 @@ class A3MVercelAdapter:
 def createA3MProvider(config: Dict[str, Any]) -> A3MVercelAdapter:
     """
     Create an A3M Provider for Vercel AI SDK (JavaScript usage).
-    
+
     Usage:
         import { generateText } from 'ai';
         import { createA3MProvider } from 'a3m-adapter/vercel';
-        
+
         const result = await generateText({
             model: createA3MProvider({ model: 'auto', parallel_ensemble: 2 }),
             prompt: 'What is 2+2?',

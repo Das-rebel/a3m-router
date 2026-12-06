@@ -8,7 +8,7 @@ Usage:
     from haystack import Pipeline
     from haystack.nodes import Retriever, PromptNode
     from a3m_adapter import A3MHaystackAdapter
-    
+
     prompt_node = PromptNode(
         "auto",
         api_key=None,
@@ -26,14 +26,15 @@ logger = logging.getLogger(__name__)
 
 HAYSTACK_AVAILABLE = False
 try:
-    from haystack.nodes.base import BaseGenerator
+
     HAYSTACK_AVAILABLE = True
 except ImportError:
     logger.warning("Haystack not installed. Install with: pip install farm-haystack")
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter, RouteResponse
+    from a3m.router import A3MRouter, RouteResponse  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
     logger.warning(
@@ -74,13 +75,13 @@ class A3MHaystackAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             temperature=self.temperature,
@@ -100,29 +101,32 @@ class A3MHaystackAdapter:
     ) -> Dict[str, Any]:
         """
         Generate answer from query and optional retrieved documents.
-        
+
         Args:
             query: The search query
             documents: Optional list of retrieved documents for RAG
-            
+
         Returns:
             Dict with 'answers', 'provider', 'cost'
         """
         self._ensure_router()
-        
+
         # Build context from documents if provided
         if documents:
-            context = "\n\n".join([
-                f"Document {i+1}: {getattr(doc, 'content', str(doc))}"
-                for i, doc in enumerate(documents[:5])  # Limit to 5 docs
-            ])
+            context = "\n\n".join(
+                [
+                    f"Document {i+1}: {getattr(doc, 'content', str(doc))}"
+                    for i, doc in enumerate(documents[:5])  # Limit to 5 docs
+                ]
+            )
             prompt = f"Context:\n{context}\n\nQuestion: {query}\n\nAnswer:"
         else:
             prompt = query
-        
+
         messages = [{"role": "user", "content": prompt}]
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -133,11 +137,11 @@ class A3MHaystackAdapter:
                 **kwargs,
             ),
         )
-        
+
         return {
             "answers": [{"answer": route_result.content, "score": 1.0}],
-            "provider": getattr(route_result, 'provider', 'a3m'),
-            "cost": getattr(route_result, 'cost', 0.0),
+            "provider": getattr(route_result, "provider", "a3m"),
+            "cost": getattr(route_result, "cost", 0.0),
         }
 
     async def apredict(
@@ -148,29 +152,31 @@ class A3MHaystackAdapter:
     ) -> Dict[str, Any]:
         """Async predict for Haystack."""
         self._ensure_router()
-        
+
         if documents:
-            context = "\n\n".join([
-                f"Document {i+1}: {getattr(doc, 'content', str(doc))}"
-                for i, doc in enumerate(documents[:5])
-            ])
+            context = "\n\n".join(
+                [
+                    f"Document {i+1}: {getattr(doc, 'content', str(doc))}"
+                    for i, doc in enumerate(documents[:5])
+                ]
+            )
             prompt = f"Context:\n{context}\n\nQuestion: {query}\n\nAnswer:"
         else:
             prompt = query
-        
+
         messages = [{"role": "user", "content": prompt}]
-        
+
         route_result = await self._a3m_router.aroute(
             messages=messages,
             temperature=kwargs.get("temperature", self.temperature),
             max_tokens=kwargs.get("max_tokens", self.max_tokens),
             **kwargs,
         )
-        
+
         return {
             "answers": [{"answer": route_result.content, "score": 1.0}],
-            "provider": getattr(route_result, 'provider', 'a3m'),
-            "cost": getattr(route_result, 'cost', 0.0),
+            "provider": getattr(route_result, "provider", "a3m"),
+            "cost": getattr(route_result, "cost", 0.0),
         }
 
     def run(
@@ -181,7 +187,7 @@ class A3MHaystackAdapter:
     ) -> tuple[Dict[str, Any], str]:
         """
         Haystack-compatible run method.
-        
+
         Returns:
             Tuple of (results dict, pipeline run metadata)
         """

@@ -13,7 +13,7 @@ Usage:
         "temperature": 0.7,
         "parallel_ensemble": 2,
     }
-    
+
     assistant = ConversableAgent(
         name="assistant",
         llm_config=llm_config,
@@ -23,13 +23,14 @@ Usage:
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter, RouteResponse
+    from a3m.router import A3MRouter, RouteResponse  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
     logger.warning(
@@ -69,13 +70,13 @@ class A3MAutoGenAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             temperature=self.temperature,
@@ -91,7 +92,7 @@ class A3MAutoGenAdapter:
     def create_agent_config(self) -> Dict[str, Any]:
         """
         Create AutoGen-compatible agent config.
-        
+
         Returns a config dict that can be passed to ConversableAgent.
         """
         return {
@@ -109,16 +110,17 @@ class A3MAutoGenAdapter:
     ) -> Dict[str, Any]:
         """
         Generate a response using A3M Router.
-        
+
         Args:
             messages: List of message dicts with 'role' and 'content'
-            
+
         Returns:
             Response dict with 'content', 'provider', 'cost'
         """
         self._ensure_router()
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -129,12 +131,12 @@ class A3MAutoGenAdapter:
                 **kwargs,
             ),
         )
-        
+
         return {
             "content": route_result.content,
-            "provider": getattr(route_result, 'provider', 'unknown'),
-            "cost": getattr(route_result, 'cost', 0.0),
-            "finish_reason": getattr(route_result, 'finish_reason', 'stop'),
+            "provider": getattr(route_result, "provider", "unknown"),
+            "cost": getattr(route_result, "cost", 0.0),
+            "finish_reason": getattr(route_result, "finish_reason", "stop"),
         }
 
     async def achat(
@@ -144,19 +146,19 @@ class A3MAutoGenAdapter:
     ) -> Dict[str, Any]:
         """Async version of chat."""
         self._ensure_router()
-        
+
         route_result = await self._a3m_router.aroute(
             messages=messages,
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             **kwargs,
         )
-        
+
         return {
             "content": route_result.content,
-            "provider": getattr(route_result, 'provider', 'unknown'),
-            "cost": getattr(route_result, 'cost', 0.0),
-            "finish_reason": getattr(route_result, 'finish_reason', 'stop'),
+            "provider": getattr(route_result, "provider", "unknown"),
+            "cost": getattr(route_result, "cost", 0.0),
+            "finish_reason": getattr(route_result, "finish_reason", "stop"),
         }
 
     def __repr__(self) -> str:

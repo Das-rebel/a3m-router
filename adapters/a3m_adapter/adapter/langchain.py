@@ -15,19 +15,30 @@ logger = logging.getLogger(__name__)
 # Check availability
 LANGCHAIN_AVAILABLE = False
 try:
-    from langchain_core.language_models import BaseChatModel
-    from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-    from langchain_core.outputs import ChatGeneration, ChatResult, LLMResult
+    from langchain_core.messages import (
+        AIMessage,
+        BaseMessage,
+        HumanMessage,
+        SystemMessage,
+        ToolMessage,
+    )
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
     LANGCHAIN_AVAILABLE = True
 except ImportError:
-    logger.warning("LangChain not installed. Install with: pip install langchain langchain-core")
+    logger.warning(
+        "LangChain not installed. Install with: pip install langchain langchain-core"
+    )
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter, RouteResponse
+    from a3m.router import A3MRouter, RouteResponse  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
-    logger.warning("A3M Router not installed. Install with: pip install adaptive-memory-multi-model-router")
+    logger.warning(
+        "A3M Router not installed. Install with: pip install adaptive-memory-multi-model-router"
+    )
 
 
 class A3MLangChainAdapter:
@@ -69,13 +80,13 @@ class A3MLangChainAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             temperature=self.temperature,
@@ -101,12 +112,13 @@ class A3MLangChainAdapter:
     ) -> LLMResult:
         """Generate a response using A3M Router."""
         self._ensure_router()
-        
+
         # Convert messages
         a3m_messages = self._convert_messages(messages)
 
         # Route through A3M
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -135,13 +147,19 @@ class A3MLangChainAdapter:
                 a3m_messages.append({"role": "assistant", "content": msg.content})
             elif isinstance(msg, ToolMessage):
                 a3m_messages.append(
-                    {"role": "tool", "content": msg.content, "tool_call_id": msg.tool_call_id}
+                    {
+                        "role": "tool",
+                        "content": msg.content,
+                        "tool_call_id": msg.tool_call_id,
+                    }
                 )
             else:
                 a3m_messages.append({"role": "user", "content": str(msg)})
         return a3m_messages
 
-    def bind_tools(self, tools: List[Dict[str, Any]], **kwargs: Any) -> "A3MLangChainAdapter":
+    def bind_tools(
+        self, tools: List[Dict[str, Any]], **kwargs: Any
+    ) -> "A3MLangChainAdapter":
         """Bind tools for function calling."""
         return self
 

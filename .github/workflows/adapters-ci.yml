@@ -38,7 +38,7 @@ jobs:
         run: |
           cd adapters
           pip install -e .
-          pip install pytest pytest-asyncio black isort flake8
+          pip install pytest pytest-asyncio "black==26.10.1" "isort==9.0.2" "flake8==7.4.1"
       
       - name: Lint with black
         run: |
@@ -48,7 +48,7 @@ jobs:
       - name: Lint with isort
         run: |
           cd adapters
-          isort --check-only a3m_adapter/ --exclude='/(\.git|\.venv|__pycache__)/'
+          isort --check-only a3m_adapter/
       
       - name: Lint with flake8
         run: |

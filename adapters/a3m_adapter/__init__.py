@@ -24,28 +24,28 @@ Usage:
     )
 """
 
-from .adapter.langchain import A3MLangChainAdapter
-from .adapter.llamaindex import A3MLlamaIndexAdapter
 from .adapter.autogen import A3MAutoGenAdapter
-from .adapter.vercel import A3MVercelAdapter, createA3MProvider
-from .adapter.haystack import A3MHaystackAdapter
-from .adapter.pinecone import A3MPineconeAdapter
-from .adapter.langgraph import A3MLangGraphAdapter
 from .adapter.config import A3MConfig
+from .adapter.haystack import A3MHaystackAdapter
+from .adapter.langchain import A3MLangChainAdapter
+from .adapter.langgraph import A3MLangGraphAdapter
+from .adapter.llamaindex import A3MLlamaIndexAdapter
+from .adapter.pinecone import A3MPineconeAdapter
+from .adapter.vercel import A3MVercelAdapter, createA3MProvider
 
 __all__ = [
     # Core adapters
-    'A3MLangChainAdapter',
-    'A3MLlamaIndexAdapter',
-    'A3MAutoGenAdapter',
-    'A3MVercelAdapter',
-    'A3MHaystackAdapter',
-    'A3MPineconeAdapter',
-    'A3MLangGraphAdapter',
+    "A3MLangChainAdapter",
+    "A3MLlamaIndexAdapter",
+    "A3MAutoGenAdapter",
+    "A3MVercelAdapter",
+    "A3MHaystackAdapter",
+    "A3MPineconeAdapter",
+    "A3MLangGraphAdapter",
     # Config
-    'A3MConfig',
+    "A3MConfig",
     # Utilities
-    'createA3MProvider',
+    "createA3MProvider",
 ]
 
-__version__ = '2.0.0'
+__version__ = "2.0.0"

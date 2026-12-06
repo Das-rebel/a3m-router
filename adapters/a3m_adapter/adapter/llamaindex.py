@@ -16,11 +16,13 @@ logger = logging.getLogger(__name__)
 LLAMAINDEX_AVAILABLE = False
 _llama_metadata_class = None
 try:
-    from llama_index.core.base.llms.base import BaseLLM, CompletionResponse
+    from llama_index.core.base.llms.base import CompletionResponse
     from llama_index.core.base.llms.types import ChatMessage
+
     LLAMAINDEX_AVAILABLE = True
     try:
         from llama_index.core.base.llms.base import LLMMetadata
+
         _llama_metadata_class = LLMMetadata
     except ImportError:
         pass
@@ -29,10 +31,13 @@ except ImportError:
 
 A3M_AVAILABLE = False
 try:
-    from a3m.router import A3MRouter, RouteResponse
+    from a3m.router import A3MRouter, RouteResponse  # noqa: F401
+
     A3M_AVAILABLE = True
 except ImportError:
-    logger.warning("A3M Router not installed. Install with: pip install adaptive-memory-multi-model-router")
+    logger.warning(
+        "A3M Router not installed. Install with: pip install adaptive-memory-multi-model-router"
+    )
 
 
 class A3MLlamaIndexAdapter:
@@ -67,13 +72,13 @@ class A3MLlamaIndexAdapter:
         """Lazily initialize the A3M router."""
         if self._initialized:
             return
-        
+
         if not A3M_AVAILABLE:
             raise ImportError(
                 "A3M Router is not installed. "
                 "Install with: pip install adaptive-memory-multi-model-router"
             )
-        
+
         self._a3m_router = A3MRouter(
             model=self.model,
             temperature=self.temperature,
@@ -99,10 +104,11 @@ class A3MLlamaIndexAdapter:
     def complete(self, prompt: str, **kwargs: Any) -> CompletionResponse:
         """Complete a prompt using A3M Router."""
         self._ensure_router()
-        
+
         messages = [{"role": "user", "content": prompt}]
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -113,16 +119,19 @@ class A3MLlamaIndexAdapter:
                 **kwargs,
             ),
         )
-        
+
         return CompletionResponse(text=route_result.content, raw=route_result)
 
-    def chat(self, messages: Sequence[ChatMessage], **kwargs: Any) -> CompletionResponse:
+    def chat(
+        self, messages: Sequence[ChatMessage], **kwargs: Any
+    ) -> CompletionResponse:
         """Chat completion using A3M Router."""
         self._ensure_router()
-        
+
         a3m_messages = self._convert_messages(messages)
-        
+
         import asyncio
+
         loop = asyncio.get_event_loop()
         route_result = loop.run_in_executor(
             None,
@@ -133,17 +142,21 @@ class A3MLlamaIndexAdapter:
                 **kwargs,
             ),
         )
-        
+
         return CompletionResponse(text=route_result.content, raw=route_result)
 
-    def _convert_messages(self, messages: Sequence[ChatMessage]) -> List[Dict[str, Any]]:
+    def _convert_messages(
+        self, messages: Sequence[ChatMessage]
+    ) -> List[Dict[str, Any]]:
         """Convert LlamaIndex ChatMessages to A3M format."""
         a3m_messages = []
         for msg in messages:
-            role = msg.role.value if hasattr(msg.role, 'value') else str(msg.role).lower()
+            role = (
+                msg.role.value if hasattr(msg.role, "value") else str(msg.role).lower()
+            )
             role_map = {
                 "system": "system",
-                "user": "user", 
+                "user": "user",
                 "assistant": "assistant",
                 "tool": "tool",
                 "function": "function",
