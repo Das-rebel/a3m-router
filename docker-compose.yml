@@ -2,8 +2,12 @@ version: '3.8'
 
 services:
   # A3M Router Server
+  # Builds the image from this repo (Dockerfile CMD: node dist/cli.js serve).
+  # REQUIRED: put A3M_API_KEY in a .env file next to this compose file — the
+  # server binds 0.0.0.0 inside the container and refuses to start without it.
   a3m-router:
-    image: ghcr.io/das-rebel/a3m-router:latest
+    build: .
+    image: a3m-router:local
     container_name: a3m-router
     ports:
       - "8787:8787"
@@ -15,23 +19,27 @@ services:
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
-      
+
       # Server Configuration
+      # A3M_API_KEY is REQUIRED: the container binds 0.0.0.0, and the server
+      # refuses to start on a non-loopback host without an API key.
       - A3M_PORT=8787
+      - A3M_HOST=0.0.0.0
+      - A3M_API_KEY=${A3M_API_KEY:-}
       - A3M_LOG_LEVEL=info
-      
+
       # Budget Controls
       - A3M_BUDGET_MONTHLY=${A3M_BUDGET_MONTHLY:-}
-      
+
       # Cache Configuration
       - A3M_CACHE_TTL=3600
-      
+
     volumes:
       # Optional: Mount custom config
       - ./a3m-config.json:/app/config.json:ro
-    
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8787/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8787/health"]
       interval: 30s
       timeout: 10s
       retries: 3

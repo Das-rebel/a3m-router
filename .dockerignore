@@ -68,8 +68,9 @@ hf-space/
 # Config & secrets (use container env vars)
 .env
 .env.example
-tsconfig.json
-tsconfig.build.json
+# NOTE: tsconfig.json / tsconfig.build.json are REQUIRED in the build context
+# — both Dockerfiles COPY them and `npm run build` (tsc -p tsconfig.build.json)
+# needs them. Do not exclude them here.
 
 # OS files
 .DS_Store

@@ -1,33 +1,60 @@
 # =============================================================================
 # A3M Router — OpenAI-Compatible Proxy
 # Standalone proxy service for OpenAI-compatible API routing via A3M
+#
+# proxy/server.js runs on express (proxy/package.json) AND requires the
+# compiled root router engine (dist/providers, dist/server, dist/routing),
+# so this image builds the root TypeScript first, then ships proxy/ + dist/.
 # =============================================================================
 
-FROM node:20-alpine
+# ---------------------------------------------------------------------------
+# Stage 1: Build root dist/
+# ---------------------------------------------------------------------------
+FROM node:20-slim AS build
+
+WORKDIR /app
+
+# Copy package manifests first for layer caching
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Copy TypeScript configs + source. Requires tsconfig.build.json in the
+# docker context — do not exclude it in .dockerignore.
+COPY tsconfig.json tsconfig.build.json ./
+COPY src/ src/
+
+# Build TypeScript -> dist/ (the router engine proxy/server.js requires)
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 2: Run (express proxy + compiled router engine)
+# ---------------------------------------------------------------------------
+FROM node:20-alpine AS run
 
 WORKDIR /app
 
 # Create non-root user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Copy proxy package manifests for layer caching
-COPY proxy/package*.json ./
+# Proxy package manifests (express) first for layer caching
+COPY proxy/package.json proxy/package-lock.json ./proxy/
+RUN cd proxy && npm ci --omit=dev
 
-# Install production dependencies only
-RUN npm ci --production
+# Proxy source code
+COPY proxy/ ./proxy/
 
-# Copy proxy source code
-COPY proxy/ ./
+# Compiled router engine required by proxy/server.js (loaded via ../dist)
+COPY --from=build /app/dist ./dist
 
-# OpenAI-compatible proxy default port
+# proxy/server.js reads PORT (default 8787)
+ENV PORT=8787
+
 EXPOSE 8787
 
-# Switch to non-root user
 USER appuser
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8787/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:8787/health || exit 1
 
-# Start proxy server
-CMD ["node", "server.js"]
+# Start the proxy server
+CMD ["node", "proxy/server.js"]

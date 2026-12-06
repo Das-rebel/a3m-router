@@ -116,10 +116,6 @@ A3M is built on **biological intelligence** — evolution solved routing 3 billi
 
 ## 🌐 80+ Providers, Zero Config
 
-```bash
-npx a3m-router providers list
-```
-
 | Tier | Examples |
 |------|----------|
 | Free | Ollama, Llama.cpp, HuggingFace Inference |
@@ -166,11 +162,13 @@ print(f"Cost: ${result.cost}")
 
 **Self-hosted, no lock-in:**
 ```bash
-docker run -p 8787:8787 ghcr.io/das-rebel/a3m-router:latest
+# From a clone of this repo:
+docker build -t a3m-router .
+docker run -p 8787:8787 -e A3M_API_KEY=your-secret a3m-router
 # Or: npm install adaptive-memory-multi-model-router
 ```
 
-No API key to share. No vendor lock-in. Your prompts stay on your infrastructure.
+No vendor lock-in. Your prompts stay on your infrastructure.
 
 ---
 
@@ -178,17 +176,18 @@ No API key to share. No vendor lock-in. Your prompts stay on your infrastructure
 
 ```bash
 npx a3m-router serve              # Start server (port 8787)
-npx a3m-router route "prompt"    # Preview routing decision
-npx a3m-router health            # Live provider availability
-npx a3m-router benchmark         # Local quality benchmark
-npx a3m-router providers list    # Show all providers
+npx a3m-router serve --port 3000  # Start on a custom port
+npx a3m-router --help             # Show help
+npx a3m-router --version          # Show version
 ```
 
 **Environment variables:**
 ```bash
+A3M_PORT=8787          # Server port (legacy PORT is honored as a fallback)
+A3M_HOST=127.0.0.1     # Bind host; non-loopback binds require A3M_API_KEY
+A3M_API_KEY=...        # API key for the router itself (required for non-loopback binds)
+A3M_DEV_MODE=1         # Explicit opt-in: allow unauthenticated non-loopback binds (dev only)
 A3M_LOG_LEVEL=debug    # Debug logging
-PORT=8787              # Server port
-A3M_JEV_URL=...        # Optional: remote Jev ML backend
 ```
 
 ---
