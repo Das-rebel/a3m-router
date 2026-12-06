@@ -23,16 +23,34 @@ This directory contains the reproducible evaluation system for A3M.
 ## Run
 
 ```bash
+npm run build      # the harness loads dist/index.js
 npm run eval:all
 ```
 
 `eval:all` includes:
 
 1. `eval:routing` — hard gate for routing quality thresholds
-2. `eval:golden` — snapshot consistency gate
+2. `eval:golden` — snapshot consistency gate (see the caveat below)
 3. `eval:faults` — reliability fault injection gate
 4. `eval:shadow` — candidate-vs-primary divergence and projected cost delta (informational)
 5. `eval:report` — consolidated markdown release summary
+
+### Caveat: `eval:golden` is environment-dependent
+
+`golden_routes.json` records the route chosen for every prompt in
+`benchmark_dataset.jsonl` (model, provider type, detected domain, complexity).
+Those values depend on the provider fleet that is visible on the machine
+running the harness (which providers are configured, which local models exist),
+so the snapshot only reproduces on the machine/environment it was captured on.
+
+As of this commit the check **fails in this environment — and it also fails on
+the pre-repair baseline commit `078d615`**, i.e. the snapshot was already stale
+before the routing repair. It is therefore not a gate that CI or a release can
+rely on today.
+
+Do not regenerate the snapshot blindly: that would only re-encode the current
+machine's fleet. Regenerate it deliberately, from a pinned provider
+configuration, and record the environment in the commit that updates it.
 
 ## Updating Baseline
 

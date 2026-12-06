@@ -1,6 +1,12 @@
 /**
  * A3M Router - Dashboard UI + API Endpoints
  *
+ * NOT WIRED INTO THE SERVER.
+ * These routes (/, /api/stats, /api/providers, /api/requests, /api/clear) are
+ * not registered by src/server/proxyServer.ts, so the gateway does not serve
+ * them (GET / returns 404). The module is kept as an unwired reference
+ * implementation; nothing in the documented API surface depends on it.
+ *
  * Single HTML dashboard served at GET / when the proxy server runs.
  * Dark theme, hacker/terminal aesthetic, auto-refreshes every 5s.
  * API endpoints: /api/stats, /api/providers, /api/requests, /api/clear

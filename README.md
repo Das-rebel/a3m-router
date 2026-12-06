@@ -95,9 +95,6 @@ Request ─▸ Semantic cache ─▸ Security middleware ─▸ Cost/budget chec
 | GET | `/v1/models` | List routed models |
 | GET | `/health` | Health + provider status + cost summary |
 | GET | `/metrics` | Prometheus metrics (requires `A3M_API_KEY` when set) |
-| GET | `/` | HTML dashboard |
-| GET | `/api/stats`, `/api/providers`, `/api/requests` | Dashboard data |
-| POST | `/api/clear` | Reset dashboard counters |
 
 Full reference: [`docs/API.md`](docs/API.md).
 
@@ -107,7 +104,6 @@ A3M_PORT=8787          # Server port (legacy PORT is honored as a fallback)
 A3M_HOST=127.0.0.1     # Bind host; non-loopback binds require A3M_API_KEY
 A3M_API_KEY=...        # API key for the router itself (required for non-loopback binds)
 A3M_DEV_MODE=1         # Explicit opt-in: allow unauthenticated non-loopback binds (dev only)
-A3M_LOG_LEVEL=debug    # Debug logging
 ```
 
 ---
