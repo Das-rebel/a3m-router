@@ -77,6 +77,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # dist/ is no longer committed, so every suite that loads the compiled
+      # package must build it first (src/ is the source of truth).
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
+
       - name: Run vitest tests
         run: npx vitest run tests/
 
@@ -95,6 +100,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # dist/ is no longer committed, so every suite that loads the compiled
+      # package must build it first (src/ is the source of truth).
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
 
       - name: Run Structure Tests
         run: npx vitest run test-council/1-structure-tests.test.ts --reporter=verbose
@@ -115,6 +125,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # dist/ is no longer committed, so every suite that loads the compiled
+      # package must build it first (src/ is the source of truth).
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
+
       - name: Run Edge Case Tests
         run: npx vitest run test-council/2-edge-case-tests.test.ts --reporter=verbose
 
@@ -133,6 +148,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # dist/ is no longer committed, so every suite that loads the compiled
+      # package must build it first (src/ is the source of truth).
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
 
       - name: Run Performance Tests
         run: npx vitest run test-council/3-performance-tests.test.ts --reporter=verbose
@@ -153,6 +173,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # dist/ is no longer committed, so every suite that loads the compiled
+      # package must build it first (src/ is the source of truth).
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
+
       - name: Run Integration Tests
         run: npx vitest run test-council/4-integration-tests.test.ts --reporter=verbose
 
@@ -171,6 +196,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # dist/ is no longer committed, so every suite that loads the compiled
+      # package must build it first (src/ is the source of truth).
+      - name: Build (tsc, type-check + compile)
+        run: npm run build
 
       - name: Run Agent Council Evaluation
         run: npx vitest run test-council/5-agent-council-eval.test.ts --reporter=verbose
