@@ -171,7 +171,12 @@ jobs:
       - name: Push to GHCR
         # Only the default branch and release tags publish :latest; feature
         # branches build (and use the branch-scoped tag above) but never push.
-        if: steps.tag.outputs.push == 'true'
+        # Publishing additionally requires the repository to allow GITHUB_TOKEN
+        # to create packages in the owning organisation. That is a repository /
+        # organisation setting, so it is opt-in through the ENABLE_GHCR_PUBLISH
+        # repository variable instead of being silently masked with
+        # continue-on-error.
+        if: steps.tag.outputs.push == 'true' && vars.ENABLE_GHCR_PUBLISH == 'true'
         run: |
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker push ghcr.io/das-rebel/a3m-router:latest
