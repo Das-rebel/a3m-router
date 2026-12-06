@@ -15,13 +15,14 @@ This document defines the reproducible evaluation contract for A3M Router.
 Run in repository root:
 
 ```bash
-npm test
-npm run test:py
-npm run eval:routing
-npm run eval:golden
-npm run eval:faults
-npm run eval:shadow
-npm run eval:report
+npm run build                 # eval runners import dist/index.js
+npx vitest run tests/
+python3 -m pytest tests/python -q
+node eval/run_eval.js
+node eval/check_golden_routes.js
+node eval/run_fault_injection.js
+node eval/run_shadow_eval.js
+node eval/generate_report.js
 ```
 
 ## Deterministic inputs

@@ -8,7 +8,7 @@ This file maps product claims to reproducible evidence in-repo.
 - Evidence:
   - `eval/benchmark_dataset.jsonl`
   - `eval/golden_routes.json`
-  - `npm run eval:golden`
+  - `node eval/check_golden_routes.js` (after `npm run build`; the runner imports `dist/index.js`)
 
 ## Routing quality thresholds
 
@@ -16,7 +16,7 @@ This file maps product claims to reproducible evidence in-repo.
 - Evidence:
   - `eval/thresholds.json`
   - `eval/run_eval.js`
-  - `npm run eval:routing`
+  - `node eval/run_eval.js` (after `npm run build`)
   - Output artifact: `eval/results/latest.json`
 
 ## Reliability under failure
@@ -25,7 +25,7 @@ This file maps product claims to reproducible evidence in-repo.
 - Evidence:
   - `eval/run_fault_injection.js`
   - `eval/fault_injection_thresholds.json`
-  - `npm run eval:faults`
+  - `node eval/run_fault_injection.js` (after `npm run build`)
   - Output artifact: `eval/results/fault_injection_latest.json`
 
 ## Test coverage enforcement
@@ -34,12 +34,12 @@ This file maps product claims to reproducible evidence in-repo.
 - Evidence:
   - `.github/workflows/ci.yml`
   - Includes:
-    - `npm test`
-    - `npm run eval:routing`
-    - `npm run eval:golden`
-    - `npm run eval:faults`
-    - `npm run eval:shadow`
-    - `npm run test:py`
+    - `npx vitest run tests/`
+    - `node eval/run_eval.js` (after `npm run build`)
+    - `node eval/check_golden_routes.js` (after `npm run build`; the runner imports `dist/index.js`)
+    - `node eval/run_fault_injection.js` (after `npm run build`)
+    - `node eval/run_shadow_eval.js`
+    - Python package import smoke test (see the `python-tests` job)
 
 ## Baseline governance
 

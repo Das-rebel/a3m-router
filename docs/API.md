@@ -523,20 +523,10 @@ Prometheus-formatted metrics. Requires `A3M_API_KEY` when an API key is configur
 curl http://localhost:8787/metrics
 ```
 
-### GET / — HTML dashboard
-
-`GET /` serves a single-page dashboard with live request, provider, and cost views.
-Its JSON API:
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/api/stats` | Aggregate request/cost stats |
-| GET | `/api/providers` | Provider statuses |
-| GET | `/api/requests` | Recent requests |
-| POST | `/api/clear` | Reset counters |
-
-These dashboard endpoints are part of the gateway itself (no `public/` directory
-needed).
+> The gateway exposes exactly the six routes above (`POST /v1/chat/completions`,
+> `POST /v1/completions`, `POST /v1/embeddings`, `GET /v1/models`, `GET /health`,
+> `GET /metrics`). There is no HTML dashboard route: the dashboard module in
+> `src/server/dashboard.ts` is not wired into the server. `GET /` returns 404.
 
 ---
 
@@ -607,7 +597,9 @@ curl http://localhost:8787/v1/chat/completions \
 ## LangChain Integration
 
 ```typescript
-import { A3MChatModel } from 'adaptive-memory-multi-model-router/langchain';
+// The package has no `exports` map, so import the adapter from its compiled
+// path inside the shipped `dist/` directory:
+import { A3MChatModel } from 'adaptive-memory-multi-model-router/dist/integrations/langchainAdapter';
 import { HumanMessage } from '@langchain/core/messages';
 
 const model = new A3MChatModel({
@@ -646,7 +638,9 @@ LangChain is a peer dependency — install it separately.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `PORT` | Proxy server port | `8787` |
+| `A3M_PORT` | Proxy server port (legacy `PORT` honored as fallback) | `8787` |
+| `A3M_HOST` | Bind host (non-loopback binds require `A3M_API_KEY`) | `127.0.0.1` |
+| `A3M_API_KEY` | Gateway auth key (`Authorization: Bearer <key>`; required on every route except `GET /health`) | — |
 | `GROQ_API_KEY` | Groq provider API key | — |
 | `CEREBRAS_API_KEY` | Cerebras provider API key | — |
 | `OPENAI_API_KEY` | OpenAI provider API key | — |
@@ -709,9 +703,12 @@ All errors follow the OpenAI error format:
 | Status | Type | Description |
 |--------|------|-------------|
 | 400 | `invalid_request_error` | Malformed request body or missing fields |
+| 401 | `invalid_request_error` | Missing/invalid gateway API key (`A3M_API_KEY`) |
 | 404 | `not_found` | Unknown endpoint |
+| 413 | `invalid_request_error` | Request body exceeds `A3M_MAX_BODY_BYTES` |
 | 502 | `upstream_error` | Provider returned an error |
 | 503 | `server_error` | No providers available |
+| 504 | `upstream_error` | Upstream provider call timed out |
 
 ### Fallback Behavior
 

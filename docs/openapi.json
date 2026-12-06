@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "A3M Router API",
-    "description": "OpenAI-compatible LLM routing proxy. Routes each request to a configured provider using multi-signal query classification, with health-aware fallback, budget caps, and a semantic cache.",
+    "description": "Self-hosted OpenAI-compatible LLM routing gateway. Routes each request to a\nconfigured provider using multi-signal query classification, with health-aware\nfallback and per-request cost/usage logging. Auth: when A3M_API_KEY is set, all\nroutes except GET /health require 'Authorization: Bearer <key>' (or x-api-key).",
     "version": "2.17.0",
     "contact": {
       "name": "A3M Router",

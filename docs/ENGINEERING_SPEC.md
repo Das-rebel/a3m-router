@@ -46,10 +46,10 @@ Marketing and launch content are non-canonical; if there is a conflict, this fil
 
 ## Validation Gates (Required)
 
-- Node test suite: `npm test`
-- Python tests: `npm run test:py`
-- Routing eval: `npm run eval:routing`
-- Golden routing regression: `npm run eval:golden`
-- Fault injection reliability: `npm run eval:faults`
+- Node test suite: `npx vitest run tests/`
+- Python tests: `python3 -m pytest tests/python -q`
+- Routing eval: `node eval/run_eval.js` (after `npm run build`)
+- Golden routing regression: `node eval/check_golden_routes.js`
+- Fault injection reliability: `node eval/run_fault_injection.js`
 
 All gates above must pass for release readiness.

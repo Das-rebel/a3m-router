@@ -83,7 +83,6 @@ asyncio.run(main())
 A3M_PORT=8787            # listen port (legacy PORT honored as fallback)
 A3M_HOST=127.0.0.1       # bind host; non-loopback requires A3M_API_KEY
 A3M_API_KEY=...          # API key for the router itself
-A3M_LOG_LEVEL=debug
 
 # Providers (used by the router when calling upstream providers)
 OPENAI_API_KEY=sk-...

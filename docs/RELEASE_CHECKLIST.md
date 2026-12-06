@@ -4,12 +4,12 @@ Use this checklist before tagging a release.
 
 ## Mandatory quality gates
 
-- [ ] `npm test` passes
-- [ ] `npm run test:py` passes
-- [ ] `npm run eval:routing` passes
-- [ ] `npm run eval:golden` passes
-- [ ] `npm run eval:faults` passes
-- [ ] `npm run eval:report` passes
+- [ ] `npx vitest run tests/` passes
+- [ ] `python3 -m pytest tests/python -q` passes
+- [ ] `node eval/run_eval.js` passes (after `npm run build`)
+- [ ] `node eval/check_golden_routes.js` passes
+- [ ] `node eval/run_fault_injection.js` passes
+- [ ] `node eval/generate_report.js` produces the summary
 
 ## Evidence artifacts reviewed
 

@@ -26,10 +26,6 @@ A3M Router is evaluated on three dimensions:
 
 **The measured answer:** +96ms for passthrough, +236ms for full intelligent routing — on a 138ms baseline.
 
-![A3M Router Benchmark](benchmark-chart.png)
-
-*Left: latency comparison. Right: cost savings projection. Dark theme.*
-
 ### The TL;DR
 
 ```
@@ -97,7 +93,7 @@ python3 -m llm_gateway_bench.cli run custom \
 
 ---
 
-## 2. RouterArena Routing Accuracy Benchmark
+## 2. Tier-Routing Accuracy Benchmark
 
 **The question everyone asks:** *"Does the complexity classifier actually pick the right tier?"*
 

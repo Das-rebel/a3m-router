@@ -28,86 +28,64 @@ result = chain.run(topic="quantum computing", style="a haiku")
 print(result)
 ```
 
-## Option 2: Custom LangChain Callback Integration
+## Observing which provider served a request
 
-For more control over routing decisions:
+The gateway exposes **no** route-decision endpoint (there is no `POST /v1/route`):
+routing decisions are internal. The provider that actually served a chat request is
+returned in the response's top-level `provider` field, which you can log from a
+LangChain callback:
 
 ```python
 from langchain.callbacks.base import BaseCallbackHandler
-from langchain_openai import OpenAI
-from typing import Any, Dict, List
 import requests
 
-class A3MRouterCallback(BaseCallbackHandler):
-    """Callback that logs A3M routing decisions"""
-    
-    def __init__(self):
-        self.routing_history = []
-    
-    def on_llm_start(self, serialized: Dict, prompts: List[str], **kwargs):
-        query = prompts[0] if prompts else ""
-        # Get routing decision before LLM call
-        response = requests.post(
-            "http://localhost:8787/v1/route",
-            json={"query": query}
-        )
-        if response.ok:
-            decision = response.json()
-            self.routing_history.append(decision)
-            print(f"🔀 Routed to: {decision.get('model')} "
-                  f"(${decision.get('cost')})")
+class A3MProviderLogger(BaseCallbackHandler):
+    """Log which A3M provider served each request (from the response payload)."""
 
-# Use with LangChain
-llm = OpenAI(
-    model="auto",
-    openai_api_base="http://localhost:8787/v1",
-    callbacks=[A3MRouterCallback()]
-)
+    def __init__(self):
+        self.history = []
+
+    def on_llm_end(self, response, **kwargs):
+        # langchain_openai exposes the raw completion in the response;
+        # the gateway adds the serving provider at the top level.
+        try:
+            provider = response.generations[0][0].message.response_metadata.get("provider")
+        except (AttributeError, IndexError):
+            provider = None
+        if provider:
+            self.history.append(provider)
+            print(f"🔌 Served by: {provider}")
 ```
 
-## Option 3: A3M Router as LangChain Tool
-
-Use A3M's routing as a tool in LangChain agents:
+If you use the raw HTTP API instead of the LangChain integration, the same field is
+on the JSON response:
 
 ```python
-from langchain.agents import initialize_agent, AgentType
-from langchain.tools import Tool
-from langchain_openai import OpenAI
-import requests
-
-def get_routing_decision(query: str) -> str:
-    """Get A3M routing decision for a query"""
-    response = requests.post(
-        "http://localhost:8787/v1/route",
-        json={"query": query}
-    )
-    if response.ok:
-        data = response.json()
-        return f"Model: {data.get('model')}, Tier: {data.get('tier')}, Cost: ${data.get('cost')}"
-    return "Error: A3M Router not available"
-
-routing_tool = Tool(
-    name="A3M Router",
-    func=get_routing_decision,
-    description="Useful for determining the best LLM for a task"
-)
-
-# Create agent with routing tool
-llm = OpenAI(temperature=0)
-agent = initialize_agent(
-    tools=[routing_tool],
-    llm=llm,
-    agent=AgentType.ZERO_SHOT_REACT_DESCRIPTION,
-    verbose=True
-)
-
-agent.run("What model should I use for a Python debugging task?")
+data = requests.post(
+    "http://localhost:8787/v1/chat/completions",
+    json={"model": "auto", "messages": [{"role": "user", "content": "Hi"}]}
+).json()
+print(data.get("provider"))  # provider that served the request
 ```
+
+## TypeScript (LangChain.js)
+
+The package also ships a LangChain-compatible chat model. The package has no
+`exports` map, so import it from its compiled path:
+
+```typescript
+import { A3MChatModel } from 'adaptive-memory-multi-model-router/dist/integrations/langchainAdapter';
+
+const model = new A3MChatModel({ modelName: 'auto', temperature: 0.7 });
+const response = await model.invoke([{ role: 'user', content: 'What is 2+2?' }]);
+```
+
+LangChain (`@langchain/core`) is a peer dependency — install it separately.
 
 ## Installation
 
 ```bash
-pip install langchain langchain-openai requests
+pip install langchain langchain-openai
 ```
 
 ## Environment Setup
@@ -120,28 +98,9 @@ export OPENAI_API_KEY="your-key"  # Required for LangChain
 ## A3M Router + LangChain Flow
 
 ```
-User Query → LangChain Agent → A3M Router (/v1/route)
-                              ↓
-                         Optimal Model Selected
-                              ↓
-                    Provider API (Groq, DeepSeek, etc.)
-                              ↓
-                         Response Returned
+User Query → LangChain (OpenAI-compatible client, model="auto")
+           → A3M Router (POST /v1/chat/completions)
+           → health-aware provider selection + fallback
+           → Provider API (Groq, DeepSeek, etc.)
+           → Response returned (with top-level `provider` field)
 ```
-
-## Cost Tracking
-
-A3M Router automatically tracks costs. In LangChain:
-
-```python
-from langchain.callbacks import get_openai_callback
-
-with get_openai_callback() as cb:
-    chain.run("Explain quantum computing")
-    print(f"Total tokens: {cb.total_tokens}")
-    print(f"Total cost: ${cb.total_cost}")
-```
-
----
-
-For more info: https://github.com/Das-rebel/a3m-router

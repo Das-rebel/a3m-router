@@ -1,6 +1,6 @@
 # Ecosystem Routing: Rethinking Multi-Model Routing as a Biological Ecosystem
 
-**Status:** Design synthesis (v0.1) · **Repos studied:** [orchestra-research/AI-research-SKILLs](https://github.com/orchestra-research/AI-research-SKILLs) (98 research skills), [openai/miniF2F](https://github.com/openai/miniF2F) (formal math benchmark), [biosimulators/Biosimulators](https://github.com/biosimulators/Biosimulators) (SBML/SED-ML/OMEX simulation standards), plus our own `ARTICLE_Biology_Inspired_Routing.md` and the experimental-evolution literature (S. Dey lab: metapopulation stability, Adaptive Limiter Control, dispersal evolution; M. Mangalam, LBS: movement ecology, scaling laws).
+**Status:** Design synthesis (v0.1) · **Repos studied:** [orchestra-research/AI-research-SKILLs](https://github.com/orchestra-research/AI-research-SKILLs) (98 research skills), [openai/miniF2F](https://github.com/openai/miniF2F) (formal math benchmark), [biosimulators/Biosimulators](https://github.com/biosimulators/Biosimulators) (SBML/SED-ML/OMEX simulation standards), plus the experimental-evolution literature (S. Dey lab: metapopulation stability, Adaptive Limiter Control, dispersal evolution; M. Mangalam, LBS: movement ecology, scaling laws).
 
 ---
 
@@ -26,7 +26,7 @@ The **Orchestra 98-skill library** provides the research loop that drives all th
 
 ## 3. Mechanism map (biology → router)
 
-Already in A3M (from `ARTICLE_Biology_Inspired_Routing.md` — keep, they were right):
+Already in A3M:
 
 | Biological principle | Router mechanism | Status |
 |---|---|---|
