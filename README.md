@@ -1,9 +1,7 @@
 # A3M Router — Self-Hosted LLM Routing Gateway
 
-![Biosemiotic Routing](assets/biosemiotic.svg)
-
-> An OpenAI-compatible proxy that routes each request to the cheapest configured
-> provider that can handle it — with failover, budget caps, and a semantic cache.
+> An OpenAI-compatible proxy that routes each request to a configured provider that fits the
+> request — with failover, bounded retries, request limits and Prometheus metrics.
 > Self-hosted. MIT licensed.
 
 [![npm version](https://img.shields.io/npm/v/adaptive-memory-multi-model-router)](https://www.npmjs.com/package/adaptive-memory-multi-model-router)
@@ -14,13 +12,33 @@
 
 ## ⚡ What it does
 
-- **OpenAI-compatible proxy** — point any OpenAI SDK at `http://localhost:8787/v1`, set `model="auto"`, keep your existing code.
-- **Cost-aware routing** — heuristic query analysis picks a provider tier per request (`model="auto"`, ~0.4ms overhead), with an ML decision head option (`model="jev-auto"`).
-- **Failover** — health-aware fallback chain with bounded retries when a provider fails.
-- **Semantic cache** — repeated prompts are served locally instead of hitting a provider.
-- **Budget enforcement** — hard per-query and aggregate cost caps.
-- **83 provider integrations** across free / cheap / mid / premium / enterprise tiers, defined in [`src/providers/providerConfig.ts`](src/providers/providerConfig.ts). Availability is checked at runtime; nothing is hardcoded as "up".
-- **Dashboard** — live request/provider/cost view served at `GET /`.
+- **OpenAI-compatible proxy** — point any OpenAI SDK at `http://localhost:8787/v1`, send
+  `model="auto"`, keep your existing code.
+- **Cost-aware routing** — heuristic query analysis picks a provider tier per request
+  (`model="auto"`, ~0.4 ms overhead); an ML decision head is available as `model="jev-auto"`.
+- **Health-aware failover** — a provider that fails is retried only for transient errors, then the
+  fallback chain moves to the next eligible provider. The provider that actually served the request
+  is reported back in the response.
+- **Authenticated by default for non-local deployments** — every route except `GET /health` requires
+  `Authorization: Bearer $A3M_API_KEY` when a key is set, and the server refuses to start on a
+  non-loopback bind without one.
+- **Bounded requests** — configurable maximum body size (413), upstream timeout with client-disconnect
+  cancellation, and schema validation with 400 responses for malformed requests.
+- **Prometheus metrics** — `GET /metrics` exposes request counts, latency and cost counters.
+- **Provider catalogue** — 83 providers are configured in
+  [`src/providers/providerConfig.ts`](src/providers/providerConfig.ts); 3 of them (Anthropic, Google,
+  Ollama) have a dedicated request path, the rest use the generic OpenAI-compatible dispatcher.
+  [`docs/provider-catalogue.md`](docs/provider-catalogue.md) lists the support level of each one and
+  what evidence backs it.
+
+### What it does *not* do
+
+- It is not a cache. `SemanticCache` exists as a library, but the gateway request path does not
+  serve repeat prompts from it.
+- It is not a budget firewall. Spend is tracked and reported; requests are not blocked by a cap.
+- It has no dashboard. `src/server/dashboard.ts` is an unwired reference module — `GET /` returns 404.
+- It is not a memory system. `HybridMemory`, `MemoryTree` and `ReasoningBank` ship as SDK building
+  blocks (see [Adaptive memory](#-adaptive-memory-sdk)); they are not part of the request path.
 
 ---
 
@@ -31,12 +49,23 @@ npm install adaptive-memory-multi-model-router
 npx a3m-router serve
 ```
 
-The server listens on port **8787** (override with `--port` or `A3M_PORT`). On the
-default loopback host no API key is required; non-loopback binds require `A3M_API_KEY`.
+The server listens on **8787** (override with `--port` or `A3M_PORT`) and binds **127.0.0.1** by
+default. On loopback no router key is required; a non-loopback bind requires `A3M_API_KEY`.
+
+**Provider credentials are required.** The router selects a provider for you, so at least one
+provider must be reachable and have its key in the environment:
+
+```bash
+export OPENAI_API_KEY=...     # or GROQ_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, ...
+export A3M_API_KEY=...        # the router's own key (needed for non-loopback binds)
+npx a3m-router serve
+```
+
+`GET /health` reports which providers are actually reachable with your current keys.
 
 ```python
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8787/v1", api_key="not-needed")
+client = OpenAI(base_url="http://localhost:8787/v1", api_key="local")
 
 response = client.chat.completions.create(
     model="auto",  # routes to a configured provider
@@ -49,15 +78,19 @@ print(response.choices[0].message.content)
 
 ```bash
 docker build -t a3m-router .
-# The container binds 0.0.0.0, so it requires an API key:
-docker run -p 8787:8787 -e A3M_API_KEY=your-secret a3m-router
+# The container binds 0.0.0.0, so it requires a key:
+docker run -p 8787:8787 -e A3M_API_KEY=your-secret -e OPENAI_API_KEY=your-key a3m-router
 ```
 
-### Python SDK
+### Entry points
 
-```bash
-pip install a3m-router
-```
+| Surface | Start it | Notes |
+|---------|----------|-------|
+| HTTP gateway | `npx a3m-router serve` | the OpenAI-compatible API below |
+| CLI | `npx a3m-router --help` / `--version` | `serve` is the only subcommand |
+| Python SDK | `pip install a3m-router` | async + sync clients, `chat` / `stream_chat` / `models` / `health` |
+| MCP server | `python3 -m pip install './python/mcp-server'` | exposes the gateway as MCP tools |
+| Evaluation harness | `npm run eval:routing` | routing-quality gates under [`eval/`](eval/) |
 
 ```python
 from a3m import A3MRouter          # async client (A3MRouterSync for sync code)
@@ -73,15 +106,16 @@ async with A3MRouter(base_url="http://localhost:8787") as router:
 ## 🔄 How a request flows
 
 ```
-Request ─▸ Semantic cache ─▸ Security middleware ─▸ Cost/budget check
-        ─▸ Router ("auto" heuristic or "jev-auto" ML head)
-        ─▸ Provider call with health-aware fallback + bounded retries
+Request ─▸ Authentication (A3M_API_KEY) ─▸ Body-size + schema validation
+        ─▸ Router ("auto" heuristic | "jev-auto" ML head | "llm-bridge")
+        ─▸ Provider call ─ bounded retry on transient errors ─ health-aware fallback
+        ─▸ Response + provider metadata + cost accounting
 ```
 
 **Routing modes** (set via `model`):
 - `model="auto"` — heuristic router
-- `model="jev-auto"` — ML decision head, calibrated probabilities, ~2ms warm
-- `model="llm-bridge"` — unified facade with circuit breaking + cost budget caps
+- `model="jev-auto"` — ML decision head, calibrated probabilities, ~2 ms warm
+- `model="llm-bridge"` — unified facade with circuit breaking and cost budget caps
 
 ---
 
@@ -93,38 +127,77 @@ Request ─▸ Semantic cache ─▸ Security middleware ─▸ Cost/budget chec
 | POST | `/v1/completions` | OpenAI-compatible text completions |
 | POST | `/v1/embeddings` | Embeddings |
 | GET | `/v1/models` | List routed models |
-| GET | `/health` | Health + provider status + cost summary |
+| GET | `/health` | Health + provider status + cost summary (public) |
 | GET | `/metrics` | Prometheus metrics (requires `A3M_API_KEY` when set) |
 
 Full reference: [`docs/API.md`](docs/API.md).
 
 **Environment variables:**
+
 ```bash
-A3M_PORT=8787          # Server port (legacy PORT is honored as a fallback)
-A3M_HOST=127.0.0.1     # Bind host; non-loopback binds require A3M_API_KEY
-A3M_API_KEY=...        # API key for the router itself (required for non-loopback binds)
-A3M_DEV_MODE=1         # Explicit opt-in: allow unauthenticated non-loopback binds (dev only)
+A3M_PORT=8787                  # Server port (legacy PORT is honored as a fallback)
+A3M_HOST=127.0.0.1             # Bind host; non-loopback binds require A3M_API_KEY
+A3M_API_KEY=...                # Router key for every route except /health
+A3M_DEV_MODE=1                 # Explicit opt-in: allow unauthenticated non-loopback binds (dev only)
+A3M_MAX_BODY_BYTES=10485760    # Maximum request body size
+A3M_REQUEST_TIMEOUT_MS=120000  # Upstream request timeout
+A3M_CORS_ORIGINS=...           # Allowed browser origins
 ```
+
+### Where your data goes
+
+The gateway itself is self-hosted: your router key, request logs and cost counters stay on your
+machine. **Prompts are forwarded to whichever third-party provider the router selects**, and the
+provider's own retention policy applies to them. Prompts stay on your infrastructure only when the
+routed model is a local one (Ollama, LM Studio, vLLM).
 
 ---
 
 ## 📊 Measured results
 
-Numbers stated here come from artifacts committed in this repo, so you can reproduce
-or contest them:
+Numbers stated here come from artifacts committed in this repo, so you can reproduce or contest them:
 
-- **62.9% cost savings vs always routing to premium-tier models** — 200-query routing
-  benchmark, artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26,
-  2026-06-03). The same run measured 33.5% exact-tier routing accuracy and 48%
-  adjacent-tier accuracy, i.e. the router sometimes picks a neighbouring tier.
-- Routing-quality evaluations live under [`eval/`](eval/) with their thresholds and
-  baselines; see [`docs/CLAIMS_AND_EVIDENCE.md`](docs/CLAIMS_AND_EVIDENCE.md) for the
-  claim → artifact mapping.
+- **62.9% cost savings vs always routing to premium-tier models** — 200-query routing benchmark,
+  artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26, 2026-06-03). The same run
+  measured 33.5% exact-tier routing accuracy and 48% adjacent-tier accuracy, i.e. the router sometimes
+  picks a neighbouring tier.
+- Routing-quality evaluations live under [`eval/`](eval/) with their thresholds and baselines; see
+  [`docs/CLAIMS_AND_EVIDENCE.md`](docs/CLAIMS_AND_EVIDENCE.md) for the claim → artifact mapping.
 
-Claims that appear in older READMEs or marketing docs — "saves 70–95%", "99.7%
-cheaper", specific per-query dollar figures, peer-comparison tables — are **not**
-backed by an artifact in this repo and have been removed. This section lists every
-number this README still stands behind.
+Reproduce them with:
+
+```bash
+npm run build
+npm run eval:routing      # quality gate against eval/thresholds.json
+npm run eval:golden       # route snapshot (environment-dependent, see eval/README.md)
+```
+
+Claims that appear in older READMEs or marketing docs — "saves 70–95%", "99.7% cheaper", specific
+per-query dollar figures, peer-comparison tables — are **not** backed by an artifact in this repo and
+have been removed. This section lists every number the README still stands behind.
+
+---
+
+## 🧠 Adaptive memory (SDK)
+
+The npm package name is historical: the *memory* building blocks ship as SDK APIs, not as part of
+the gateway request path.
+
+- **`ReasoningBank`** — records reasoning episodes and retrieves them by similarity.
+  Stored as plain JSONL (`memories.jsonl` + `embeddings.jsonl`) in the directory you pass as
+  `dataDir`; no vector database required. Embeddings come from Gemini/OpenAI, with a keyword
+  fallback when `embeddingProvider: 'none'`.
+- **`MemoryTree`** — hierarchical keyword index over the same episodes.
+- **`HybridMemory`** — combines both (30% keyword / 70% semantic by default).
+
+```ts
+import { ReasoningBank, HybridMemory } from 'adaptive-memory-multi-model-router';
+
+const bank = new ReasoningBank({ dataDir: './.a3m-memory' });
+const memory = new HybridMemory({ reasoningBank: { dataDir: './.a3m-memory' } });
+```
+
+Reset = delete the data directory. Nothing is written outside it.
 
 ---
 
@@ -138,10 +211,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, project structure, and code co
 
 ### Release packaging
 
-The npm tarball ships only `dist/` (built by `prepublishOnly`). `dist/` is **not**
-tracked in git — every checkout rebuilds it with `npm run build` (CI does this in
-every job). Verify release consistency (dist freshness, version declarations,
-README-vs-route-table) with:
+The npm tarball ships only `dist/` (built by `prepublishOnly`). `dist/` is **not** tracked in git —
+every checkout rebuilds it with `npm run build` (CI does this in every job). Verify release
+consistency (dist freshness, version declarations, README-vs-route-table) with:
 
 ```bash
 npm run verify:release

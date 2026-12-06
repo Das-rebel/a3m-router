@@ -177,6 +177,8 @@ function registeredRoutes(): Set<string> {
 
 /** Path-shaped tokens that could be endpoint mentions in markdown. */
 const ENDPOINT_RE = /(?<![\w./-])\/(?:v1|health|metrics|api)(?:\/[\w.-]+)*\/?(?![\w.-])/g;
+// A method followed by the bare root path, e.g. "served at `GET /`".
+const ROOT_ROUTE_RE = /\b(GET|POST)\s+`?\/(?![/\w])/g;
 
 describe('docs truthfulness: banned claims', () => {
   it('route table parses to the six real routes', () => {
@@ -229,6 +231,16 @@ describe('docs truthfulness: endpoint mentions match the route table', () => {
         // Lines citing an external host describe that external service, not
         // the gateway (e.g. provider catalogue base URLs).
         if (/https?:\/\/(?!localhost|127\.0\.0\.1)/.test(line)) return;
+        // A bare root path ("served at GET /") is also a route claim: the
+        // gateway does not register a root route, so it must not be documented.
+        for (const m of line.matchAll(ROOT_ROUTE_RE)) {
+          const method = m[1].toUpperCase();
+          if (!routes.has(`${method} /`)) {
+            violations.push(
+              `${rel}:${i + 1} endpoint "${method} /" is not in the route table`
+            );
+          }
+        }
         for (const m of line.matchAll(ENDPOINT_RE)) {
           const path = m[0].replace(/\/$/, '') || '/';
           if (path === '/v1') continue; // base-path mention, not an endpoint
@@ -262,6 +274,12 @@ describe('docs truthfulness: endpoint mentions match the route table', () => {
       const hit = BANNED_PATTERNS.some(({ re }) => re.test(s));
       expect(hit, `pattern list should catch: ${s}`).toBe(true);
     }
+    // The root-route rule must fire on a dashboard-style claim and stay
+    // quiet on real routes.
+    expect(ROOT_ROUTE_RE.test('Dashboard — live view served at `GET /`')).toBe(true);
+    expect(ROOT_ROUTE_RE.test('| GET | `/health` | Health |')).toBe(false);
+    expect(ROOT_ROUTE_RE.test('POST /v1/chat/completions')).toBe(false);
+
     // And honest sentences stay clean:
     const good = [
       'The committed 200-query benchmark measured 62.9% cost savings vs all-premium routing (benchmark-results.json).',
