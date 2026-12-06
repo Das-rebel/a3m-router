@@ -12,7 +12,7 @@
  */
 
 import * as http from 'http';
-import { RouteContext } from '../router';
+import { RouteContext, fetchWithGuards } from '../router';
 import { getAvailableProviders } from '../../providers/providerConfig';
 import { recordRequest, recordProviderError, recordActiveRequest } from '../metrics';
 
@@ -112,7 +112,7 @@ const openAIAdapter: ProviderAdapter = {
   async call(url, apiKey, model, input, dimensions): Promise<number[][]> {
     const body: Record<string, unknown> = { model, input };
     if (dimensions) body.dimensions = dimensions;
-    const resp = await fetch(url, {
+    const resp = await fetchWithGuards(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
@@ -132,7 +132,7 @@ const cohereAdapter: ProviderAdapter = {
     return 'https://api.cohere.ai/v2/embed';
   },
   async call(url, apiKey, model, input, _dimensions): Promise<number[][]> {
-    const resp = await fetch(url, {
+    const resp = await fetchWithGuards(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ model, texts: input }),
@@ -151,7 +151,7 @@ const googleAdapter: ProviderAdapter = {
     return `https://generativelanguage.googleapis.com/v1beta2/models/text-embedding-004:predict?key=${apiKey}`;
   },
   async call(url, _apiKey, model, input, _dimensions): Promise<number[][]> {
-    const resp = await fetch(url, {
+    const resp = await fetchWithGuards(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -175,7 +175,7 @@ const ollamaAdapter: ProviderAdapter = {
   async call(url, _apiKey, model, input): Promise<number[][]> {
     const results: number[][] = [];
     for (const text of input) {
-      const resp = await fetch(url, {
+      const resp = await fetchWithGuards(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, prompt: text }),
@@ -198,7 +198,14 @@ export async function handleEmbeddings(
   ctx: RouteContext
 ): Promise<void> {
   recordActiveRequest(1);
-  const body = await readBody(req);
+  let body: string;
+  try {
+    body = await readBody(req);
+  } catch (err) {
+    // Release the gauge before propagating — the router handles the response.
+    recordActiveRequest(-1);
+    throw err;
+  }
   let request: EmbeddingsRequest;
 
   try {

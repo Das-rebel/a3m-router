@@ -24,7 +24,8 @@ export function handleMetrics(
   _ctx: RouteContext
 ): void {
   const output = generatePrometheusMetrics();
-  textResponse(res, 200, output);
+  // Prometheus rejects an empty body; emit a valid, parseable comment instead.
+  textResponse(res, 200, output.trim().length > 0 ? output : '# no metrics recorded yet\n');
 }
 
 export default handleMetrics;

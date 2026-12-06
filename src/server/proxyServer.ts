@@ -16,6 +16,8 @@
 
 import * as http from 'http';
 import { resolveModel, listAvailableModels, ModelMapping } from './modelMapper';
+import { loadConfig, assertSecureStartup } from './config';
+import { readBodyLimited, HttpBodyError, fetchWithGuards, isTimeoutError } from './router';
 import { getAvailableProviders, healthCheck as providerHealthCheck } from '../providers/providerConfig';
 import { costTracker, requestLogs, RequestLog } from './state';
 import { registerRoute, createRequestHandler } from './router';
@@ -90,6 +92,12 @@ function readBody(req: http.IncomingMessage): Promise<string> {
     req.on("error", reject);
   });
 }
+
+/**
+ * Fetch an upstream provider with a timeout and client-disconnect
+ * cancellation — implementation lives in router.ts (fetchWithGuards) so
+ * handlers can share it without an import cycle.
+ */
 
 function jsonResponse(res: http.ServerResponse, statusCode: number, body: any): void {
   const payload = JSON.stringify(body);
@@ -204,7 +212,7 @@ async function callOpenAICompatibleProvider(
     headers["Authorization"] = `Bearer ${apiKey}`;
   }
 
-  const resp = await fetch(baseUrl, {
+  const resp = await fetchWithGuards(baseUrl, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
@@ -259,7 +267,7 @@ async function callAnthropicProvider(
   if (options.temperature !== undefined) body.temperature = options.temperature;
   if (options.stop) body.stop_sequences = Array.isArray(options.stop) ? options.stop : [options.stop];
 
-  const resp = await fetch(baseUrl, {
+  const resp = await fetchWithGuards(baseUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -300,7 +308,9 @@ async function callGoogleProvider(
   options: ProviderCallOptions
 ): Promise<ProviderCallResult> {
   const { model, apiKey } = mapping;
-  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  // Send the API key in the `x-goog-api-key` header instead of the query
+  // string, so it cannot leak through URLs, proxies or error messages.
+  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   // Convert OpenAI format to Gemini format
   const contents: any[] = [];
@@ -342,9 +352,9 @@ async function callGoogleProvider(
     body.toolConfig = { functionCallingConfig: { mode: "ANY" } };
   }
 
-  const resp = await fetch(baseUrl, {
+  const resp = await fetchWithGuards(baseUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey || "" },
     body: JSON.stringify(body),
   });
 
@@ -429,7 +439,7 @@ async function callLocalProvider(
   // vLLM and LM Studio use OpenAI-compatible API
   const localBody: any = { model, messages, max_tokens: maxTokens };
   if (options.tools) localBody.tools = options.tools;
-  const resp = await fetch(baseUrl, {
+  const resp = await fetchWithGuards(baseUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(localBody),
@@ -465,14 +475,12 @@ export async function streamProviderResponse(
   const { model, baseUrl, apiKey, type, providerId } = mapping;
   const maxTokens = options.max_tokens || 1024;
 
-  // Set SSE headers
+  // Set SSE headers (the router enforces the configured CORS policy on
+  // every writeHead, including this one).
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
     Connection: "keep-alive",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
   });
 
   // Build request body
@@ -544,7 +552,7 @@ export async function streamProviderResponse(
     if (!isValidUrl(streamUrl) && !streamUrl.startsWith("http://127.0.0.1") && !streamUrl.startsWith("http://localhost")) {
       throw new Error('Invalid stream URL: ' + streamUrl);
     }
-    const resp = await fetch(streamUrl, {
+    const resp = await fetchWithGuards(streamUrl, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
@@ -737,12 +745,16 @@ export async function callWithFallback(
   // Try primary — empty 200s (dead key returning blank content) count as
   // failures so the caller falls through to a working provider.
   let lastEmpty: { result: ProviderCallResult; mapping: ModelMapping } | null = null;
+  // Upstream timeouts are surfaced verbatim (504-style) instead of being
+  // masked by the generic "all providers failed" message.
+  let timeoutError: Error | null = null;
   try {
     const result = await callProvider(mapping, messages, options);
     if (isUsableResult(result)) return { result, mapping };
     lastEmpty = { result, mapping };
     console.error(`[a3m-proxy] Primary provider ${mapping.providerId}/${mapping.model} returned empty content — falling through`);
   } catch (primaryError: any) {
+    if (isTimeoutError(primaryError)) timeoutError = primaryError;
     console.error(`[a3m-proxy] Primary provider ${mapping.providerId} failed: ${primaryError.message}`);
   }
 
@@ -769,6 +781,7 @@ export async function callWithFallback(
       lastEmpty = { result, mapping: fallbackMapping };
       console.error(`[a3m-proxy] Fallback provider ${providerId} returned empty content — trying next`);
     } catch (fallbackError: any) {
+      if (isTimeoutError(fallbackError) && !timeoutError) timeoutError = fallbackError;
       console.error(`[a3m-proxy] Fallback provider ${providerId} failed: ${fallbackError.message}`);
     }
   }
@@ -776,6 +789,9 @@ export async function callWithFallback(
   // Every provider answered but returned empty — return the best (last) empty
   // result rather than a hard error, so callers degrade gracefully.
   if (lastEmpty) return lastEmpty;
+
+  // A provider timeout is more actionable than the generic message.
+  if (timeoutError) throw timeoutError;
 
   throw new Error(`All providers failed for model "${model}". Check your API keys.`);
 }
@@ -792,11 +808,20 @@ export async function callWithFallback(
  *   1. Create src/server/handlers/yourHandler.ts
  *   2. Import and register: registerRoute('GET', /^\/path$/, handleYourPath);
  *
- * @param port - Port to listen on (default: 8787, env: PORT)
+ * Refuses to start (throws) when the configuration is insecure: a
+ * non-loopback bind with no A3M_API_KEY and dev-mode off would expose an
+ * unauthenticated provider-spending endpoint (see assertSecureStartup).
+ *
+ * @param port - Port to listen on (default: A3M_PORT, legacy PORT, else 8787)
  * @returns The http.Server instance
  */
 export function createProxyServer(port?: number): http.Server {
-  const listenPort = port || parseInt(process.env.PORT || '8787', 10);
+  const cfg = loadConfig();
+  // Fail fast and loudly BEFORE binding anything.
+  assertSecureStartup(cfg);
+
+  const listenPort = port ?? cfg.port;
+  const listenHost = cfg.host;
 
   // ── Register all routes ────────────────────────────────────────────────
   // Routes are matched in registration order.
@@ -818,17 +843,18 @@ export function createProxyServer(port?: number): http.Server {
       const message = err instanceof Error ? err.message : String(err);
       console.error(`[a3m-router] Unhandled error: ${message}`);
       if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: { message, type: 'server_error' } }));
       }
     }
   });
 
-  server.listen(listenPort, () => {
+  server.listen(listenPort, listenHost, () => {
     console.log('');
     console.log('  A3M Router Proxy Server');
     console.log('  ─────────────────────────────────────────');
-    console.log(`  Listening:  http://localhost:${listenPort}`);
+    console.log(`  Listening:  http://${listenHost}:${listenPort}`);
+    console.log(`  Auth:       ${cfg.apiKey ? 'A3M_API_KEY required on protected routes' : 'none (loopback development mode)'}`);
     console.log('  Endpoints:');
     console.log('    POST /v1/chat/completions  (OpenAI chat)');
     console.log('    POST /v1/completions       (OpenAI completions)');
@@ -868,6 +894,14 @@ export function createProxyServer(port?: number): http.Server {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
+  // Remove the process-level listeners when this server closes, so creating
+  // multiple servers (e.g. in tests) does not leak listeners / trip the
+  // MaxListenersExceededWarning.
+  server.once('close', () => {
+    process.removeListener('SIGINT', shutdown);
+    process.removeListener('SIGTERM', shutdown);
+  });
+
   return server;
 }
 // ============================================================
@@ -877,4 +911,14 @@ export function createProxyServer(port?: number): http.Server {
 // Re-export shared state and types for backward compatibility
 export { costTracker, requestLogs } from './state';
 export type { RequestLog } from './state';
+
+// Security surface: shared limited body reader (handlers should adopt it in
+// place of their local unlimited readBody), payload validation, config, and
+// auth helpers.
+export { readBodyLimited, HttpBodyError, fetchWithGuards, isTimeoutError } from './router';
+export { validateChatRequest, validateCompletionRequest } from './validation';
+export { loadConfig, assertSecureStartup, isLoopbackHost } from './config';
+export type { GatewayConfig } from './config';
+export { authorizeRequest, extractApiKey, constantTimeEqual } from './auth';
+
 export default createProxyServer;

@@ -44,7 +44,14 @@ export async function handleCompletions(
   ctx: RouteContext
 ): Promise<void> {
   recordActiveRequest(1);
-  const body = await readBody(req);
+  let body: string;
+  try {
+    body = await readBody(req);
+  } catch (err) {
+    // Release the gauge before propagating — the router handles the response.
+    recordActiveRequest(-1);
+    throw err;
+  }
   let request: CompletionRequest;
 
   try {

@@ -7,7 +7,24 @@
 import * as http from 'http';
 import { RouteContext } from '../router';
 import { getAvailableProviders } from '../../providers/providerConfig';
-import { costTracker, requestLogs } from '../state';
+import { costTracker } from '../state';
+
+/**
+ * Read the package version at runtime instead of hardcoding it.
+ * Falls back to 'unknown' when package.json is not reachable (e.g. bundled
+ * deployments) — never throws into the health handler.
+ */
+function readVersion(): string {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const pkgPath = path.resolve(__dirname, '..', '..', '..', 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+    return typeof pkg.version === 'string' ? pkg.version : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
 
 function jsonResponse(res: http.ServerResponse, statusCode: number, body: object): void {
   res.writeHead(statusCode, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -39,7 +56,7 @@ export async function handleHealth(
 
   jsonResponse(res, 200, {
     status: 'ok',
-    version: '2.14.60',
+    version: readVersion(),
     providers: {
       total: Object.keys(available).length,
       healthy: healthyCount,
@@ -50,7 +67,6 @@ export async function handleHealth(
       requests: costSummary.request_count,
     },
     uptime: process.uptime(),
-    recentRequests: requestLogs.slice(-20),
   });
 }
 
