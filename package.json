@@ -65,7 +65,7 @@
   "homepage": "https://github.com/Das-rebel/a3m-router#readme",
   "dependencies": {
     "blessed": "^0.1.81",
-    "nanoid": "^6.0.0"
+    "nanoid": "^6.0.2"
   },
   "engines": {
     "node": ">=18.0.0"
