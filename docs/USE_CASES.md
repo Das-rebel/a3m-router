@@ -34,7 +34,7 @@ npx a3m-router serve --per-team-budgets --metrics-port 9090
 
 **Solution:** Intelligent routing to cheapest capable model. Trivial → Groq/DeepSeek. Complex → GPT-4o.
 
-**Routing proof:** RouterArena PR #144 — 0.9404 score, 96.77% accuracy, $0.0768/1K, 1.0000 robustness
+**Routing evidence:** the committed 200-query benchmark ([benchmark-results.json](../benchmark-results.json)) measured 62.9% cost savings vs all-premium routing; see [BENCHMARK.md](BENCHMARK.md) for the full, provenance-labeled numbers.
 
 ```bash
 curl http://localhost:8787/v1/chat/completions \

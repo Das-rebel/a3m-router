@@ -1,0 +1,494 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "A3M Router Architecture",
+    "subtitle": "Das-rebel/a3m-router \u00b7 OpenAI-compatible LLM gateway \u00b7 cost/latency routing \u00b7 failover + cache",
+    "output": "docs/architecture/a3m-router.architecture.html",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/Das-rebel/a3m-router",
+      "revision": "078d61509b5c5ea1c3af98cd61f00ce76f9c9d04"
+    }
+  },
+  "components": [
+    {
+      "id": "callers",
+      "type": "external",
+      "label": "Callers / Apps",
+      "sublabel": "OpenAI SDK \u00b7 LangChain \u00b7 agents \u00b7 curl",
+      "pos": [
+        5,
+        250
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "entry_cli",
+      "type": "frontend",
+      "label": "CLI",
+      "sublabel": "a3m-router / a3m serve",
+      "pos": [
+        190,
+        120
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "sources": [
+        {
+          "path": "dist/cli.js",
+          "label": "CLI entry"
+        },
+        {
+          "path": "package.json",
+          "label": "bin: a3m-router"
+        }
+      ]
+    },
+    {
+      "id": "entry_proxy",
+      "type": "frontend",
+      "label": "HTTP Proxy API",
+      "sublabel": "OpenAI-compatible /v1",
+      "pos": [
+        190,
+        250
+      ],
+      "size": [
+        170,
+        60
+      ],
+      "sources": [
+        {
+          "path": "proxy/server.js",
+          "label": "Proxy server"
+        },
+        {
+          "path": "proxy/rate-limit.js",
+          "label": "Rate limiting"
+        }
+      ]
+    },
+    {
+      "id": "entry_mcp",
+      "type": "frontend",
+      "label": "MCP Server",
+      "sublabel": "tool interface for agents",
+      "pos": [
+        190,
+        380
+      ],
+      "size": [
+        160,
+        60
+      ],
+      "sources": [
+        {
+          "path": "mcp-server/package.json",
+          "label": "MCP package"
+        }
+      ]
+    },
+    {
+      "id": "python_sdk",
+      "type": "frontend",
+      "label": "Python SDK / Integrations",
+      "sublabel": "a3m-router PyPI \u00b7 examples",
+      "pos": [
+        190,
+        500
+      ],
+      "size": [
+        190,
+        60
+      ],
+      "sources": [
+        {
+          "path": "python/integrations.py",
+          "label": "Python integrations"
+        },
+        {
+          "path": "python/examples.py",
+          "label": "Examples"
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "Semantic Cache",
+      "sublabel": "exact/semantic hit \u2192 0ms",
+      "pos": [
+        420,
+        110
+      ],
+      "size": [
+        170,
+        60
+      ],
+      "tag": "cost saver",
+      "sources": [
+        {
+          "path": "src/index.ts",
+          "label": "core exports (src)"
+        }
+      ]
+    },
+    {
+      "id": "optimizer",
+      "type": "backend",
+      "label": "Token Optimizer",
+      "sublabel": "compress + stratify context",
+      "pos": [
+        420,
+        230
+      ],
+      "size": [
+        170,
+        60
+      ]
+    },
+    {
+      "id": "router_core",
+      "type": "backend",
+      "label": "Router Core",
+      "sublabel": "auto / jev-auto / llm-bridge",
+      "pos": [
+        620,
+        230
+      ],
+      "size": [
+        190,
+        60
+      ],
+      "sources": [
+        {
+          "path": "src/routing",
+          "label": "routing logic"
+        },
+        {
+          "path": "dist/index.js",
+          "label": "built core"
+        }
+      ]
+    },
+    {
+      "id": "jev",
+      "type": "security",
+      "label": "JEV Decision Head",
+      "sublabel": "ML scoring \u00b7 calibrated probs",
+      "pos": [
+        620,
+        100
+      ],
+      "size": [
+        180,
+        60
+      ],
+      "tag": "ml route",
+      "sources": [
+        {
+          "path": "src/routing/jev/weights/jev-router-weights.json",
+          "label": "weights"
+        }
+      ]
+    },
+    {
+      "id": "biosemiotic",
+      "type": "security",
+      "label": "Biosemiotic Policy",
+      "sublabel": "pheromone trails \u00b7 immune routing",
+      "pos": [
+        620,
+        360
+      ],
+      "size": [
+        200,
+        60
+      ],
+      "tag": "adaptive"
+    },
+    {
+      "id": "breaker",
+      "type": "security",
+      "label": "Circuit Breaker / Failover",
+      "sublabel": "per-model health \u00b7 retry/fallback",
+      "pos": [
+        850,
+        230
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "adapters",
+      "type": "messagebus",
+      "label": "Provider Adapters",
+      "sublabel": "80+ providers \u00b7 normalize API",
+      "pos": [
+        850,
+        380
+      ],
+      "size": [
+        200,
+        60
+      ],
+      "sources": [
+        {
+          "path": "adapters/__init__.py",
+          "label": "adapter registry"
+        },
+        {
+          "path": "adapters",
+          "label": "provider adapters"
+        }
+      ]
+    },
+    {
+      "id": "providers",
+      "type": "external",
+      "label": "LLM Providers",
+      "sublabel": "OpenAI \u00b7 Anthropic \u00b7 Groq \u00b7 Mistral \u00b7 DeepSeek \u00b7 Ollama\u2026",
+      "pos": [
+        1100,
+        300
+      ],
+      "size": [
+        220,
+        70
+      ]
+    },
+    {
+      "id": "eval",
+      "type": "cloud",
+      "label": "Eval / Benchmarks",
+      "sublabel": "golden routes \u00b7 fault injection \u00b7 shadow eval",
+      "pos": [
+        850,
+        500
+      ],
+      "size": [
+        200,
+        60
+      ],
+      "sources": [
+        {
+          "path": "eval/run_eval.js",
+          "label": "eval runner"
+        },
+        {
+          "path": "eval/run_fault_injection.js",
+          "label": "fault injection"
+        },
+        {
+          "path": "benchmark-results.json",
+          "label": "benchmark results"
+        }
+      ]
+    },
+    {
+      "id": "config",
+      "type": "database",
+      "label": "Config / Env / Keys",
+      "sublabel": "provider keys \u00b7 budgets \u00b7 SLOs",
+      "pos": [
+        420,
+        380
+      ],
+      "size": [
+        170,
+        60
+      ],
+      "tag": "local config"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "a3m-router (local package / gateway)",
+      "wraps": [
+        "entry_cli",
+        "entry_proxy",
+        "entry_mcp",
+        "python_sdk",
+        "cache",
+        "optimizer",
+        "router_core",
+        "jev",
+        "biosemiotic",
+        "breaker",
+        "adapters",
+        "config",
+        "eval"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "routing decision + safety boundary",
+      "wraps": [
+        "router_core",
+        "jev",
+        "biosemiotic",
+        "breaker",
+        "adapters"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "caller-proxy",
+      "from": "callers",
+      "to": "entry_proxy",
+      "variant": "emphasis"
+    },
+    {
+      "id": "caller-cli",
+      "from": "callers",
+      "to": "entry_cli",
+      "variant": "dashed"
+    },
+    {
+      "id": "caller-mcp",
+      "from": "callers",
+      "to": "entry_mcp",
+      "variant": "dashed"
+    },
+    {
+      "id": "caller-py",
+      "from": "callers",
+      "to": "python_sdk",
+      "variant": "dashed"
+    },
+    {
+      "id": "cli-proxy",
+      "from": "entry_cli",
+      "to": "entry_proxy",
+      "label": "serve",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "mcp-proxy",
+      "from": "entry_mcp",
+      "to": "entry_proxy",
+      "label": "route requests",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "py-proxy",
+      "from": "python_sdk",
+      "to": "entry_proxy",
+      "label": "OpenAI base_url",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "proxy-cache",
+      "from": "entry_proxy",
+      "to": "cache",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cache-optimizer",
+      "from": "cache",
+      "to": "optimizer",
+      "label": "miss",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "optimizer-router",
+      "from": "optimizer",
+      "to": "router_core",
+      "variant": "emphasis"
+    },
+    {
+      "id": "config-router",
+      "from": "config",
+      "to": "router_core",
+      "label": "keys/budgets/SLOs",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "jev-router",
+      "from": "jev",
+      "to": "router_core",
+      "label": "score/rank",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "bio-router",
+      "from": "biosemiotic",
+      "to": "router_core",
+      "label": "pheromone/immune",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "router-breaker",
+      "from": "router_core",
+      "to": "breaker",
+      "variant": "emphasis"
+    },
+    {
+      "id": "breaker-adapters",
+      "from": "breaker",
+      "to": "adapters",
+      "label": "selected provider",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "adapters-providers",
+      "from": "adapters",
+      "to": "providers",
+      "label": "provider API call",
+      "variant": "emphasis"
+    },
+    {
+      "id": "providers-adapters",
+      "from": "providers",
+      "to": "adapters",
+      "label": "response/stream",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "breaker-router-feedback",
+      "from": "breaker",
+      "to": "biosemiotic",
+      "label": "success/fail signal",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "eval-router",
+      "from": "eval",
+      "to": "router_core",
+      "label": "bench/fault-inject",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "right"
+    }
+  ]
+}

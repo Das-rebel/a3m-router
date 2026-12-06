@@ -216,12 +216,14 @@ Weights normalized to sum to 1.0 after each update.
 
 ## Benchmark Methodology
 
-RouterArena evaluation:
+RouterArena evaluation [external — not reproducible from this repo]:
 - 8,400 diverse queries
-- 47 providers tested
+- 47 providers tested by the RouterArena harness
 - Accuracy measured via LLM judge comparison
 - Cost tracked via actual API spend
 - Robustness = successful requests / total requests
+
+In-repo measured results (with provenance): see benchmark-results.json and docs/BENCHMARK.md.
 
 ## API Reference
 
@@ -338,84 +340,27 @@ MIT
 ### LangChain Adapter
 
 ```python
-from a3m_adapter import A3MLangChainAdapter
-
-llm = A3MLangChainAdapter(
-    model="auto",
-    temperature=0.7,
-    parallel_ensemble=2
-)
-
-# Works with any LangChain chain
-result = llm.invoke("What is RAG?")
+from a3m.adapters import LangChainAdapter
 ```
 
 ### LlamaIndex Adapter
 
 ```python
-from a3m_adapter import A3MLlamaIndexAdapter
-
-llm = A3MLlamaIndexAdapter(model="auto")
-response = llm.complete("Explain transformers")
+from a3m.adapters import LlamaIndexAdapter
 ```
 
-### AutoGen Adapter
+### Qdrant Adapter
 
 ```python
-from a3m_adapter import A3MAutoGenAdapter
-
-llm = A3MAutoGenAdapter(model="auto", parallel_ensemble=2)
-config = llm.create_agent_config()
-
-assistant = ConversableAgent(name="assistant", llm_config=config)
+from a3m.adapters import QdrantAdapter
 ```
 
-### Vercel AI SDK Adapter
+### Weaviate Adapter
 
 ```python
-from a3m_adapter import createA3MProvider
-
-result = await generateText({
-    model: createA3MProvider({"model": "auto", "parallel_ensemble": 2}),
-    prompt: "What is 2+2?",
-})
+from a3m.adapters import WeaviateAdapter
 ```
 
-### Haystack Adapter (RAG)
-
-```python
-from a3m_adapter import A3MHaystackAdapter
-
-adapter = A3MHaystackAdapter(model="auto")
-result = adapter.predict(query="What is AI?", documents=retrieved_docs)
-```
-
-### Pinecone Adapter (Vector Search)
-
-```python
-from a3m_adapter import A3MPineconeAdapter
-
-adapter = A3MPineconeAdapter(model="auto")
-embedding = adapter.embed_query("quantum computing")
-results = index.query(vector=embedding, top_k=5)
-```
-
-### LangGraph Adapter (Stateful Agents)
-
-```python
-from a3m_adapter import A3MLangGraphAdapter
-
-adapter = A3MLangGraphAdapter(model="auto", parallel_ensemble=2)
-agent = create_react_agent(adapter, tools=[...])
-result = agent.invoke({"messages": [{"role": "user", "content": "Hello"}]})
-```
-
-### CrewAI Adapter (Multi-Agent)
-
-```python
-from crewai.llms import A3MCompletion
-
-agent = Agent(llm=A3MCompletion(model="auto"))
-crew = Crew(agents=[agent], tasks=[task])
-result = crew.kickoff()
-```
+These are the only four adapters shipped in the `a3m-router` Python package
+(`python/a3m/adapters/`). Adapters for AutoGen, Vercel AI SDK, Haystack,
+LangGraph and CrewAI are not shipped.

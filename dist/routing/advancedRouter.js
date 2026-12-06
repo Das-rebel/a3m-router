@@ -13,6 +13,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MODEL_PROFILES = void 0;
+exports.resetDiversityState = resetDiversityState;
 exports.extractQueryFeatures = extractQueryFeatures;
 exports.routeQuery = routeQuery;
 exports.routeBatch = routeBatch;
@@ -23,40 +24,65 @@ const providerConfig_1 = require("../providers/providerConfig");
 const tokenUtils_1 = require("../utils/tokenUtils");
 const costUtils_1 = require("../utils/costUtils");
 const sorting_1 = require("../utils/sorting");
+const ecosystemRouter_1 = require("./ecosystemRouter");
 // ============================================================
-// TRAFFIC SHARES FOR ADAPTIVE DIVERSITY WEIGHT (EXP3-inspired)
-// Based on negative frequency-dependent selection — as provider i's traffic
-// share f_i grows above uniform (1/n), impose a diversity penalty.
-// Formula: gamma = sqrt(n * log(n) / (T * G^2))  [Auer et al. 2002, EXP3]
-// diversityPenalty_i = gamma * (f_i - 1/n)
+// ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
+//
+// OBSERVATION WINDOW: selection counts accumulate since the most recent
+// reset — which happens (a) automatically whenever the available provider
+// pool changes (detected via the sorted provider-id pool key in routeQuery)
+// or (b) manually via resetDiversityState() (eval resets).
+//
+// TRAFFIC SHARE: share_i = selections_i / totalDecisions over that window.
+// As provider i's traffic share f_i grows above uniform (1/n), impose a
+// diversity penalty:
+//     gamma = sqrt(n * log(n) / (T * G^2))  [Auer et al. 2002, EXP3]
+//     penalty_i = min(gamma * (f_i - 1/n), MAX_DIVERSITY_PENALTY)
+// Only positive deviation (over-used) is penalised; under-used providers
+// get no bonus.
+//
+// BOUNDEDNESS: the penalty is capped at MAX_DIVERSITY_PENALTY and is only
+// ever applied to the canonical final score — never to eligibility. Hard
+// constraints (credentials, safety-classifier exclusion, multimodal
+// capability, ecosystem availability, budget cap) are decided BEFORE any
+// scoring, so diversity can reorder candidates but can never override a
+// hard constraint or make an ineligible candidate win.
 // ============================================================
-/** Number of times each provider has been selected (cumulative) */
+/** Per-PROVIDER selection counts over the current observation window */
 const _selectionCount = {};
-/** Total routing decisions since last reset */
+/** Total routing decisions in the current observation window */
 let _totalDecisions = 0;
+/** Sorted provider-id key of the last-seen available pool (for auto-reset) */
+let _lastPoolKey = null;
 /** Reward range estimate for gamma computation (quality_score scale 0-1) */
 const _REWARD_RANGE = 1.0;
+/** Hard upper bound on the diversity penalty (score units, canonical score scale ~[0,1.2]) */
+const MAX_DIVERSITY_PENALTY = 0.25;
 /**
  * Compute the EXP3-inspired diversity penalty for a provider.
  * Based on: Auer et al. 2002 — "The Nonstochastic Multiarmed Bandit Problem"
- * and the insight that as provider share f_i grows above uniform (1/n),
- * imposing a penalty proportional to (f_i - 1/n) prevents monoculture
+ * and the insight that as provider traffic share f_i grows above uniform
+ * (1/n), imposing a penalty proportional to (f_i - 1/n) prevents monoculture
  * (competitive exclusion — negative frequency-dependent selection).
  *
- * @param providerName - provider key
- * @param nProviders - total number of available providers
+ * @param providerId - provider id (from providerConfig), NOT the model key
+ * @param nProviders - number of DISTINCT providers among eligible candidates
  * @param recentDecayFactor - optional decay for non-stationary environments
+ * @returns penalty in [0, MAX_DIVERSITY_PENALTY]; 0 below 2 providers or
+ *          fewer than 2 decisions in the window
  */
-function computeDiversityPenalty(providerName, nProviders, recentDecayFactor = 0.0) {
+function computeDiversityPenalty(providerId, nProviders, recentDecayFactor = 0.0) {
     if (nProviders < 2)
         return 0;
     if (_totalDecisions < 2)
         return 0;
-    const share = _selectionCount[providerName] || 0;
+    // Genuine traffic share over the observation window (pre-1.1 this compared
+    // a raw selection COUNT against the uniform SHARE 1/n — a unit mismatch).
+    const share = (_selectionCount[providerId] || 0) / _totalDecisions;
     const uniform = 1.0 / nProviders;
     // Deviation from uniform distribution (can be negative if under-used)
     const deviation = share - uniform;
-    if (Math.abs(deviation) < 1e-6)
+    if (deviation <= 1e-6)
         return 0;
     // EXP3 learning rate: gamma = sqrt(n * log(n) / (T * G^2))
     // G = reward range (quality_score in [0,1] → G = 1)
@@ -68,18 +94,15 @@ function computeDiversityPenalty(providerName, nProviders, recentDecayFactor = 0
     // (higher share = stronger penalty, but decays over time)
     // Currently disabled (recentDecayFactor=0) — re-enable if providers change frequently
     const effectiveGamma = clampedGamma * (1.0 - recentDecayFactor);
-    // Penalty is proportional to how far above uniform the provider's share is
-    // (negative deviation = under-used = reward, not penalty)
-    if (deviation <= 0)
-        return 0; // Reward already captured implicitly by below-uniform penalty
-    return effectiveGamma * deviation;
+    // Bounded: never more than MAX_DIVERSITY_PENALTY regardless of share.
+    return Math.min(effectiveGamma * deviation, MAX_DIVERSITY_PENALTY);
 }
 /**
  * Record that a provider was selected (call after each routing decision).
  * Used to compute the diversity penalty on subsequent decisions.
  */
-function recordSelection(providerName) {
-    _selectionCount[providerName] = (_selectionCount[providerName] || 0) + 1;
+function recordSelection(providerId) {
+    _selectionCount[providerId] = (_selectionCount[providerId] || 0) + 1;
     _totalDecisions += 1;
 }
 /**
@@ -88,6 +111,18 @@ function recordSelection(providerName) {
 function resetDiversityState() {
     Object.keys(_selectionCount).forEach(k => delete _selectionCount[k]);
     _totalDecisions = 0;
+    _lastPoolKey = null;
+}
+/**
+ * Auto-reset the diversity window when the available provider pool changes,
+ * so stale traffic shares from a removed provider's era never penalise the
+ * new pool.
+ */
+function maybeResetForPoolChange(poolKey) {
+    if (_lastPoolKey !== null && _lastPoolKey !== poolKey) {
+        resetDiversityState();
+    }
+    _lastPoolKey = poolKey;
 }
 let cachedProfiles = null;
 let cacheTimestamp = 0;
@@ -768,9 +803,6 @@ function costEfficiency(model, features) {
 }
 // Cost percentile cache for adaptive tier detection (updated on each routeQuery call)
 let _costPercentiles = { p25: 0, p50: 0.5, p75: 1.0 };
-// ============================================================
-// ADAPTIVE SCORING CORE
-// ============================================================
 function routeQuery(prompt, available_models, budget_multiplier = 1.0) {
     // Use cached profiles instead of rebuilding every time (5-10ms savings)
     const profiles = getModelProfiles();
@@ -784,22 +816,86 @@ function routeQuery(prompt, available_models, budget_multiplier = 1.0) {
     };
     const features = extractQueryFeatures(prompt);
     const candidate_names = available_models || Object.keys(profiles);
-    // Filter to available models
-    const candidates = candidate_names
-        .filter(name => profiles[name])
-        .map(name => {
-        const profile = profiles[name];
-        const quality = scoreModelFit(profile, features);
-        const cost = costEfficiency(profile, features);
-        return {
-            name,
-            profile,
-            quality_score: quality,
-            cost_score: cost,
-            total_score: quality + cost
-        };
-    });
-    if (candidates.length === 0) {
+    // Diversity window auto-reset: if the available provider pool changed since
+    // the last decision, stale traffic shares must not penalise the new pool.
+    maybeResetForPoolChange(Object.keys(profiles).sort().join(','));
+    // Roster hygiene: safety/moderation classifiers (e.g. nemotron content-safety)
+    // must never be chat candidates — they answer "User Safety: safe" to prompts.
+    const isNotSafetyModel = (name) => !/content.?safety|moderation|guard|shield|llamaguard|prompt.?guard/i.test(name);
+    // === FILTER FIRST — eligibility is decided BEFORE any scoring ===
+    // Hard constraints (catalog presence + credentials via providerConfig,
+    // safety-classifier exclusion, multimodal capability, ecosystem circuit
+    // state, budget cap) gate eligibility. Score adjustments (diversity,
+    // ecosystem rescore) happen later and can only REORDER eligible
+    // candidates — never smuggle an ineligible one back in.
+    const exclusion = new Map();
+    // Missing capability: on multimodal queries, models without multimodal
+    // support are ineligible — but only if at least one candidate supports it
+    // (graceful degradation: a multimodal-only pool must still route).
+    const hasMultimodalCandidate = candidate_names.some(n => profiles[n] && profiles[n].supports_multimodal === true);
+    const requireMultimodal = features.is_multimodal && hasMultimodalCandidate;
+    for (const name of candidate_names) {
+        const reasons = [];
+        if (!profiles[name]) {
+            reasons.push('not_in_provider_catalog');
+        }
+        else {
+            if (!isNotSafetyModel(name))
+                reasons.push('safety_classifier_model');
+            if (requireMultimodal && profiles[name].supports_multimodal !== true) {
+                reasons.push('missing_multimodal_capability');
+            }
+            // Circuit-open filtering (ecosystem mode only): a provider whose ALC
+            // load factor has reached 0 gets no traffic. Inert with the default
+            // ALC cap (effort ≤ 0.95 ⇒ load factor > 0), but enforces the contract
+            // if the effort source ever hard-closes a circuit.
+            if (ecosystemRouter_1.globalEcosystemRouter.cfg.enabled &&
+                !ecosystemRouter_1.globalEcosystemRouter.isAvailable(profiles[name].provider)) {
+                reasons.push('ecosystem_circuit_open');
+            }
+        }
+        if (reasons.length > 0)
+            exclusion.set(name, reasons);
+    }
+    // === BUDGET CAP (see BUDGET POLICY block above) ===
+    // reference = most expensive model in the current fleet; cap scales it.
+    const fleetAvgCosts = Object.values(profiles).map(p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2);
+    const budgetReference = fleetAvgCosts.length > 0 ? Math.max(...fleetAvgCosts) : 0;
+    const budgetCap = budget_multiplier * budgetReference;
+    const withinBudget = (name) => (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
+    const structurallyEligible = candidate_names.filter(n => !exclusion.has(n));
+    const budgetEligible = structurallyEligible.filter(withinBudget);
+    const budgetWaived = structurallyEligible.length > 0 && budgetEligible.length === 0;
+    const eligibleNames = budgetWaived ? structurallyEligible : budgetEligible;
+    if (!budgetWaived) {
+        const eligibleSet = new Set(budgetEligible);
+        for (const name of structurallyEligible) {
+            if (!eligibleSet.has(name)) {
+                const r = exclusion.get(name);
+                if (r)
+                    r.push('over_budget');
+                else
+                    exclusion.set(name, ['over_budget']);
+            }
+        }
+    }
+    const diagnosticsCandidates = candidate_names.map(name => {
+        const r = exclusion.get(name);
+        if (r) {
+            return {
+                model: name,
+                provider: profiles[name]?.provider ?? '',
+                eligible: false,
+                exclusion_reasons: [...r],
+                quality_score: null,
+                cost_score: null,
+                final_score: null,
+                diversity_penalty: 0,
+            };
+        }
+        return null;
+    }).filter((d) => d !== null);
+    if (eligibleNames.length === 0) {
         return {
             primary_model: null,
             fallback_models: [],
@@ -838,47 +934,131 @@ function routeQuery(prompt, available_models, budget_multiplier = 1.0) {
     // Adjust bias based on quality gap: bigger gap → more weight on quality
     const gapAdjustment = Math.min(qualityGap * 0.5, 0.15); // max 0.15 adjustment
     const complexity_bias = Math.min(baseComplexityBias + gapAdjustment, 0.9);
-    const cost_bias = 1 - complexity_bias;
     // Adaptive quality floor: scale with complexity and available quality
     // For complex queries, require at least avgPaidQuality if paid models exist
     const adaptiveQualityFloor = features.complexity > 0.5
         ? Math.max(avgPaidQuality - 0.1, 0.75)
         : 0;
-    const scoreFn = (c) => c.quality_score * complexity_bias + c.cost_score * (1 - complexity_bias);
+    // Canonical final score — see the CANONICAL FINAL SCORE block above.
+    const candidates = eligibleNames.map(name => {
+        const profile = profiles[name];
+        const quality_score = scoreModelFit(profile, features);
+        const cost_score = costEfficiency(profile, features);
+        return {
+            name,
+            profile,
+            quality_score,
+            cost_score,
+            diversity_penalty: 0,
+            total_score: quality_score * complexity_bias + cost_score * (1 - complexity_bias),
+        };
+    });
+    // Initial candidate selection uses the SAME canonical score as the final
+    // ranking (pre-1.1 the quickselect result was discarded by a `quality +
+    // cost` re-sort that ignored the user's complexity/cost preference).
+    const scoreFn = (c) => c.total_score;
     let topCandidates = (0, sorting_1.quickselectTopK)(candidates, 4, scoreFn);
     // === DIVERSITY PENALTY (EXP3-inspired, negative frequency-dependence) ===
-    // As provider share f_i grows above uniform (1/n), impose a diversity penalty.
-    // This prevents provider monoculture (competitive exclusion) — the core insight
-    // from the Paradox of the Plankton / negative frequency-dependent selection.
-    // Penalty is applied only to the quality dimension (complexity_bias-weighted),
-    // since cost already naturally distributes across providers.
-    // See: Auer et al. 2002, "The Nonstochastic Multiarmed Bandit Problem"
-    const nProviders = candidates.length;
+    // Bounded traffic-share penalty (see ADAPTIVE DIVERSITY block above).
+    // Subtracted from the canonical score only — it can reorder eligible
+    // candidates, never override eligibility.
+    const nProviders = new Set(candidates.map(c => c.profile.provider)).size;
     for (const c of candidates) {
-        const divPenalty = computeDiversityPenalty(c.name, nProviders);
-        // Diversity penalty applies to quality dimension only (cost already disperses traffic)
-        c.total_score -= divPenalty * complexity_bias;
+        c.diversity_penalty = computeDiversityPenalty(c.profile.provider, nProviders);
+        c.total_score -= c.diversity_penalty;
     }
-    // Re-rank after diversity adjustment
-    candidates.sort((a, b) => b.total_score - a.total_score);
+    for (const d of diagnosticsCandidates) {
+        const match = candidates.find(c => c.name === d.model);
+        if (match)
+            d.diversity_penalty = match.diversity_penalty;
+    }
+    // === ECOSYSTEM RESCORE (P1, feature-flagged; docs/design/ECOSYSTEM_ROUTING.md) ===
+    // ALC load-factor derating × bounded pheromone reinforcement, with an
+    // EXP3 uniform-mix floor so no candidate is starved (fixes the Gause
+    // lockout found in examples/ecosystem-router-sim.py). Inert unless the
+    // ecosystem router is enabled (env A3M_ECOSYSTEM_ROUTING=1 or config).
+    // Operates on the canonical score (plus diversity adjustment). Keyed by
+    // provider id (pre-1.1 it passed the model key, mismatching the provider
+    // ids used everywhere else in ecosystem state).
+    if (ecosystemRouter_1.globalEcosystemRouter.cfg.enabled) {
+        const wrapped = candidates.map((c) => ({ provider: c.profile.provider, score: c.total_score, ref: c }));
+        for (const r of ecosystemRouter_1.globalEcosystemRouter.rescore(wrapped)) {
+            r.ref.total_score = r.score;
+        }
+    }
+    // === FINAL RANKING — canonical score, deterministic tie-break ===
+    candidates.sort((a, b) => b.total_score - a.total_score ||
+        (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     topCandidates = candidates.slice(0, 4);
     // Adaptive quality floor: for complex queries, prefer models above the floor
+    let qualityFloorApplied = false;
     if (adaptiveQualityFloor > 0) {
         const qualified = topCandidates.filter(c => c.quality_score >= adaptiveQualityFloor);
         if (qualified.length > 0) {
             topCandidates = qualified;
+            qualityFloorApplied = true;
         }
         // If no model meets the floor, keep original topCandidates (graceful degradation)
     }
     const primary = topCandidates[0];
     const secondary = topCandidates.slice(1, 3);
     // Record selection for diversity tracking (after final decision, before return)
-    recordSelection(primary.name);
+    recordSelection(primary.profile.provider);
     // Calculate confidence based on score gap
     let confidence = 0.5;
     if (candidates.length > 1) {
         const gap = primary.total_score - candidates[1].total_score;
         confidence = Math.min(0.95, 0.5 + gap * 2);
+    }
+    // === DIAGNOSTICS (additive; no keys, no request content) ===
+    const constraints = [];
+    if (diagnosticsCandidates.length > 0)
+        constraints.push('ineligible candidates filtered before scoring');
+    if (requireMultimodal)
+        constraints.push('multimodal capability required');
+    if (ecosystemRouter_1.globalEcosystemRouter.cfg.enabled)
+        constraints.push('ecosystem availability filter');
+    constraints.push(budgetWaived ? 'budget cap waived (no candidate fit)' : 'budget cap');
+    if (nProviders > 1 && candidates.some(c => c.diversity_penalty > 0))
+        constraints.push('diversity penalty');
+    if (ecosystemRouter_1.globalEcosystemRouter.cfg.enabled)
+        constraints.push('ecosystem rescore');
+    if (qualityFloorApplied)
+        constraints.push('adaptive quality floor');
+    const runnerUp = candidates.length > 1 ? candidates[1] : null;
+    const selection_reason = runnerUp
+        ? `highest canonical score under constraints: ${primary.name} (${primary.total_score.toFixed(4)}) ` +
+            `over ${runnerUp.name} (${runnerUp.total_score.toFixed(4)}); ties broken by model id`
+        : `only eligible candidate: ${primary.name}`;
+    const finalDiagnostics = {
+        canonical_score_formula: 'final_score = quality_score * complexity_bias + cost_score * (1 - complexity_bias)',
+        tie_break_rule: 'equal final_score broken by model id ascending',
+        budget: {
+            multiplier: budget_multiplier,
+            reference_cost: budgetReference,
+            cost_cap: budgetCap,
+            enforced: budgetCap < budgetReference,
+            waived: budgetWaived,
+        },
+        constraints_applied: constraints,
+        diversity: {
+            window: 'selections since last provider-pool change or resetDiversityState()',
+            total_decisions: _totalDecisions,
+        },
+        selection_reason,
+        candidates: diagnosticsCandidates,
+    };
+    for (const c of candidates) {
+        finalDiagnostics.candidates.push({
+            model: c.name,
+            provider: c.profile.provider,
+            eligible: true,
+            exclusion_reasons: [],
+            quality_score: c.quality_score,
+            cost_score: c.cost_score,
+            final_score: c.total_score,
+            diversity_penalty: c.diversity_penalty,
+        });
     }
     // Build reasoning
     const reasons = [];
@@ -894,17 +1074,23 @@ function routeQuery(prompt, available_models, budget_multiplier = 1.0) {
         reasons.push("translation");
     if (primary.profile.strengths.includes("free"))
         reasons.push("free tier");
-    const estimated_tokens = features.length * 1.5;
-    const estimated_cost = (0, tokenUtils_1.estimateCost)(features.length, estimated_tokens, primary.name);
+    // Token-based estimate (not character count) so the reported cost is in the
+    // canonical USD-per-1M unit. The completion size is a documented heuristic.
+    const estimated_input_tokens = (0, tokenUtils_1.countTokens)(prompt);
+    const estimated_output_tokens = Math.max(1, Math.round(estimated_input_tokens * 1.5));
+    // Plain estimate — budget_multiplier shapes ELIGIBILITY (see BUDGET
+    // POLICY); it is no longer multiplied into the reported cost.
+    const estimated_cost = (0, tokenUtils_1.estimateCost)(estimated_input_tokens, estimated_output_tokens, primary.name);
     return {
         primary_model: primary.name,
         fallback_models: secondary.map(c => c.name),
         confidence,
         reasoning: `Selected ${primary.profile.providerName || primary.profile.provider}/${primary.name} for ${reasons.join(", ") || "general query"}`,
-        estimated_cost: estimated_cost * budget_multiplier,
+        estimated_cost,
         estimated_latency_ms: primary.profile.latency_ms,
         features,
         provider_type: primary.profile.type,
+        diagnostics: finalDiagnostics,
     };
 }
 // ============================================================
@@ -978,6 +1164,7 @@ module.exports = {
     getProviderHealth,
     MODEL_PROFILES: exports.MODEL_PROFILES,
     invalidateProfileCache,
+    resetDiversityState,
 };
 module.exports.default = module.exports;
 //# sourceMappingURL=advancedRouter.js.map

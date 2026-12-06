@@ -28,8 +28,13 @@ npm install adaptive-memory-multi-model-router
 ### Import
 
 ```typescript
-import { A3MRouter } from 'adaptive-memory-multi-model-router/sdk';
+import { A3MRouter } from 'adaptive-memory-multi-model-router/dist/sdk';
 ```
+
+> Note: the package has no `exports` map, so the SDK class is imported from its
+> compiled path `dist/sdk` (shipped in the npm tarball). The top-level entry
+> (`adaptive-memory-multi-model-router`) exports the low-level routing functions
+> (`routeQuery`, `routeBatch`, `createA3MRouter`, …).
 
 ### Constructor
 
@@ -110,31 +115,34 @@ Extract detailed features from a query for debugging.
 ```typescript
 const features = router.analyze("Design a secure authentication system for a healthcare app");
 
-console.log(features.complexity);       // 0.72
-console.log(features.has_code);         // false
+console.log(features.complexity);         // 0-100 complexity score
+console.log(features.has_code);           // false
 console.log(features.requires_reasoning); // true
-console.log(features.is_security);      // true
-console.log(features.detected_domain);  // "security"
-console.log(features.domain_score);     // 0.30
+console.log(features.is_security);        // true
+console.log(features.domain);             // "security" | null
+console.log(features.risk_profile);       // "low" | "medium" | "high"
 ```
 
-**QueryFeatures:**
+**QueryFeatures** (see `QueryFeatures` in `src/routing/advancedRouter.ts`):
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `complexity` | `number` | Overall complexity score (0.0–1.0) |
-| `length` | `number` | Word count |
+| `complexity` | `number` | Complexity score |
+| `length` | `number` | Character length |
+| `wordCount` | `number` | Word count |
 | `has_code` | `boolean` | Code-related keywords detected |
 | `has_math` | `boolean` | Math-related keywords detected |
 | `is_multilingual` | `boolean` | Non-ASCII characters detected |
 | `is_translation` | `boolean` | Translation request detected |
 | `is_creative` | `boolean` | Creative writing request |
 | `requires_reasoning` | `boolean` | Analytical/reasoning verbs detected |
-| `is_security` | `boolean` | Security domain keywords |
+| `is_security` | `boolean` | Security/penetration-testing keywords |
 | `is_devops` | `boolean` | DevOps/infrastructure keywords |
-| `is_data` | `boolean` | Data/ML keywords |
-| `detected_domain` | `string` | Best matching domain (legal, medical, finance, security, architecture, ml_research) |
-| `domain_score` | `number` | Domain match confidence |
+| `is_multimodal` | `boolean` | Multi-modal query |
+| `domain` | `string \| null` | Best matching domain (legal, medical, finance, security, architecture, …) |
+| `intent` | `string` | Detected intent |
+| `detected_language` | `string \| null` | Detected language |
+| `risk_profile` | `'low' \| 'medium' \| 'high'` | Risk classification |
 
 #### `serve(port?: number): Promise<string>`
 
@@ -206,55 +214,48 @@ pip install a3m-router
 
 ### Usage
 
-```python
-from a3m import A3MRouter
-
-# Create router instance
-router = A3MRouter()
-
-# Route a query
-decision = router.route("Write a Python function")
-print(decision.model)     # "groq/llama-3.3-70b"
-print(decision.tier)      # "cheap"
-print(decision.cost)      # 0.0004
-print(decision.complexity) # 0.35
-
-# Chat through the router (auto-selects model)
-response = router.chat("What is 2+2?")
-print(response.content)   # "4"
-print(response.model)     # "groq/llama-3.3-70b"
-
-# Analyze query features
-features = router.analyze("Design a microservice architecture")
-print(features.complexity)  # 0.58
-print(features.has_code)    # False
-print(features.detected_domain) # "architecture"
-```
-
-### Async Usage
+The SDK is a thin HTTP client for the gateway's route table (`/v1/chat/completions`,
+`/v1/completions`, `/v1/embeddings`, `/v1/models`, `/health`, `/metrics`). It does
+**not** expose local routing decisions — the gateway decides; the provider that
+served a request comes back in the response's top-level `provider` field.
 
 ```python
 import asyncio
-from a3m import A3MRouter
+from a3m import A3MRouter      # async client; use A3MRouterSync for sync code
 
 async def main():
-    router = A3MRouter()
-    
-    # Async chat
-    response = await router.achat("Explain quantum computing")
-    print(response.content)
-    
-    # Batch routing
-    decisions = router.route_batch([
-        "What is 2+2?",
-        "Design a distributed system",
-        "Write a poem"
-    ])
-    for d in decisions:
-        print(f"{d.model} ({d.tier}) — ${d.cost:.6f}")
+    async with A3MRouter(base_url="http://localhost:8787") as router:
+        # Chat through the gateway (model="auto" routes server-side)
+        response = await router.chat(
+            "What is 2+2?",
+            model="auto",
+            max_tokens=100,
+            system="You are a helpful assistant.",  # optional
+        )
+        print(response["choices"][0]["message"]["content"])
+        print(response.get("provider"))            # provider that served it
+
+        # Stream tokens
+        async for token in router.stream_chat("Explain quantum computing"):
+            print(token, end="")
+
+        # Models and health
+        models = await router.models()
+        health = await router.health()
 
 asyncio.run(main())
 ```
+
+**`A3MRouter` (async) / `A3MRouterSync` (sync) methods:**
+
+| Method | Gateway call | Returns |
+|--------|--------------|---------|
+| `chat(message, model="auto", max_tokens=100, temperature=0.7, system=None)` | `POST /v1/chat/completions` | OpenAI-style response dict |
+| `stream_chat(message, model="auto", max_tokens=100)` | `POST /v1/chat/completions` (SSE) | Iterator of content tokens |
+| `models()` | `GET /v1/models` | List of model dicts |
+| `health()` | `GET /health` | Health dict |
+
+Errors raise `A3MRouterError` (with `.status` on HTTP failures).
 
 ### With OpenAI Python SDK
 
@@ -288,97 +289,29 @@ npx a3m-router <command>
 
 ### Commands
 
-#### `route` — Route a query
+The CLI (src/cli.ts) implements exactly these commands:
+
+#### `serve` — Start the proxy server
 
 ```bash
-npx a3m-router route "Your query here"
-```
-
-Output:
-```
-  Primary:   groq/llama-3.3-70b-versatile
-  Fallbacks: cerebras/llama-3.3-70b, mistral/mistral-small
-  Est. Cost: $0.000350
-  Type:      api
-  Reason:    Selected Groq for code detected, fast tier
-```
-
-#### `serve` — Start proxy server
-
-```bash
-npx a3m-router serve --port 8787
+npx a3m-router serve [--port N] [--host H]
 ```
 
 Options:
-- `--port` / `-p` — Port to listen on (default: 8787)
+- `--port N` — Listen port (default: `A3M_PORT`, then `PORT`, then 8787)
+- `--host H` — Bind host (default: `A3M_HOST`, then 127.0.0.1; non-loopback binds require `A3M_API_KEY`)
 
-#### `benchmark` — Run routing accuracy benchmark
+#### `--version` / `-v` / `version`
 
-```bash
-npx a3m-router benchmark
-```
+Print the package version.
 
-#### `providers` — List configured providers
+#### `--help` / `-h` / `help`
 
-```bash
-npx a3m-router providers
-```
+Show help.
 
-#### `models` — List known models
-
-```bash
-npx a3m-router models
-```
-
-#### `recommend` — Get model recommendation for a task
-
-```bash
-npx a3m-router recommend "code generation"
-```
-
-#### `cost` — Estimate token cost
-
-```bash
-npx a3m-router cost "Your text here"
-```
-
-#### `token` — Count tokens
-
-```bash
-npx a3m-router token "Your text here"
-```
-
-#### `batch` — Route multiple queries
-
-```bash
-npx a3m-router batch "What is 2+2?" "Design a system" "Write a poem"
-```
-
-#### `compare` — Compare providers side by side
-
-```bash
-npx a3m-router compare "Your query"
-```
-
-#### `test` — Test all configured providers
-
-```bash
-npx a3m-router test
-```
-
-#### `memory` — Memory operations
-
-```bash
-npx a3m-router memory add "key" "value"
-npx a3m-router memory search "query"
-npx a3m-router memory stats
-```
-
-#### `status` — Show router status
-
-```bash
-npx a3m-router status
-```
+> There are no other CLI commands. Programmatic routing (`routeQuery`,
+> `routeBatch`, `recommendForTask`) is available from the TypeScript SDK; provider
+> listing is available via `GET /v1/models` on a running server.
 
 ---
 
@@ -510,35 +443,19 @@ curl http://localhost:8787/v1/completions \
 }
 ```
 
-### POST /v1/route
+### POST /v1/embeddings
 
-Route a query without executing it. Returns the routing decision.
+OpenAI-compatible embeddings endpoint.
 
 ```bash
-curl -X POST http://localhost:8787/v1/route \
+curl http://localhost:8787/v1/embeddings \
   -H "Content-Type: application/json" \
-  -d '{"query": "Write a Python function to sort a list"}'
+  -d '{"model": "auto", "input": "Hello world"}'
 ```
 
-**Response:**
-
-```json
-{
-  "primary_model": "groq/llama-3.3-70b-versatile",
-  "fallback_models": ["cerebras/llama-3.3-70b", "mistral/mistral-small"],
-  "confidence": 0.82,
-  "reasoning": "Selected Groq for code detected, fast tier",
-  "estimated_cost": 0.00035,
-  "estimated_latency_ms": 800,
-  "features": {
-    "complexity": 0.35,
-    "has_code": true,
-    "has_math": false,
-    "requires_reasoning": false,
-    "detected_domain": ""
-  }
-}
-```
+> The gateway exposes **no** route-decision endpoint: there is no `POST /v1/route`.
+> Routing decisions are internal; the provider that actually served a chat request
+> is returned in the response's top-level `provider` field.
 
 ### GET /v1/models
 
@@ -598,13 +515,28 @@ curl http://localhost:8787/health
 }
 ```
 
-### GET /dashboard
+### GET /metrics
 
-Interactive web dashboard (if `public/` directory is present).
+Prometheus-formatted metrics. Requires `A3M_API_KEY` when an API key is configured.
 
+```bash
+curl http://localhost:8787/metrics
 ```
-http://localhost:8787/
-```
+
+### GET / — HTML dashboard
+
+`GET /` serves a single-page dashboard with live request, provider, and cost views.
+Its JSON API:
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/stats` | Aggregate request/cost stats |
+| GET | `/api/providers` | Provider statuses |
+| GET | `/api/requests` | Recent requests |
+| POST | `/api/clear` | Reset counters |
+
+These dashboard endpoints are part of the gateway itself (no `public/` directory
+needed).
 
 ---
 

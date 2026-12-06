@@ -7,11 +7,23 @@
  * 2. Config file at ~/.config/a3m-router/providers.json
  * 3. Runtime registration via registerProvider()
  *
- * 70+ providers across free, cheap, mid-tier, premium, and enterprise tiers.
- * Coverage: Cloudflare Workers AI, HuggingFace Inference, Modal, Lepton, NVIDIA NIM,
- * Baseten, RunPod, Predibase, Featherless, Abacus, Hyperbolic, Stability AI,
- * SiliconFlow, Yandex, Tencent, VolcEngine, Baidu, Kuaishou, 360 AI, Naver, Kakao,
- * AWS Bedrock/SageMaker, Azure, and more.
+ * 83 provider entries across free, cheap, mid-tier, premium, and enterprise tiers.
+ *
+ * SUPPORT HONESTY: an entry in this table means the provider is CONFIGURED,
+ * not that it has been tested against its real API. Per-entry support levels
+ * and their in-repo evidence live in `PROVIDER_SUPPORT_LEVELS` below and are
+ * documented in docs/provider-catalogue.md. Summary (see the catalogue for
+ * the full table):
+ *   - implemented    (3): anthropic, google, ollama — dedicated request paths
+ *                          in src/server/proxyServer.ts.
+ *   - configured    (75): reachable through the generic OpenAI-compatible
+ *                          dispatcher; per-provider auth/schema/streaming
+ *                          compatibility is NOT verified in this repo.
+ *   - declared-only  (5): no usable request path (bedrock, vertex, sagemaker,
+ *                          opencode, cloudflare_workers).
+ *   - smoke-tested / production-verified: none — no repo evidence exists.
+ * All built-in prices are manually configured estimates with no verification
+ * date (`pricingSource`; `pricingVerified` is intentionally unset).
  */
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -47,8 +59,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_PROVIDERS = void 0;
+exports.PROVIDER_SUPPORT_LEVELS = exports.BUILTIN_PRICING_SOURCE = exports.DEFAULT_PROVIDERS = void 0;
 exports.loadConfig = loadConfig;
+exports.getProviderCatalogSnapshot = getProviderCatalogSnapshot;
 exports.getAvailableProviders = getAvailableProviders;
 exports.registerProvider = registerProvider;
 exports.deregisterProvider = deregisterProvider;
@@ -70,7 +83,7 @@ exports.DEFAULT_PROVIDERS = {
     ollama: {
         id: 'ollama',
         name: 'Ollama',
-        baseUrl: 'http://127.0.0.1:11434/v1/chat/completions',
+        baseUrl: 'http://127.0.0.1:11439/v1/chat/completions',
         apiKeyEnv: '',
         models: ['llama3', 'mistral', 'qwen2', 'codellama', 'phi3', 'gemma2'],
         costPerK: { input: 0, output: 0 },
@@ -617,7 +630,9 @@ exports.DEFAULT_PROVIDERS = {
         baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
         apiKeyEnv: 'OPENROUTER_API_KEY',
         models: [
-            // ✅ VERIFIED WORKING FREE MODELS (tested 2026-08-16 + recheck)
+            // Free models listed here previously. Availability was NOT re-verified
+            // from this repo (no test or tooling evidence); free model ids on
+            // OpenRouter change frequently — treat this list as unverified.
             // Premium-tier free models (high context, powerful)
             'nvidia/nemotron-3.5-lightning:free', // 1M context, reasoning
             'nvidia/nemotron-3-ultra-550b-a55b:free', // 1M context, premium quality
@@ -1720,8 +1735,113 @@ exports.DEFAULT_PROVIDERS = {
 // ============================================================
 // RUNTIME STATE
 // ============================================================
+/**
+ * Provenance of the built-in price table: these values are manually
+ * configured estimates, NOT verified live provider prices. Set on every
+ * built-in provider below; `pricingVerified` is intentionally left unset
+ * (unset = never verified).
+ */
+exports.BUILTIN_PRICING_SOURCE = 'manually configured estimates';
+/**
+ * Evidence-based support levels for the built-in provider table. Every entry
+ * cites a file that exists in this repo; the doc counterpart is
+ * docs/provider-catalogue.md, and tests/providers/providerCatalogue.test.ts
+ * asserts that the code and the document agree.
+ *
+ * Dispatch reality (src/server/proxyServer.ts `callProvider`): requests are
+ * routed by providerId — `anthropic` and `google` get dedicated converters,
+ * `ollama` gets the native /api/chat path, and EVERYTHING else (regardless of
+ * its `format` field, including 'cohere', 'aws-bedrock', 'google-vertex')
+ * goes through the generic OpenAI-compatible dispatcher. A `format` value
+ * without a dispatcher is therefore decoration, not support.
+ */
+const GENERIC_DISPATCH_EVIDENCE = 'src/server/proxyServer.ts callOpenAICompatibleProvider() — generic OpenAI-compatible dispatcher; per-provider auth/schema/streaming compatibility NOT verified in this repo';
+exports.PROVIDER_SUPPORT_LEVELS = {
+    // --- implemented: dedicated provider-specific request paths -------------
+    anthropic: {
+        level: 'implemented',
+        evidenceFile: 'src/server/proxyServer.ts',
+        note: 'callAnthropicProvider(): Anthropic Messages path (x-api-key + anthropic-version headers, system extraction, content[0].text / usage.input_tokens parsing); SSE content_block_delta normalization in streamFromProvider()',
+    },
+    google: {
+        level: 'implemented',
+        evidenceFile: 'src/server/proxyServer.ts',
+        note: 'callGoogleProvider(): Gemini generateContent path (contents/systemInstruction/generationConfig, x-goog-api-key header, functionCall mapping); streaming is buffered via the non-streaming call, not native SSE',
+    },
+    ollama: {
+        level: 'implemented',
+        evidenceFile: 'src/server/proxyServer.ts',
+        note: 'callLocalProvider() ollama branch: native /api/chat path (message.content, prompt_eval_count/eval_count usage) + Ollama SSE chunk normalization in streamFromProvider()',
+    },
+    commandcode: {
+        level: 'configured',
+        evidenceFile: 'src/server/proxyServer.ts',
+        note: 'type "cli", but callProvider dispatches cli/local providers through callLocalProvider(), which sends the OpenAI schema to the entry\'s baseUrl; compatibility NOT verified',
+    },
+    // --- declared-only: no usable request path ------------------------------
+    bedrock: {
+        level: 'declared-only',
+        evidenceFile: 'src/server/proxyServer.ts',
+        note: 'baseUrl is empty and format "aws-bedrock" has no dispatcher — callProvider would fall into the OpenAI-compatible path and fail on the empty URL',
+    },
+    vertex: {
+        level: 'declared-only',
+        evidenceFile: 'src/server/proxyServer.ts',
+        note: 'baseUrl is empty; only providerId "google" gets the Gemini dispatcher, so vertex would fall into the generic OpenAI-compatible path and fail on the empty URL',
+    },
+    sagemaker: {
+        level: 'declared-only',
+        evidenceFile: 'src/providers/providerConfig.ts',
+        note: 'baseUrl and models are both empty; the entry is a placeholder for user-configured endpoints',
+    },
+    opencode: {
+        level: 'declared-only',
+        evidenceFile: 'src/providers/providerConfig.ts',
+        note: 'CLI entry with empty baseUrl and empty models; only the healthCheck `which <cmd>` probe exists, no request path',
+    },
+    cloudflare_workers: {
+        level: 'declared-only',
+        evidenceFile: 'src/providers/providerConfig.ts',
+        note: 'not a chat provider: no models, maxTokens 0; entry describes a Workers deployment target for cache hosting, not an inference call',
+    },
+};
+// Attach 'configured' to every remaining built-in with a real dispatch path.
+for (const id of Object.keys(exports.DEFAULT_PROVIDERS)) {
+    if (exports.PROVIDER_SUPPORT_LEVELS[id])
+        continue;
+    const provider = exports.DEFAULT_PROVIDERS[id];
+    if (provider.baseUrl && (provider.type === 'api' || provider.type === 'local')) {
+        exports.PROVIDER_SUPPORT_LEVELS[id] = {
+            level: 'configured',
+            evidenceFile: 'src/server/proxyServer.ts',
+            note: 'generic OpenAI-compatible dispatcher; per-provider compatibility NOT verified',
+        };
+    }
+    else if (!exports.PROVIDER_SUPPORT_LEVELS[id]) {
+        // Anything without a baseUrl/dispatch that was not explicitly listed
+        // above would be silently callable-looking but unusable — flag it loudly.
+        exports.PROVIDER_SUPPORT_LEVELS[id] = {
+            level: 'declared-only',
+            evidenceFile: 'src/providers/providerConfig.ts',
+            note: 'no baseUrl and no dedicated dispatcher (auto-assigned; see providerConfig header)',
+        };
+    }
+}
 let _registeredProviders = { ...exports.DEFAULT_PROVIDERS };
 let _configLoaded = false;
+// Backfill documented metadata onto the built-in table:
+// - `costPerMillion` aliases `costPerK` (same object; the values were always
+//   USD per 1M tokens — `costPerK` is a misnomer kept for API compatibility).
+// - `pricingSource` marks the table as manually configured estimates.
+for (const provider of Object.values(exports.DEFAULT_PROVIDERS)) {
+    provider.costPerMillion = provider.costPerK;
+    provider.pricingSource = exports.BUILTIN_PRICING_SOURCE;
+    const support = exports.PROVIDER_SUPPORT_LEVELS[provider.id];
+    if (support) {
+        provider.supportLevel = support.level;
+        provider.supportEvidence = support.evidenceFile + (support.note ? ' — ' + support.note : '');
+    }
+}
 // ============================================================
 // CONFIGURATION LOADING
 // ============================================================
@@ -1780,6 +1900,16 @@ function loadConfig(configPath) {
         }
     }
     return _registeredProviders;
+}
+/**
+ * Current provider catalogue (built-ins + runtime-registered, including any
+ * providers merged by a previous loadConfig()). Unlike getAvailableProviders(),
+ * this does NOT trigger config loading or filesystem access, so it is safe
+ * for pure lookups (e.g. cost rate resolution) and in tests.
+ * Returns a shallow copy; the provider objects themselves are shared.
+ */
+function getProviderCatalogSnapshot() {
+    return { ..._registeredProviders };
 }
 function getAvailableProviders() {
     if (!_configLoaded) {

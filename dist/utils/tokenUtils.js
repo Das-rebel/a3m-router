@@ -11,7 +11,9 @@ exports.estimateCostFromText = estimateCostFromText;
 exports.getModelCost = getModelCost;
 exports.listModelsByCost = listModelsByCost;
 exports.findCheapestModels = findCheapestModels;
-// Current provider rates (2024-2025)
+const costCalc_1 = require("./costCalc");
+// Legacy fallback rate table (manually configured estimates, USD per 1M tokens).
+// The provider catalogue in src/providers/providerConfig.ts is authoritative.
 exports.MODEL_COSTS = {
     // OpenAI
     "gpt-4o": { input_per_1k: 2.50, output_per_1k: 10.00 },
@@ -69,12 +71,29 @@ function estimateTokens(text) {
 }
 /**
  * Estimate cost for a prompt/completion pair.
+ *
+ * CANONICAL UNIT: USD per 1,000,000 tokens (see src/utils/costCalc.ts).
+ * The rate table below is a legacy fallback; the provider catalogue is the
+ * primary source of rates.
+ *
+ * Unknown pricing is NOT silently priced as GPT-4o: when no rate can be
+ * resolved the estimate is 0 and the caller must treat the value as unknown.
  */
 function estimateCost(prompt_tokens, completion_tokens, model) {
-    const costs = exports.MODEL_COSTS[model] || exports.MODEL_COSTS["gpt-4o"];
-    const input_cost = (prompt_tokens / 1000) * costs.input_per_1k;
-    const output_cost = (completion_tokens / 1000) * costs.output_per_1k;
-    return input_cost + output_cost;
+    const usage = { inputTokens: prompt_tokens, outputTokens: completion_tokens };
+    // Primary source: the provider catalogue (per-million rates).
+    const catalogueRates = (0, costCalc_1.findRatesForModel)(null, model);
+    if (catalogueRates) {
+        return (0, costCalc_1.calculateCost)(usage, catalogueRates).total;
+    }
+    // Legacy fallback table. Its values are USD per 1,000,000 tokens — the
+    // `input_per_1k` / `output_per_1k` field names are a historical misnomer.
+    const legacy = exports.MODEL_COSTS[model];
+    if (legacy) {
+        return (0, costCalc_1.calculateCost)(usage, { input: legacy.input_per_1k, output: legacy.output_per_1k }).total;
+    }
+    // Unknown pricing: return 0 rather than inventing a GPT-4o rate.
+    return 0;
 }
 /**
  * Estimate cost from raw text (approximates both prompt and completion).

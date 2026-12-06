@@ -12,7 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SemanticCache = void 0;
 class NomicEmbedder {
     url;
-    constructor(url = 'http://127.0.0.1:11434/api/embeddings') {
+    constructor(url = 'http://127.0.0.1:11439/api/embeddings') {
         this.url = url;
     }
     async embed(text) {
@@ -60,7 +60,7 @@ class OpenAIEmbedder {
 class LocalOllamaEmbedder {
     baseUrl;
     model;
-    constructor(baseUrl = 'http://127.0.0.1:11434/api/embeddings', model = 'nomic-embed-text') {
+    constructor(baseUrl = 'http://127.0.0.1:11439/api/embeddings', model = 'nomic-embed-text') {
         this.baseUrl = baseUrl;
         this.model = model;
     }
@@ -149,11 +149,11 @@ class SemanticCache {
                 this.embedder = new OpenAIEmbedder(config.embedderApiKey, config.embedderUrl);
                 break;
             case 'local':
-                this.embedder = new LocalOllamaEmbedder(config.embedderUrl || 'http://127.0.0.1:11434/api/embeddings', 'nomic-embed-text');
+                this.embedder = new LocalOllamaEmbedder(config.embedderUrl || 'http://127.0.0.1:11439/api/embeddings', 'nomic-embed-text');
                 break;
             case 'nomic':
             default:
-                this.embedder = new NomicEmbedder(config.embedderUrl || 'http://127.0.0.1:11434/api/embeddings');
+                this.embedder = new NomicEmbedder(config.embedderUrl || 'http://127.0.0.1:11439/api/embeddings');
                 break;
         }
     }

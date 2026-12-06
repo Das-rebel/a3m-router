@@ -68,6 +68,11 @@ export declare class CostAnalytics {
     getSummary(period?: 'hour' | 'day' | 'week' | 'month'): CostSummary;
     getByProvider(): Record<string, ProviderStats>;
     getByQueryType(): Record<string, QueryTypeStats>;
+    /**
+     * Compare recorded costs against a baseline provider's rates.
+     * `baselineProvider` must be a key of BASELINE_COSTS; an unrecognized name
+     * falls back to the gpt-4o baseline (documented default, not a request price).
+     */
     getSavings(baselineProvider?: string): SavingsReport;
     export(format?: 'json' | 'csv'): string;
     reset(): void;

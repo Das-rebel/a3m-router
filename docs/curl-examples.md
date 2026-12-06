@@ -80,15 +80,17 @@ curl http://localhost:8787/v1/chat/completions \
   }'
 ```
 
-### Route without executing (preview the decision)
+### Cost summary (per-request usage)
 
 ```bash
-curl -X POST http://localhost:8787/v1/route \
+curl -s http://localhost:8787/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"query": "Write a Python function to sort a list"}'
+  -d '{"model":"auto","messages":[{"role":"user","content":"Write a haiku"}]}' \
+  | jq '.usage'
 ```
 
-Returns model selection, confidence score, estimated cost, and reasoning — without spending a penny.
+The gateway exposes no route-preview endpoint — routing decisions are internal;
+the provider that served a request is in the response's top-level `provider` field.
 
 ### List available models
 
@@ -204,15 +206,6 @@ curl -s http://localhost:8787/v1/chat/completions \
   | jq '.usage'
 ```
 
-### Cost summary (from A3M analytics)
-
-```bash
-curl -s http://localhost:8787/v1/route \
-  -H "Content-Type: application/json" \
-  -d '{"query":"Write a haiku"}' \
-  | jq '.estimated_cost'
-```
-
 ---
 
 ## One-Liner Cheat Sheet
@@ -229,9 +222,6 @@ curl -s https://api.cerebras.ai/v1/chat/completions -H "Authorization: Bearer $C
 
 # A3M Proxy — auto-route to cheapest
 curl http://localhost:8787/v1/chat/completions -H "Content-Type: application/json" -d '{"model":"auto","messages":[{"role":"user","content":"Hi"}]}'
-
-# Preview routing decision
-curl -X POST http://localhost:8787/v1/route -H "Content-Type: application/json" -d '{"query":"Hi"}'
 
 # Health check
 curl http://localhost:8787/health | jq '.status'

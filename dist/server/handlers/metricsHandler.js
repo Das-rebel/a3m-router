@@ -18,7 +18,8 @@ function textResponse(res, statusCode, body) {
 }
 function handleMetrics(_req, res, _ctx) {
     const output = (0, metrics_1.generatePrometheusMetrics)();
-    textResponse(res, 200, output);
+    // Prometheus rejects an empty body; emit a valid, parseable comment instead.
+    textResponse(res, 200, output.trim().length > 0 ? output : '# no metrics recorded yet\n');
 }
 exports.default = handleMetrics;
 //# sourceMappingURL=metricsHandler.js.map

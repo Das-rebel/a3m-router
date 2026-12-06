@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "A3M Router API",
-    "description": "OpenAI-compatible LLM routing proxy with intelligent query classification. Routes queries to the cheapest capable model using multi-signal scoring — 96.77% ±1 tier accuracy on RouterArena (arXiv:2510.00202), $0.0768 per 1K queries, no ML required.",
-    "version": "2.2.0",
+    "description": "OpenAI-compatible LLM routing proxy. Routes each request to a configured provider using multi-signal query classification, with health-aware fallback, budget caps, and a semantic cache.",
+    "version": "2.17.0",
     "contact": {
       "name": "A3M Router",
       "url": "https://github.com/Das-rebel/a3m-router"
@@ -20,50 +20,6 @@
     }
   ],
   "paths": {
-    "/v1/route": {
-      "post": {
-        "summary": "Route a query",
-        "description": "Analyze a query and return the optimal model, tier, cost estimate, and complexity score without executing the query.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["query"],
-                "properties": {
-                  "query": {
-                    "type": "string",
-                    "description": "The query to route",
-                    "example": "Write a Python function to sort an array"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Routing decision",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "model": { "type": "string", "example": "groq/llama-3.3-70b" },
-                    "tier": { "type": "string", "enum": ["free", "cheap", "mid", "premium"], "example": "cheap" },
-                    "cost": { "type": "number", "example": 0.0004 },
-                    "complexity": { "type": "number", "example": 0.33 },
-                    "reasoning": { "type": "string", "example": "Coding task detected" },
-                    "fallback_models": { "type": "array", "items": { "type": "string" } }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/chat/completions": {
       "post": {
         "summary": "Chat completion (OpenAI-compatible)",
@@ -74,22 +30,40 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["messages"],
+                "required": [
+                  "messages"
+                ],
                 "properties": {
-                  "model": { "type": "string", "default": "auto" },
+                  "model": {
+                    "type": "string",
+                    "default": "auto"
+                  },
                   "messages": {
                     "type": "array",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "role": { "type": "string" },
-                        "content": { "type": "string" }
+                        "role": {
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "string"
+                        }
                       }
                     }
                   },
-                  "max_tokens": { "type": "integer", "default": 100 },
-                  "temperature": { "type": "number", "default": 0.7 },
-                  "stream": { "type": "boolean", "default": false }
+                  "max_tokens": {
+                    "type": "integer",
+                    "default": 100
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "default": 0.7
+                  },
+                  "stream": {
+                    "type": "boolean",
+                    "default": false
+                  }
                 }
               }
             }
@@ -124,13 +98,32 @@
         }
       }
     },
-    "/dashboard": {
-      "get": {
-        "summary": "Cost analytics",
-        "description": "Returns cost analytics, savings report, and per-provider usage.",
+    "/v1/embeddings": {
+      "post": {
+        "summary": "Create embeddings (OpenAI-compatible)",
         "responses": {
           "200": {
-            "description": "Cost analytics report"
+            "description": "Embedding response"
+          }
+        }
+      }
+    },
+    "/v1/completions": {
+      "post": {
+        "summary": "Create text completion (OpenAI-compatible)",
+        "responses": {
+          "200": {
+            "description": "Completion response"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus metrics (requires A3M_API_KEY when configured)",
+        "responses": {
+          "200": {
+            "description": "Metrics text"
           }
         }
       }

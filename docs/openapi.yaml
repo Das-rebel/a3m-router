@@ -2,21 +2,15 @@ openapi: 3.0.3
 info:
   title: A3M Router API
   description: |
-    Open-source AI gateway that routes queries across 47+ LLM providers
-    with intelligent model selection. Unique differentiator: parallel
-    multi-LLM execution with ensemble voting (no competitor does this —
-    everyone does sequential fallback).
+    Self-hosted AI gateway that routes queries across 83 configured LLM
+    providers with intelligent model selection.
 
     Key features:
     - OpenAI-compatible proxy server (drop-in for any OpenAI SDK)
-    - Intelligent routing by query complexity, domain, cost constraints
-    - Parallel ensemble execution across multiple providers
-    - 47+ baked-in provider definitions (free, cheap, mid, premium, enterprise)
+    - Routing by query complexity, domain, cost constraints
     - Semantic caching, guardrails, cost tracking, observability
-    - TUI dashboard, CLI, MCP server, LangChain adapter
-
-    Version 2.14.0 — 19.5 KB, zero ML dependencies.
-  version: 2.14.0
+    - Dashboard, CLI, MCP server, LangChain adapter
+  version: 2.17.0
   contact:
     name: GitHub
     url: https://github.com/Das-rebel/a3m-router
@@ -26,9 +20,7 @@ info:
 
 servers:
   - url: http://localhost:8787
-    description: Local proxy server (default port, can be overridden via PORT env)
-  - url: https://api.a3m-router.dev
-    description: Production deployment (self-hosted)
+    description: Local proxy server (default port, can be overridden via A3M_PORT env)
 
 paths:
   # ============================================================
@@ -359,158 +351,6 @@ paths:
   # ============================================================
   # ROUTE (QUERY ANALYSIS)
   # ============================================================
-  /v1/route:
-    post:
-      summary: Route a query without executing it
-      description: |
-        Analyze a query and return the optimal routing decision —
-        model selection, tier, cost estimate, complexity score, and
-        fallback alternatives — without calling any LLM provider.
-      operationId: routeQuery
-      tags:
-        - Routing
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - query
-              properties:
-                query:
-                  type: string
-                  description: The query to route
-                  example: Write a Python function to sort an array
-                max_cost:
-                  type: number
-                  description: Maximum acceptable cost in USD
-                  example: 0.001
-                preferred_tier:
-                  type: string
-                  enum:
-                    - free
-                    - cheap
-                    - mid
-                    - premium
-                  description: Constrain routing to a specific cost tier
-            example:
-              query: Write a Python function to sort an array
-      responses:
-        "200":
-          description: Routing decision
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  primary_model:
-                    type: string
-                    description: Selected model identifier
-                    example: groq/llama-3.3-70b-versatile
-                  fallback_models:
-                    type: array
-                    items:
-                      type: string
-                    description: Alternative models in priority order
-                    example:
-                      - cerebras/llama-3.3-70b
-                      - mistral/mistral-small
-                  confidence:
-                    type: number
-                    description: Routing confidence score (0–1)
-                    example: 0.82
-                  reasoning:
-                    type: string
-                    description: Human-readable explanation of the routing decision
-                    example: Selected Groq for code detected, fast tier
-                  estimated_cost:
-                    type: number
-                    description: Estimated cost in USD
-                    example: 0.00035
-                  estimated_latency_ms:
-                    type: integer
-                    description: Estimated time to first token in ms
-                    example: 800
-                  features:
-                    type: object
-                    description: Query feature breakdown used for routing
-                    properties:
-                      complexity:
-                        type: number
-                        description: Query complexity score (0.0–1.0)
-                        example: 0.35
-                      has_code:
-                        type: boolean
-                        description: Code-related keywords detected
-                      has_math:
-                        type: boolean
-                        description: Mathematical expression detected
-                      is_multilingual:
-                        type: boolean
-                        description: Non-ASCII characters detected
-                      is_translation:
-                        type: boolean
-                        description: Translation request detected
-                      is_creative:
-                        type: boolean
-                        description: Creative writing request
-                      requires_reasoning:
-                        type: boolean
-                        description: Analytical/reasoning verbs detected
-                      is_security:
-                        type: boolean
-                        description: Security domain keywords
-                      is_devops:
-                        type: boolean
-                        description: DevOps/infrastructure keywords
-                      is_data:
-                        type: boolean
-                        description: Data/ML keywords
-                      detected_domain:
-                        type: string
-                        description: Best matching domain
-                        enum:
-                          - legal
-                          - medical
-                          - finance
-                          - security
-                          - architecture
-                          - ml_research
-                          - devops
-                          - data
-                        example: ""
-                      domain_score:
-                        type: number
-                        description: Domain match confidence (0.0–1.0)
-                  tier:
-                    type: string
-                    enum:
-                      - free
-                      - cheap
-                      - mid
-                      - premium
-                    description: Selected cost tier
-              example:
-                primary_model: groq/llama-3.3-70b-versatile
-                fallback_models:
-                  - cerebras/llama-3.3-70b
-                  - mistral/mistral-small
-                confidence: 0.82
-                reasoning: Selected Groq for code detected, fast tier
-                estimated_cost: 0.00035
-                estimated_latency_ms: 800
-                features:
-                  complexity: 0.35
-                  has_code: true
-                  has_math: false
-                  requires_reasoning: false
-                  detected_domain: ""
-                tier: cheap
-
-  # ============================================================
-  # LIST MODELS
-  # ============================================================
   /v1/models:
     get:
       summary: List available models
@@ -685,29 +525,6 @@ paths:
 
   # ============================================================
   # DASHBOARD (HTML)
-  # ============================================================
-  /dashboard:
-    get:
-      summary: Interactive web dashboard
-      description: |
-        Returns the A3M Router dashboard HTML page — a full monitoring
-        UI with dark hacker aesthetic. Shows live provider status,
-        request logs, cost breakdown, and latency metrics. Auto-refreshes
-        every 5 seconds. The root path (GET /) also serves this page.
-      operationId: getDashboard
-      tags:
-        - Monitoring
-      responses:
-        "200":
-          description: Dashboard HTML page
-          content:
-            text/html:
-              schema:
-                type: string
-                description: Inline HTML/CSS/JS dashboard
-
-  # ============================================================
-  # DASHBOARD API: Stats
   # ============================================================
   /api/stats:
     get:

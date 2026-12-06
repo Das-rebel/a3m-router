@@ -7,6 +7,12 @@
  * - Emit alerts at configurable thresholds (50%, 80%, 100%)
  * - Support hard cap (reject requests) or soft cap (warn only)
  * - In-memory storage (Redis backup can be added later)
+ *
+ * UNIT: all monetary values in this module (monthlyLimit, spent, remaining,
+ * additionalCost, cost) are USD — the same unit produced by
+ * calculateCost() in src/utils/costCalc.ts. Callers MUST pass the
+ * `total` of a `known` CostResult (unknown-pricing results with total 0
+ * must not be recorded as spend). No internal unit conversion happens here.
  */
 import { EventEmitter } from 'events';
 export interface BudgetConfig {
@@ -51,14 +57,14 @@ export declare class BudgetEnforcer extends EventEmitter {
     /**
      * Check if a request is allowed within budget
      * @param apiKey - The API key making the request
-     * @param additionalCost - The cost of the request in cents
+     * @param additionalCost - The cost of the request in USD (calculateCost().total)
      * @returns BudgetCheckResult with allowed status and remaining budget
      */
     checkBudget(apiKey: string, additionalCost: number): BudgetCheckResult;
     /**
      * Record spend for an API key
      * @param apiKey - The API key that incurred the cost
-     * @param cost - The cost in cents
+     * @param cost - The cost in USD (calculateCost().total from a known result)
      */
     recordSpend(apiKey: string, cost: number): void;
     /**

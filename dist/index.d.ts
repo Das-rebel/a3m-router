@@ -46,3 +46,5 @@ export declare function createA3MRouter(options?: A3MRouterOptions): {
     options: A3MRouterOptions;
 };
 export default createA3MRouter;
+export { AlcBreaker, PheromoneField, EcosystemRouter, globalEcosystemRouter, DEFAULT_ECOSYSTEM, EFFORT_MAX, } from './routing/ecosystemRouter';
+export type { EcosystemConfig, Scored } from './routing/ecosystemRouter';

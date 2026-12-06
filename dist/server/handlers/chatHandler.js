@@ -40,9 +40,11 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.handleChatCompletions = handleChatCompletions;
+const router_1 = require("../router");
 const modelMapper_1 = require("../modelMapper");
 const state_1 = require("../state");
 const metrics_1 = require("../metrics");
+const costCalc_1 = require("../../utils/costCalc");
 // ============================================================
 // HELPERS
 // ============================================================
@@ -71,7 +73,19 @@ function errorResponse(res, statusCode, message, errorType = 'server_error') {
 // ============================================================
 async function handleChatCompletions(req, res, ctx) {
     (0, metrics_1.recordActiveRequest)(1);
-    const body = await readBody(req);
+    let body;
+    try {
+        body = await readBody(req);
+    }
+    catch (err) {
+        // Body read failed (aborted request, or a limit error surfaced by the
+        // shared reader). Always release the active-request gauge.
+        (0, metrics_1.recordActiveRequest)(-1);
+        const message = err instanceof Error ? err.message : String(err);
+        if (!res.headersSent)
+            errorResponse(res, 400, message, 'invalid_request_error');
+        return;
+    }
     let request;
     try {
         request = JSON.parse(body);
@@ -100,15 +114,26 @@ async function handleChatCompletions(req, res, ctx) {
     if (stream) {
         try {
             const { streamProviderResponse } = await Promise.resolve().then(() => __importStar(require('../proxyServer')));
-            await streamProviderResponse(res, mapping, request.messages, { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop }, requestId);
+            // streamProviderResponse shares the fallback chain / retry / health
+            // policy with the non-streaming path and returns the mapping of the
+            // provider that ACTUALLY served the stream (null = it already wrote a
+            // structured JSON error response before the SSE headers).
+            const usedMapping = await streamProviderResponse(res, mapping, request.messages, { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice }, requestId);
             const latencyMs = Date.now() - startTime;
-            (0, metrics_1.recordRequest)({ endpoint: '/v1/chat/completions', provider: mapping.providerId, status: 'success', durationMs: latencyMs, model });
+            if (usedMapping) {
+                (0, metrics_1.recordRequest)({ endpoint: '/v1/chat/completions', provider: usedMapping.providerId, status: 'success', durationMs: latencyMs, model });
+                console.log(`[a3m-router] ${requestId} chat(stream) model=${model}→${usedMapping.providerId}/${usedMapping.model} latency=${latencyMs}ms`);
+            }
+            else {
+                (0, metrics_1.recordRequest)({ endpoint: '/v1/chat/completions', provider: mapping.providerId, status: 'error', durationMs: latencyMs, model });
+                (0, metrics_1.recordProviderError)(mapping.providerId, 'stream_failed');
+            }
             (0, metrics_1.recordActiveRequest)(-1);
         }
         catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             if (!res.headersSent)
-                errorResponse(res, 500, message);
+                errorResponse(res, (0, router_1.isTimeoutError)(err) ? 504 : 502, message, 'upstream_error');
             (0, metrics_1.recordProviderError)(mapping.providerId, 'stream_error');
             (0, metrics_1.recordActiveRequest)(-1);
         }
@@ -117,18 +142,31 @@ async function handleChatCompletions(req, res, ctx) {
     // Non-streaming path
     try {
         const { callWithFallback } = await Promise.resolve().then(() => __importStar(require('../proxyServer')));
-        const { result, mapping: usedMapping } = await callWithFallback(model, request.messages, { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop }, promptForRouting);
+        const { result, mapping: usedMapping } = await callWithFallback(model, request.messages, { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice }, promptForRouting);
         const latencyMs = Date.now() - startTime;
-        const inputCost = (result.usage.prompt_tokens / 1000) * usedMapping.costPerK.input;
-        const outputCost = (result.usage.completion_tokens / 1000) * usedMapping.costPerK.output;
-        const totalCost = inputCost + outputCost;
+        // Cost accounting (canonical module: USD per 1M tokens).
+        // (a) provider-reported actual usage -> TokenUsage
+        // (b) calculated cost from configured rates for the provider/model
+        //     actually used (after fallback). When pricing is unknown the result
+        //     is flagged known:false with total 0 — never a guessed rate.
+        const usage = {
+            inputTokens: result.usage.prompt_tokens,
+            outputTokens: result.usage.completion_tokens,
+        };
+        const rates = (0, costCalc_1.findRatesForModel)(usedMapping.providerId, usedMapping.model);
+        const cost = (0, costCalc_1.calculateCost)(usage, rates);
+        const totalCost = cost.total;
         state_1.costTracker.record(usedMapping.providerId, usedMapping.model, result.usage.prompt_tokens, result.usage.completion_tokens);
         const response = {
             id: requestId,
             object: 'chat.completion',
             created: Math.floor(Date.now() / 1000),
             model: result.model,
-            choices: [{ index: 0, message: { role: 'assistant', content: result.content }, finish_reason: result.finish_reason }],
+            // Observability: the provider that ACTUALLY served the request (after
+            // fallback). Extra top-level field — OpenAI-compatible clients ignore
+            // unknown fields.
+            provider: usedMapping.providerId,
+            choices: [{ index: 0, message: { role: 'assistant', content: result.content, ...(result.tool_calls ? { tool_calls: result.tool_calls } : {}) }, finish_reason: result.finish_reason }],
             usage: result.usage,
         };
         jsonResponse(res, 200, response);
@@ -139,10 +177,15 @@ async function handleChatCompletions(req, res, ctx) {
             durationMs: latencyMs,
             tokensIn: result.usage.prompt_tokens,
             tokensOut: result.usage.completion_tokens,
-            cost: totalCost,
+            // Omit when pricing is unknown so unknown cost is never counted as spend.
+            ...(cost.known ? { cost: totalCost } : {}),
             model,
         });
-        console.log(`[a3m-router] ${requestId} chat model=${model}→${usedMapping.providerId}/${usedMapping.model} latency=${latencyMs}ms tokens=${result.usage.total_tokens} cost=$${totalCost.toFixed(6)}`);
+        // cost is USD (calculated from configured per-million rates).
+        const costLabel = cost.known
+            ? `$${totalCost.toFixed(6)} USD`
+            : 'unknown (no pricing configured; not counted as spend)';
+        console.log(`[a3m-router] ${requestId} chat model=${model}→${usedMapping.providerId}/${usedMapping.model} latency=${latencyMs}ms tokens=${result.usage.total_tokens} cost=${costLabel}`);
     }
     catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -150,8 +193,10 @@ async function handleChatCompletions(req, res, ctx) {
         (0, metrics_1.recordRequest)({ endpoint: '/v1/chat/completions', provider: mapping.providerId, status: 'error', durationMs: latencyMs, model });
         (0, metrics_1.recordProviderError)(mapping.providerId, message.slice(0, 50));
         console.error(`[a3m-router] ${requestId} ERROR model=${model}→${mapping.providerId}/${mapping.model} latency=${latencyMs}ms error=${message}`);
+        // Timeout → 504 so the streaming path (which maps it the same way) and
+        // the non-streaming path report upstream failures identically.
         if (!res.headersSent)
-            errorResponse(res, 502, message, 'upstream_error');
+            errorResponse(res, (0, router_1.isTimeoutError)(err) ? 504 : 502, message, 'upstream_error');
     }
     (0, metrics_1.recordActiveRequest)(-1);
 }

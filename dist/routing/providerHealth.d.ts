@@ -24,6 +24,7 @@
  *   const chain = healthManager.getFallbackChain(['openai/gpt-4o', 'anthropic/claude-3-5-sonnet']);
  */
 import { EventEmitter } from 'events';
+import { type EcosystemConfig } from './ecosystemRouter';
 export interface ProviderHealth {
     /** Provider name (e.g., "openai/gpt-4o") */
     name: string;
@@ -86,6 +87,12 @@ export interface HealthManagerConfig {
         errorRate: number;
         consecutiveErrors: number;
     };
+    /**
+     * Ecosystem routing (P1, docs/design/ECOSYSTEM_ROUTING.md): ALC soft
+     * breaker replaces the hard 3-error latch with continuous derating.
+     * Inert by default — enable here or via env A3M_ECOSYSTEM_ROUTING=1.
+     */
+    ecosystem?: EcosystemConfig;
 }
 export declare enum HealthEvent {
     HEALTH_CHANGED = "healthChanged",
@@ -102,6 +109,8 @@ export declare class ProviderHealthManager extends EventEmitter {
     private health;
     private disabled;
     private config;
+    /** Ecosystem router (ALC soft breaker + pheromone memory). Null = legacy hard breaker. */
+    private eco;
     constructor(config?: HealthManagerConfig);
     /**
      * Record a successful request

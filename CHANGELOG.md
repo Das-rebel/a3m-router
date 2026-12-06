@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+### Changed (packaging & docs truthfulness)
+- `dist/` is no longer tracked in git — every checkout/CI job builds it with
+  `npm run build`; `prepublishOnly` builds it for publishes. The npm tarball now
+  declares `"files": ["dist"]`, so it ships only `dist/` plus the standard
+  README/LICENSE/CHANGELOG (previously `npm pack` produced a 25.9 MB tarball with
+  1,580 repo files and **no `dist/` at all**, i.e. an uninstallable package).
+- Removed tracked generated Python bytecode (`python/a3m/__pycache__/*.pyc`);
+  added `.pytest_cache/` to `.gitignore`.
+- `npm run verify:release` (new, node built-ins only): asserts dist/ freshness,
+  README port/start-command/endpoint claims vs the server route table, git-index
+  hygiene, and reports version declarations (npm 2.17.0 vs python 2.16.3 vs
+  hardcoded constants — sync is a separate release change).
+
+### Fixed (docs)
+- README/docs no longer claim unbacked numbers: the fabricated per-query savings
+  table ("99.7% cheaper"), "saves 70–95%", "cuts your AI bill by 90%", competitor
+  comparison tables, npm-download/star-count marketing tables, and RouterArena
+  scores are removed or clearly labeled. The only numbers kept are those backed by
+  committed artifacts (notably `benchmark-results.json`: 62.9% savings vs
+  all-premium, 33.5% exact-tier accuracy, 200 queries, 2026-06-03).
+- Documented CLI (`route`, `benchmark`, `providers`, …), REST endpoints
+  (`POST /v1/route`, `GET /dashboard`) and Python SDK methods (`route()`,
+  `analyze()`, `achat()`) that the code never implemented are removed;
+  docs now match the real route table (`/v1/chat/completions`, `/v1/completions`,
+  `/v1/embeddings`, `/v1/models`, `/health`, `/metrics`, `/`, `/api/*`), the real
+  CLI (`serve`, `--help`, `--version`) and the real Python SDK
+  (`chat`/`stream_chat`/`models`/`health`).
+- `docs/openapi.json` / `openapi.yaml` now list only implemented endpoints.
+- Provider count stated as 83 (the actual catalogue size) instead of "47+" / "80+".
+
 ## [2.16.3] — 2026-09-19
 
 ### Added

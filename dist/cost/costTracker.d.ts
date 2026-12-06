@@ -1,108 +1,17 @@
 /**
- * A3M Router - Budget Enforcer + Cost Tracker
+ * A3M Router - Cost Tracker (legacy)
  *
- * Hard budget enforcement for API key spend management:
- * - Track spend per API key with monthly reset
- * - Check budget before each request
- * - Emit alerts at configurable thresholds (50%, 80%, 100%)
- * - Support hard cap (reject requests) or soft cap (warn only)
- * - In-memory storage (Redis backup can be added later)
+ * Token-level cost history for the gateway. All cost arithmetic routes
+ * through the shared canonical module (src/utils/costCalc.ts, USD per 1M
+ * tokens) so this path agrees with the chat-handler request-log path.
  *
- * Plus legacy CostTracker for backward compatibility.
+ * Budget enforcement (BudgetEnforcer) lives in src/cost/budgetEnforcer.ts —
+ * the single implementation. This module re-exports it for backward
+ * compatibility with code that imported BudgetEnforcer from './costTracker'.
  */
-import { EventEmitter } from 'events';
-export interface BudgetConfig {
-    apiKey: string;
-    monthlyLimit: number;
-    alertThresholds?: number[];
-    hardCap?: boolean;
-}
-export interface SpendRecord {
-    apiKey: string;
-    spent: number;
-    budget: number;
-    remaining: number;
-    resetDate: Date;
-    alertEmitted: number[] | Set<number>;
-}
-export interface BudgetCheckResult {
-    allowed: boolean;
-    reason?: string;
-    remaining: number;
-}
-export declare class BudgetEnforcer extends EventEmitter {
-    budgets: Map<string, BudgetConfig>;
-    spend: Map<string, SpendRecord>;
-    static DEFAULT_THRESHOLDS: number[];
-    constructor();
-    /**
-     * Set budget for an API key
-     */
-    setBudget(apiKey: string, monthlyLimit: number, options?: {
-        alertThresholds?: number[];
-        hardCap?: boolean;
-    }): void;
-    /**
-     * Get current budget config for an API key
-     */
-    getBudgetConfig(apiKey: string): BudgetConfig | undefined;
-    /**
-     * Remove budget config (stops tracking)
-     */
-    removeBudget(apiKey: string): void;
-    /**
-     * Check if a request is allowed within budget
-     */
-    checkBudget(apiKey: string, additionalCost: number): BudgetCheckResult;
-    /**
-     * Record spend for an API key
-     */
-    recordSpend(apiKey: string, cost: number): void;
-    /**
-     * Get current spend record for an API key
-     */
-    getSpend(apiKey: string): SpendRecord | undefined;
-    /**
-     * Get all spend records
-     */
-    getAllSpend(): SpendRecord[];
-    /**
-     * Reset budget for an API key (manual reset)
-     */
-    resetBudget(apiKey: string): void;
-    /**
-     * Reset all budgets
-     */
-    resetAll(): void;
-    /**
-     * Update monthly limit for an API key
-     */
-    updateLimit(apiKey: string, monthlyLimit: number): void;
-    /**
-     * Check if reset is needed and perform it
-     */
-    checkAndReset(apiKey: string): void;
-    /**
-     * Check if monthly reset is due
-     */
-    isResetDue(resetDate: Date): boolean;
-    /**
-     * Get next monthly reset date
-     */
-    getNextResetDate(): Date;
-    /**
-     * Get days until next reset
-     */
-    getDaysUntilReset(apiKey: string): number | undefined;
-}
-export declare function createBudgetEnforcer(): BudgetEnforcer;
-export declare class BudgetExceededError extends Error {
-    apiKey: string;
-    spent: number;
-    budget: number;
-    remaining: number;
-    constructor(apiKey: string, spent: number, budget: number);
-}
+import { CostResult } from '../utils/costCalc';
+export { BudgetEnforcer, BudgetExceededError, createBudgetEnforcer, } from './budgetEnforcer';
+export type { BudgetConfig, SpendRecord, BudgetCheckResult, } from './budgetEnforcer';
 interface CostSnapshot {
     provider: string;
     model: string;
@@ -138,11 +47,14 @@ export declare class CostTracker {
         monthly_limit?: number;
         per_model_limits?: Record<string, number>;
     });
-    calculateCost(model: string, input_tokens: number, output_tokens: number): {
-        input: number;
-        output: number;
-        total: number;
-    };
+    /**
+     * Calculate cost in USD via the shared canonical module (src/utils/costCalc.ts),
+     * so this path and the chat handler agree on units and rates.
+     * The returned CostResult carries `known: false` for models with no
+     * configured pricing (total 0 — not actual spend). Previously unknown
+     * models silently used a fabricated { input: 1.0, output: 5.0 } rate.
+     */
+    calculateCost(model: string, input_tokens: number, output_tokens: number): CostResult;
     record(provider: string, model: string, input_tokens: number, output_tokens: number): CostSnapshot;
     private checkBudgets;
     private emitAlert;
@@ -157,4 +69,3 @@ export declare class CostTracker {
     export(): CostSnapshot[];
     getStatus(): CostSummary;
 }
-export {};

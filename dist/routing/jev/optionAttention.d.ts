@@ -33,11 +33,31 @@ export interface OptionAttentionWeights {
     temperature: number;
     dim: number;
 }
-/** Number of trigram hash buckets (must match tools/train_jev.py). */
-export declare const VOCAB = 2048;
+/**
+ * Tokenizer specification — single source of truth shared with the Python
+ * trainer (tools/train_jev.py reads src/routing/jev/tokenizer.json).
+ * See tests/routing/jevParity.test.ts which proves both sides agree.
+ */
+export declare const TOKENIZER_SPEC: {
+    $comment: string;
+    name: string;
+    vocab: number;
+    ctx_cap: number;
+    fnv_offset_basis: number;
+    fnv_prime: number;
+    pad_prefix: string;
+    pad_suffix: string;
+    empty_fallback_bytes: number[];
+    text_units: string;
+};
+/** Number of trigram hash buckets. */
+export declare const VOCAB: number;
+/** Maximum context trigrams — MUST match what the weights were trained with. */
+export declare const CTX_CAP: number;
 /**
  * Hashed trigram tokenization — character trigrams give much sharper text
  * discrimination than raw bytes ("chat" vs "code" produce disjoint buckets).
+ * Iterates UTF-16 code units (JS charCodeAt semantics), capped at CTX_CAP.
  */
 export declare function tokenize(text: string): number[];
 export declare function resetQueryCache(): void;

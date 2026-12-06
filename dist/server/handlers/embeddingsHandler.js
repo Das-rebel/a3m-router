@@ -13,6 +13,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.handleEmbeddings = handleEmbeddings;
+const router_1 = require("../router");
 const providerConfig_1 = require("../../providers/providerConfig");
 const metrics_1 = require("../metrics");
 function readBody(req) {
@@ -87,7 +88,7 @@ const openAIAdapter = {
         const body = { model, input };
         if (dimensions)
             body.dimensions = dimensions;
-        const resp = await fetch(url, {
+        const resp = await (0, router_1.fetchWithGuards)(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify(body),
@@ -107,7 +108,7 @@ const cohereAdapter = {
         return 'https://api.cohere.ai/v2/embed';
     },
     async call(url, apiKey, model, input, _dimensions) {
-        const resp = await fetch(url, {
+        const resp = await (0, router_1.fetchWithGuards)(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({ model, texts: input }),
@@ -126,7 +127,7 @@ const googleAdapter = {
         return `https://generativelanguage.googleapis.com/v1beta2/models/text-embedding-004:predict?key=${apiKey}`;
     },
     async call(url, _apiKey, model, input, _dimensions) {
-        const resp = await fetch(url, {
+        const resp = await (0, router_1.fetchWithGuards)(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -150,7 +151,7 @@ const ollamaAdapter = {
     async call(url, _apiKey, model, input) {
         const results = [];
         for (const text of input) {
-            const resp = await fetch(url, {
+            const resp = await (0, router_1.fetchWithGuards)(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ model, prompt: text }),
@@ -168,7 +169,15 @@ const ollamaAdapter = {
 // ============================================================
 async function handleEmbeddings(req, res, ctx) {
     (0, metrics_1.recordActiveRequest)(1);
-    const body = await readBody(req);
+    let body;
+    try {
+        body = await readBody(req);
+    }
+    catch (err) {
+        // Release the gauge before propagating — the router handles the response.
+        (0, metrics_1.recordActiveRequest)(-1);
+        throw err;
+    }
     let request;
     try {
         request = JSON.parse(body);

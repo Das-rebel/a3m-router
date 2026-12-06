@@ -34,12 +34,14 @@ const response = await client.chat.completions.create({
 
 | Feature | A3M Router |
 |---------|-----------|
-| Routing Accuracy | 96.77% RouterArena PR #144 |
-| Cost | $0.0768/1K — No. 1 with published cost |
-| Robustness | 1.0000, 0 abnormal entries |
-| RouterArena Score | 0.9404 — No. 1 among known public baselines |
-| Providers | 47+ |
-| Semantic Cache | ✅ 30%+ hit rate |
+| Providers | 83 integrations ([src/providers/providerConfig.ts](../src/providers/providerConfig.ts)) |
+| Semantic Cache | ✅ |
 | Budget Enforcement | ✅ Hard caps |
-| Failover | ✅ 3-failure trigger |
+| Failover | ✅ Health-aware fallback chain with bounded retries |
 | Self-Hosted | ✅ MIT license |
+
+Measured numbers are kept only where a committed artifact backs them — see the
+[README's "Measured results"](../README.md#-measured-results) section and
+[docs/CLAIMS_AND_EVIDENCE.md](CLAIMS_AND_EVIDENCE.md). External-leaderboard figures
+(e.g. RouterArena scores) are not reproducible from this repo and are no longer
+quoted here.

@@ -1,20 +1,30 @@
 # A3M Router — Independent Benchmark
 
+> **Provenance labels used in this document:**
+> **[artifact]** — number is backed by a file committed in this repo; you can check it.
+> **[external]** — number came from an outside evaluation (leaderboard submission or
+> third-party tool run); it is **not** reproducible from this repo and raw output is
+> not committed here. Treat it as a claim, not a fact.
+
 A3M Router is evaluated on three dimensions:
 
-1. **Latency** — How much overhead does the gateway add? (real API calls)
-2. **RouterArena Accuracy** — How well does routing perform on 8,400 RouterArena queries? (**96.77%**, No. 1 among known public baselines)
-3. **Cost & Robustness** — What does it cost and how reliable is it? (**$0.0768/1K**, **1.0000 robustness**, 0 abnormal entries)
-
-Both benchmarks are reproducible — scripts live in `scripts/`.
+1. **Latency** [external] — gateway overhead measured with the third-party
+   `llm-gateway-bench` tool (methodology below; raw run output is not committed).
+2. **Routing accuracy** [artifact] — committed in
+   [`benchmark-results.json`](../benchmark-results.json) (v2.14.26, 2026-06-03,
+   200 queries). See section 2.
+3. **Cost & robustness** [external] — an external RouterArena leaderboard
+   submission (PR #144) reported 96.77% accuracy, $0.0768/1K, 1.0000 robustness.
+   Those scores are not reproducible from this repo and are quoted nowhere else in
+   this document as fact.
 
 ---
 
-## 1. Latency Benchmark
+## 1. Latency Benchmark [external]
 
 **The question everyone asks:** *"How much latency does a gateway add?"*
 
-**The answer:** +96ms for passthrough, +236ms for full intelligent routing — on a 138ms baseline.
+**The measured answer:** +96ms for passthrough, +236ms for full intelligent routing — on a 138ms baseline.
 
 ![A3M Router Benchmark](benchmark-chart.png)
 
@@ -31,9 +41,9 @@ Through A3M auto (routed):    ──▸ 374ms  (+140ms = routing decision)
 ```
 
 **+96ms** buys you: injection detection, PII redaction, cache lookup, cost tracking  
-**+140ms** buys you: intelligent model selection that reaches **No. 1 cost** in RouterArena PR #144
+**+140ms** buys you: tier classification and model selection per query.
 
-**Total overhead: 236ms.** Less than the time it takes to blink.
+**Total overhead: 236ms.**
 
 ### The Details
 
@@ -43,7 +53,7 @@ Through A3M auto (routed):    ──▸ 374ms  (+140ms = routing decision)
 | **Through A3M (forced route)** | **234ms** | Request hits A3M proxy. Guardrails scan for prompt injection (17 patterns) and PII. Cache checks for semantic duplicates. Cost tracker logs the call. Request forwarded to Groq. Response logged. |
 | **Through A3M (auto route)** | **374ms** | Everything above, plus: A3M's router extracts 12 signals from the query text — domain, task type, complexity, verb intensity, multi-step structure. Scores it. Assigns a tier. Selects the cheapest capable model. Forwards the request. |
 
-**The extra 140ms for auto-routing is the intelligence.** It is the reason A3M can optimize for the cheapest capable provider while still achieving **No. 1 accuracy, No. 1 cost, and No. 1 robustness among known public baselines**.
+**The extra 140ms for auto-routing buys tier classification and cheapest-capable-provider selection.**
 
 ### The Trade-Off
 
@@ -51,24 +61,18 @@ Through A3M auto (routed):    ──▸ 374ms  (+140ms = routing decision)
                         Without A3M                  With A3M
                         ───────────                  ────────
 Response time:          138ms                        374ms
-Monthly API bill:       $341 (all premium)           $124 (smart routed)
-Security:               None                         17-pattern injection detection
-Cache hits:             None                         30%+ semantic cache
-Provider failures:      Manual retry                 Circuit breaker + auto failover
-Cost visibility:        End-of-month surprise        Per-query tracking + budget alerts
+Security:               None                         Injection + PII scanning
+Cache hits:             None                         Semantic cache
+Provider failures:      Manual retry                 Health-aware fallback chain
+Cost visibility:        End-of-month surprise        Per-query tracking + budget caps
 ```
 
-**236ms of overhead is the trade-off for production routing.** It enables guardrails, cache, provider health, cost tracking, and cost-aware model selection. RouterArena PR #144 confirms the trade-off works: **96.77% accuracy, $0.0768/1K, and 1.0000 robustness**.
+**236ms of overhead is the trade-off for production routing.** It enables guardrails, cache, provider health, cost tracking, and cost-aware model selection.
 
-### Why Most Gateways Don't Publish This
+### Why Publish This At All
 
-Every gateway adds latency. Most don't publish their numbers because they're either:
-
-1. **Just a proxy** (litellm in passthrough mode) — ~50ms overhead, but no routing intelligence
-2. **Too slow** — adding 500ms+ when you include their full pipeline
-3. **Not measured** — nobody actually benchmarks their own stack
-
-A3M publishes this because the numbers are honest and the trade-off is clear: **pay a small proxy overhead, get No. 1 accuracy, No. 1 cost, and No. 1 robustness among known public baselines.**
+Every gateway adds latency. These numbers are published with their methodology so
+you can reproduce them (below) — and so the overhead is explicit instead of hidden.
 
 ### Reproduce This
 
@@ -97,39 +101,49 @@ python3 -m llm_gateway_bench.cli run custom \
 
 **The question everyone asks:** *"Does the complexity classifier actually pick the right tier?"*
 
-**The answer:** **96.77% RouterArena accuracy** across 8,400 RouterArena queries — **No. 1 in accuracy, No. 1 in cost, and No. 1 in robustness among known public baselines**.
+**The answer [artifact]:** 62.9% cost savings vs always routing to premium-tier
+models, on the committed 200-query run in
+[`benchmark-results.json`](../benchmark-results.json) (v2.14.26, 2026-06-03).
 
-Benchmark script: `scripts/routing-benchmark-v2.js`  
 Methodology: RouteLLM-inspired (arXiv:2404.06035), 4-tier classification
 
-### Results (2026-05-28)
+### Results
 
-| Metric | Score | What It Means |
+| Metric | Score | Source |
 |:-------|:-----:|:--------------|
-| **Official Accuracy** | **96.77%** | RouterArena full-split evaluation on PR #144; No. 1 among known public baselines |
-| **Cost / 1K Queries** | **$0.0768** | RouterArena PR #144; No. 1 among known public baselines with published cost |
-| **Robustness** | **1.0000** | Perfect robustness score; No. 1 robustness among known public baselines |
-| **Abnormal Entries** | **0** | No failed/abnormal robustness entries in RouterArena PR #144 |
-| Free Tier Recall | 92.0% | Simple queries correctly routed to $0 models |
-| Cheap Tier Recall | 78.3% | Standard code/translation routed to cheap |
-| Mid Tier Recall | 36.0% | Complex reasoning often routed cheaper (fallback-safe) |
-| Premium Tier Recall | 45.0% | Expert queries routed to premium |
-| Over-routing (waste) | 7.0% | Sent to a stronger but costlier model than needed |
-| Under-routing (risk) | 28.5% | Sent weak first; auto-fallback in <2s |
-| Cost Efficiency vs All-Premium | **No. 1 cost** | $0.0768/1K in RouterArena PR #144 |
+| Exact-tier routing accuracy | 33.5% (67/200) | benchmark-results.json |
+| Adjacent-tier accuracy | 48.0% (96/200) | benchmark-results.json |
+| Cost savings vs all-premium | **62.9%** | benchmark-results.json |
+| Over-routing (waste) | 6.5% (13/200) | benchmark-results.json |
+| Under-routing (risk) | 26.5% (53/200) | benchmark-results.json |
+| Free tier recall | 96.0% (48/50) | benchmark-results.json |
+| Cheap tier recall | 75.0% (45/60) | benchmark-results.json |
+| Mid tier recall | 36.0% (18/50) | benchmark-results.json |
+| Premium tier recall | 57.5% (23/40) | benchmark-results.json |
+
+Read the accuracy numbers honestly: the router sends roughly a third of queries to
+the exact expected tier and roughly half to the expected or an adjacent tier. It is
+biased toward cheaper tiers — that is where the 62.9% savings come from, and the
+fallback chain covers the under-routing cases, but it is not near-perfect tier
+classification.
 
 ### Confusion Matrix
+
+From `benchmark-results.json` (`confusion` key):
 
 ```
 Expected \\ Routed   free    cheap    mid   premium
 ──────────────────────────────────────────────────
-free                 46✓      4       0       0
-cheap                11      47✓      2       0
-mid                   0      24      18✓      8
-premium               0       1      21      18✓
+free                 48✓       2       0       0
+cheap                13       45✓      1       1
+mid                   1       22      18✓      9
+premium               2        4      11      23✓
 ```
 
-### Complexity Score Distribution
+### Complexity Score Distribution [external]
+
+Recorded alongside the 2026-05-28 run; the summary stats below were not committed
+to the artifact, only the aggregate results in `benchmark-results.json` were.
 
 ```
 free         avg=0.125  range=[0.100, 0.270]

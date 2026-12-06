@@ -18,39 +18,54 @@
  *     as JSON inside the npm package.
  *   - CPU-fast: single matmul chain, sub-millisecond for 100+ options.
  */
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.VOCAB = void 0;
+exports.CTX_CAP = exports.VOCAB = exports.TOKENIZER_SPEC = void 0;
 exports.tokenize = tokenize;
 exports.resetQueryCache = resetQueryCache;
 exports.scoreOptions = scoreOptions;
 exports.scoreScalar = scoreScalar;
 exports.scoreNoul = scoreNoul;
-/** Number of trigram hash buckets (must match tools/train_jev.py). */
-exports.VOCAB = 2048;
+const tokenizer_json_1 = __importDefault(require("./tokenizer.json"));
+/**
+ * Tokenizer specification — single source of truth shared with the Python
+ * trainer (tools/train_jev.py reads src/routing/jev/tokenizer.json).
+ * See tests/routing/jevParity.test.ts which proves both sides agree.
+ */
+exports.TOKENIZER_SPEC = tokenizer_json_1.default;
+/** Number of trigram hash buckets. */
+exports.VOCAB = tokenizer_json_1.default.vocab;
+/** Maximum context trigrams — MUST match what the weights were trained with. */
+exports.CTX_CAP = tokenizer_json_1.default.ctx_cap;
 /**
  * FNV-1a 32-bit hash of a character trigram → bucket id.
- * Must match the Python trainer exactly.
+ * Must match the Python trainer exactly (parity-tested in jevParity.test.ts).
  */
 function trigramHash(b0, b1, b2) {
-    let h = 0x811c9dc5;
-    h = Math.imul(h ^ (b0 & 0xff), 0x01000193) >>> 0;
-    h = Math.imul(h ^ (b1 & 0xff), 0x01000193) >>> 0;
-    h = Math.imul(h ^ (b2 & 0xff), 0x01000193) >>> 0;
+    let h = tokenizer_json_1.default.fnv_offset_basis >>> 0;
+    h = Math.imul(h ^ (b0 & 0xff), tokenizer_json_1.default.fnv_prime) >>> 0;
+    h = Math.imul(h ^ (b1 & 0xff), tokenizer_json_1.default.fnv_prime) >>> 0;
+    h = Math.imul(h ^ (b2 & 0xff), tokenizer_json_1.default.fnv_prime) >>> 0;
     return h % exports.VOCAB;
 }
 /**
  * Hashed trigram tokenization — character trigrams give much sharper text
  * discrimination than raw bytes ("chat" vs "code" produce disjoint buckets).
+ * Iterates UTF-16 code units (JS charCodeAt semantics), capped at CTX_CAP.
  */
 function tokenize(text) {
-    const s = " " + text + " ";
+    const s = tokenizer_json_1.default.pad_prefix + text + tokenizer_json_1.default.pad_suffix;
     const out = [];
-    const cap = 384;
+    const cap = exports.CTX_CAP;
     for (let i = 0; i + 2 < s.length && out.length < cap; i++) {
         out.push(trigramHash(s.charCodeAt(i), s.charCodeAt(i + 1), s.charCodeAt(i + 2)));
     }
-    if (out.length === 0)
-        out.push(trigramHash(32, 32, 32));
+    if (out.length === 0) {
+        const [b0, b1, b2] = tokenizer_json_1.default.empty_fallback_bytes;
+        out.push(trigramHash(b0, b1, b2));
+    }
     return out;
 }
 function meanPool(rows, weights) {

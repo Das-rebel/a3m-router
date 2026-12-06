@@ -2,7 +2,12 @@
  * Token counting utilities for provider cost estimation
  */
 export interface TokenCost {
+    /**
+     * @deprecated Misnomer: the values below are USD per 1,000,000 tokens,
+     * not per 1,000. Use src/utils/costCalc.ts (per-million rates) instead.
+     */
     input_per_1k: number;
+    /** @deprecated See {@link TokenCost.input_per_1k}. */
     output_per_1k: number;
 }
 export declare const MODEL_COSTS: Record<string, TokenCost>;
@@ -17,6 +22,13 @@ export declare function countTokens(text: string, model?: string): number;
 export declare function estimateTokens(text: string): number;
 /**
  * Estimate cost for a prompt/completion pair.
+ *
+ * CANONICAL UNIT: USD per 1,000,000 tokens (see src/utils/costCalc.ts).
+ * The rate table below is a legacy fallback; the provider catalogue is the
+ * primary source of rates.
+ *
+ * Unknown pricing is NOT silently priced as GPT-4o: when no rate can be
+ * resolved the estimate is 0 and the caller must treat the value as unknown.
  */
 export declare function estimateCost(prompt_tokens: number, completion_tokens: number, model: string): number;
 /**

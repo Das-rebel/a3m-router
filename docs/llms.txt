@@ -2,20 +2,16 @@
 
 ## What is A3M Router?
 
-A3M Router is an intelligent LLM routing proxy that automatically selects the cheapest capable model for each request across 47+ providers. Saves 70-95% on AI costs.
+A3M Router is a self-hosted OpenAI-compatible LLM routing proxy. It classifies each request and routes it to a configured provider, with health-aware fallback, budget caps and a semantic cache. 83 provider integrations are defined in src/providers/providerConfig.ts.
 
-## Framework Adapters (8 Total)
+## Framework Adapters (Python SDK, 4 Total)
 
 | Adapter | Framework | Use Case |
 |---------|-----------|---------|
-| A3MLangChainAdapter | LangChain | Chain-based AI workflows |
-| A3MLlamaIndexAdapter | LlamaIndex | RAG and document qa |
-| A3MAutoGenAdapter | AutoGen | Multi-agent conversations |
-| A3MVercelAdapter | Vercel AI SDK | Next.js apps |
-| A3MHaystackAdapter | Haystack | RAG pipelines |
-| A3MPineconeAdapter | Pinecone | Vector search + RAG |
-| A3MLangGraphAdapter | LangGraph | Stateful agents |
-| A3MCompletion | CrewAI | Multi-agent systems |
+| LangChainAdapter | LangChain | Chain-based AI workflows |
+| LlamaIndexAdapter | LlamaIndex | RAG and document QA |
+| QdrantAdapter | Qdrant | Vector search + RAG |
+| WeaviateAdapter | Weaviate | Vector search + RAG |
 
 ## Core Capabilities
 
@@ -23,7 +19,7 @@ A3M Router is an intelligent LLM routing proxy that automatically selects the ch
 - Analyzes query complexity (domain, task type, structure, verb intensity)
 - Maps to tier: Free → Cheap → Mid → Premium
 - Selects cheapest healthy provider within tier
-- Routing happens in ~140ms overhead
+- Routing adds single-digit-millisecond overhead for the heuristic router (measured claim: see docs/BENCHMARK.md for provenance-labeled latency numbers)
 
 ### 2. Parallel Ensemble Execution
 - Call multiple providers simultaneously
@@ -42,9 +38,9 @@ A3M Router is an intelligent LLM routing proxy that automatically selects the ch
 - Adaptive forgetting of stale info
 - Semantic cache for zero-cost repeated queries
 
-## Supported Providers (47+)
+## Supported Providers (83 integrations)
 
-OpenAI, Anthropic, Google, Groq, DeepSeek, Mistral, NVIDIA, Ollama, vLLM, Azure OpenAI, AWS Bedrock, and 37 more.
+Defined in src/providers/providerConfig.ts across free, cheap, mid, premium and enterprise tiers — including OpenAI, Anthropic, Google, Groq, DeepSeek, Mistral, NVIDIA, Ollama, vLLM, Azure OpenAI, AWS Bedrock, and more. Availability is checked at runtime.
 
 ## API Endpoints
 
@@ -55,20 +51,21 @@ OpenAI, Anthropic, Google, Groq, DeepSeek, Mistral, NVIDIA, Ollama, vLLM, Azure 
 - GET /health — Provider health
 - GET /metrics — Prometheus metrics
 
-## Cost Savings
+## Cost Savings (measured)
 
-| Query | GPT-4o | A3M | Savings |
-|-------|---------|-----|---------|
-| Simple Q&A | $0.03 | $0.0001 | 99.7% |
-| Code generation | $0.05 | $0.002 | 96% |
-| Complex reasoning | $0.15 | $0.15 | 0% (correct) |
+The committed 200-query routing benchmark (benchmark-results.json, v2.14.26, 2026-06-03) measured 62.9% cost savings vs always routing to premium-tier models. Per-query dollar figures for specific example prompts are not published because no committed artifact supports them.
 
 ## Installation
 
 ```bash
 npm install adaptive-memory-multi-model-router
-pip install adapters/
-docker-compose up -d
+npx a3m-router serve              # http://localhost:8787
+
+# Python SDK
+pip install a3m-router
+
+# Docker
+docker build -t a3m-router . && docker run -p 8787:8787 -e A3M_API_KEY=... a3m-router
 ```
 
 ## Keywords

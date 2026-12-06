@@ -5,6 +5,17 @@
  * rate limit (429) handling with Retry-After header support,
  * and context window validation before sending requests.
  */
+/**
+ * Structured upstream HTTP failure. Carries the numeric status and response
+ * headers so the retry policy can classify the error exactly (5xx/429 →
+ * retryable, 4xx → permanent) and honour `Retry-After` — plain `Error`
+ * objects lose all of that.
+ */
+export declare class ProviderHttpError extends Error {
+    readonly status: number;
+    readonly headers: Record<string, string>;
+    constructor(status: number, message: string, headers?: Record<string, string>);
+}
 export interface RetryConfig {
     maxRetries: number;
     initialDelayMs: number;
@@ -58,10 +69,19 @@ export declare class ProviderRetryHandler {
         rateLimitRetries: number;
     };
     /**
-     * Execute a function with retry logic
+     * Execute a function with retry logic.
+     *
+     * @param options.timeout    Per-attempt timeout in ms (default: provider config).
+     * @param options.deadline   Overall request deadline (epoch ms). ONE deadline
+     *                           bounds all attempts and backoff waits — when the
+     *                           next attempt cannot fit inside it, the last
+     *                           error is thrown immediately instead of starting
+     *                           an attempt that is doomed to be cut off.
+     * @param options.onRetry    Called before each retry with (attempt, error, delayMs).
      */
     executeWithRetry<T>(provider: string, fn: () => Promise<T>, options?: {
         timeout?: number;
+        deadline?: number;
         onRetry?: (attempt: number, error: any, delayMs: number) => void;
     }): Promise<T>;
     /**
@@ -69,7 +89,14 @@ export declare class ProviderRetryHandler {
      */
     private executeWithTimeout;
     /**
-     * Check if an error should trigger a retry
+     * Check if an error should trigger a retry.
+     *
+     * Policy (P1-B): ONLY transient failures are retryable — network errors,
+     * timeouts, 5xx and 429. Authentication (401/403), invalid requests
+     * (400/404/422), payment/quota hard stops and every other 4xx are
+     * permanent and fail fast. Statuses are matched NUMERICALLY (never by
+     * substring — a message containing "500" or a status like 1500 must not
+     * classify as a 500).
      */
     isRetryableError(error: any): boolean;
     /**

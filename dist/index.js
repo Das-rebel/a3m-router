@@ -3,7 +3,7 @@
 // Version: 2.0.0
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.calculateEnhancedShapley = exports.HandicapCalculator = exports.LoyaltyMatrix = exports.EnsembleOrchestrator = exports.budgetAlertMiddleware = exports.observabilityPlugin = exports.observabilityMiddleware = exports.createMetricsCollector = exports.getMetrics = exports.MetricsCollector = exports.createTracer = exports.getTracer = exports.Tracer = exports.createProxyServer = exports.CostAnalytics = exports.GuardrailEngine = exports.SemanticCache = exports.estimateTokens = exports.countTokens = exports.HybridMemory = exports.ReasoningBank = exports.MemoryTree = exports.createBudgetEnforcer = exports.BudgetExceededError = exports.BudgetEnforcer = exports.CostTracker = exports.saveConfig = exports.loadConfig = exports.findFastestAvailableProvider = exports.findCheapestAvailableProvider = exports.checkAllProviders = exports.healthCheck = exports.updateProvider = exports.deregisterProvider = exports.registerProvider = exports.getAvailableProviders = exports.DEFAULT_PROVIDERS = exports.PROVIDER_CONTEXT_LIMITS = exports.DEFAULT_PROVIDER_CONFIG = exports.DEFAULT_RETRY_CONFIG = exports.getDefaultRetryHandler = exports.createRetryHandler = exports.ProviderRetryHandler = exports.getProviderHealth = exports.updateModelProfile = exports.MODEL_PROFILES = exports.extractQueryFeatures = exports.recommendForTask = exports.routeBatch = exports.routeQuery = void 0;
-exports.RESEARCH_TEMPLATES = exports.scienceTools = exports.detectScienceDomain = exports.isScienceQuery = exports.routeScienceQuery = exports.executeScienceQuery = exports.dialogOptimizer = exports.MultiRoundDialogOptimizer = exports.summarize = exports.applyCredit = exports.createAccuracyFn = void 0;
+exports.EFFORT_MAX = exports.DEFAULT_ECOSYSTEM = exports.globalEcosystemRouter = exports.EcosystemRouter = exports.PheromoneField = exports.AlcBreaker = exports.RESEARCH_TEMPLATES = exports.scienceTools = exports.detectScienceDomain = exports.isScienceQuery = exports.routeScienceQuery = exports.executeScienceQuery = exports.dialogOptimizer = exports.MultiRoundDialogOptimizer = exports.summarize = exports.applyCredit = exports.createAccuracyFn = void 0;
 exports.createA3MRouter = createA3MRouter;
 // ============================================================
 // ROUTING ENGINE
@@ -150,4 +150,12 @@ function createA3MRouter(options) {
 }
 // Default export
 exports.default = createA3MRouter;
+// Ecosystem routing (P1 — bio-inspired soft breaker + pheromone memory; flag-gated)
+var ecosystemRouter_1 = require("./routing/ecosystemRouter");
+Object.defineProperty(exports, "AlcBreaker", { enumerable: true, get: function () { return ecosystemRouter_1.AlcBreaker; } });
+Object.defineProperty(exports, "PheromoneField", { enumerable: true, get: function () { return ecosystemRouter_1.PheromoneField; } });
+Object.defineProperty(exports, "EcosystemRouter", { enumerable: true, get: function () { return ecosystemRouter_1.EcosystemRouter; } });
+Object.defineProperty(exports, "globalEcosystemRouter", { enumerable: true, get: function () { return ecosystemRouter_1.globalEcosystemRouter; } });
+Object.defineProperty(exports, "DEFAULT_ECOSYSTEM", { enumerable: true, get: function () { return ecosystemRouter_1.DEFAULT_ECOSYSTEM; } });
+Object.defineProperty(exports, "EFFORT_MAX", { enumerable: true, get: function () { return ecosystemRouter_1.EFFORT_MAX; } });
 //# sourceMappingURL=index.js.map

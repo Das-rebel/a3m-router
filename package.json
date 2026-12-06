@@ -7,8 +7,14 @@
     "a3m-router": "./dist/cli.js",
     "a3m": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "start": "node dist/cli.js serve",
+    "prepublishOnly": "npm run build",
+    "verify:release": "node scripts/verify-release.mjs",
     "test": "vitest run",
     "test:vitest": "npx vitest run",
     "test:coverage": "npx vitest run --coverage",

@@ -28,6 +28,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.globalHealthManager = exports.ProviderHealthManager = exports.HealthEvent = void 0;
 exports.mvtShouldRotate = mvtShouldRotate;
 const events_1 = require("events");
+const ecosystemRouter_1 = require("./ecosystemRouter");
 // ============================================================
 // Events
 // ============================================================
@@ -54,6 +55,8 @@ class ProviderHealthManager extends events_1.EventEmitter {
     disabled = new Map();
     // Config
     config;
+    /** Ecosystem router (ALC soft breaker + pheromone memory). Null = legacy hard breaker. */
+    eco;
     constructor(config = {}) {
         super();
         this.config = {
@@ -66,7 +69,12 @@ class ProviderHealthManager extends events_1.EventEmitter {
                 errorRate: config.weights?.errorRate ?? 0.5,
                 consecutiveErrors: config.weights?.consecutiveErrors ?? 0.2,
             },
+            ecosystem: config.ecosystem ?? {},
         };
+        this.eco =
+            config.ecosystem?.enabled ?? process.env.A3M_ECOSYSTEM_ROUTING === '1'
+                ? new ecosystemRouter_1.EcosystemRouter({ ...config.ecosystem, enabled: true })
+                : null;
     }
     /**
      * Record a successful request
@@ -114,6 +122,9 @@ class ProviderHealthManager extends events_1.EventEmitter {
         health.consecutiveErrors = 0;
         health.cooldownUntil = 0;
         health.isHealthy = true;
+        // Ecosystem mode: feed ALC decay + pheromone deposit BEFORE recalc so
+        // the score reflects this success immediately.
+        this.eco?.recordSuccess(provider);
         // Recalculate health score
         this.recalculateHealthScore(provider);
         this.emit(HealthEvent.HEALTH_CHANGED, health);
@@ -142,8 +153,26 @@ class ProviderHealthManager extends events_1.EventEmitter {
         const health = this.health.get(provider);
         health.lastError = now;
         health.consecutiveErrors++;
+        const prevEffort = this.eco?.alc.getEffort(provider) ?? 0;
+        this.eco?.recordFailure(provider);
         // Check circuit breaker
-        if (health.consecutiveErrors >= this.config.circuitBreakerThreshold) {
+        if (this.eco) {
+            // === ALC SOFT PATH (ecosystem mode) ===
+            // No binary latch: continuous derating only. Emit a soft-open event
+            // when derating saturates (effort crosses EFFORT_MAX upward) so
+            // dashboards keep their signal. Provider self-heals: the residual
+            // ~5% probe share feeds successes back and decays the effort.
+            const nowEffort = this.eco.alc.getEffort(provider);
+            if (prevEffort < 0.95 && nowEffort >= 0.95) {
+                this.emit(HealthEvent.CIRCUIT_OPENED, {
+                    provider,
+                    consecutiveErrors: health.consecutiveErrors,
+                    cooldownUntil: 0,
+                    reason: `alc-saturated (effort=${nowEffort.toFixed(2)}, loadFactor=${(1 - nowEffort).toFixed(2)})`,
+                });
+            }
+        }
+        else if (health.consecutiveErrors >= this.config.circuitBreakerThreshold) {
             health.cooldownUntil = now + this.config.cooldownMs;
             health.isHealthy = false;
             this.emit(HealthEvent.CIRCUIT_OPENED, {
@@ -193,6 +222,12 @@ class ProviderHealthManager extends events_1.EventEmitter {
         // Check cooldown
         if (health.cooldownUntil > Date.now()) {
             return false;
+        }
+        if (this.eco) {
+            // Ecosystem mode: soft availability — available while any ALC
+            // probe share remains (load factor > 0). Effort is capped below 1,
+            // so derated providers stay available and self-heal.
+            return this.eco.isAvailable(provider);
         }
         return health.isHealthy;
     }
@@ -382,6 +417,7 @@ class ProviderHealthManager extends events_1.EventEmitter {
             health.isHealthy = true;
             health.consecutiveErrors = 0;
             health.cooldownUntil = 0;
+            this.eco?.resetProvider(provider);
         }
         this.emit(HealthEvent.PROVIDER_ENABLED, { provider });
     }
@@ -394,6 +430,7 @@ class ProviderHealthManager extends events_1.EventEmitter {
             health.consecutiveErrors = 0;
             health.cooldownUntil = 0;
             health.isHealthy = true;
+            this.eco?.resetProvider(provider);
             this.emit(HealthEvent.CIRCUIT_CLOSED, { provider });
         }
     }
@@ -483,6 +520,12 @@ class ProviderHealthManager extends events_1.EventEmitter {
             this.config.weights.errorRate * errorScore +
             this.config.weights.consecutiveErrors * consecutiveScore;
         health.healthScore = Math.max(0, Math.min(1, score));
+        // Ecosystem mode: bake continuous ALC derating into the score so
+        // fallback chains and any healthScore consumer feel the derating
+        // without binary exclusion.
+        if (this.eco) {
+            health.healthScore = Math.max(0, Math.min(1, score * this.eco.alc.getLoadFactor(provider)));
+        }
     }
     calculateLatencyScore(avgLatency) {
         // Latency score: 1 at 0ms, 0 at 10000ms+, with exponential decay
