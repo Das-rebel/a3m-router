@@ -8,7 +8,7 @@ that demonstrates A3M Router's routing capabilities.
 
 import os
 
-SPACE_DIR = '/Users/Subho/adaptive-memory-multi-model-router/huggingface_space'
+SPACE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 os.makedirs(SPACE_DIR, exist_ok=True)
 

@@ -59,3 +59,13 @@ node examples/a3m-sdk.js
 - **Budget enforcement** — hard caps per API key with monthly reset
 - **Guardrails** — prompt injection detection, PII redaction, content filtering
 - **LangChain adapter** — drop-in replacement for ChatOpenAI
+
+## Demos & Hugging Face Spaces
+
+- `demos/` — terminal demo assets moved from the repo root: asciinema `.tape` recordings
+  (`demo.tape`, `demo-new.tape`, `demo-simple.tape`), shell/HTML/Python demos
+  (`demo.sh`, `demo-real.sh`, `demo.html`, `demo.py`), for Show HN / launch material.
+- `hf-space/` — the refreshed Gradio demo for the Hugging Face Space (parallel LLM
+  execution visualizer, simulated responses, no API keys needed).
+- `huggingface_space/` — the older Gradio Space demo variant plus `create_space.py`
+  (the script that generated those files), kept for reference.

@@ -41,9 +41,7 @@ llms.txt
 # Demos / playground
 demo/
 playground/
-demo*.tape
-demo*.sh
-demo.html
+examples/
 index.html
 
 # Tests
@@ -63,7 +61,6 @@ tmlpd-pi-extension/
 openclaw-alexa-bridge/
 python/
 skill/
-hf-space/
 
 # Config & secrets (use container env vars)
 .env

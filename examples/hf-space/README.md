@@ -21,3 +21,5 @@ See how parallel LLM execution works in real-time. Enter a query and watch 7 pro
 - 🧠 **Only LLM router with memory**
 
 [Try it live →](https://github.com/Das-rebel/a3m-router)
+
+> Repo note: this is the refreshed HF Space demo variant in this repo (Gradio SDK 5.34.0); the older variant lives in [`../huggingface_space/`](../huggingface_space/).

@@ -3,8 +3,15 @@ Test MCTS Workflow Search
 """
 
 import asyncio
+import os
 import sys
 sys.path.append('/Users/Subho/tmlpd-skill')
+
+# Legacy script: depends on the external /Users/Subho/tmlpd-skill checkout,
+# which CI runners do not have. Skip collection there instead of erroring.
+if not os.path.isdir('/Users/Subho/tmlpd-skill'):
+    import pytest
+    pytest.skip('requires the external /Users/Subho/tmlpd-skill checkout', allow_module_level=True)
 
 from src.orchestration import TaskPlanner, RoleAssigner, ExecutionEngine, MCTSWorkflowSearch
 

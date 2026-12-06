@@ -30,3 +30,5 @@ pinned: false
 ## Disclaimer
 
 Deploy your own router via `npm install adaptive-memory-multi-model-router` for production use.
+
+> Repo note: older HF Space demo variant (Gradio SDK 4.44.0), kept for reference; the refreshed variant lives in [`../hf-space/`](../hf-space/).

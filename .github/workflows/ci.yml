@@ -228,12 +228,15 @@ jobs:
           python -m pip install -e './python'
           python -m pip install pytest pytest-asyncio
 
-      # No CI-portable pytest suite exists under python/ yet: the root-level
-      # test_*.py scripts hardcode sys.path to a local checkout that does not
-      # exist on CI runners. Until a real suite lands, gate on the package
-      # importing cleanly — a real check that fails if the package is broken.
       - name: Smoke test package imports
         run: python -c "import a3m, a3m.client, a3m.sync_client, a3m.models; print('a3m package imports OK')"
+
+      # The SDK/MCP suite runs against a local mocked gateway - no provider
+      # credentials and no network needed. The legacy scripts in
+      # tests/python/legacy/ exclude themselves on CI runners (they need a
+      # local checkout that does not exist there).
+      - name: Run Python SDK and MCP tests
+        run: python -m pytest tests/python -q
 
   # ============================================================
   # ALL TESTS PASS GATE
