@@ -72,9 +72,21 @@ jobs:
         with:
           node-version: '20'
       
-      - name: Start A3M Router
+      - name: Build and pack the local package
         run: |
-          npx a3m-router serve &
+          npm run build
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/pkg"
+          npm install --prefix "$RUNNER_TEMP/pkg" "$RUNNER_TEMP"/adaptive-memory-multi-model-router-*.tgz
+          echo "$RUNNER_TEMP/pkg/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Check the packaged CLI
+        run: |
+          a3m-router --version
+
+      - name: Start A3M Router (from this commit's tarball)
+        run: |
+          a3m-router serve &
           sleep 5
           curl -f http://localhost:8787/health || exit 1
       
@@ -123,23 +135,37 @@ jobs:
     
     steps:
       - uses: actions/checkout@v4
-      
+
+      - name: Compute image tag
+        id: tag
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/main" || "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            # Branch builds stay branch-scoped and are never published.
+            echo "tag=branch-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Docker image
         run: |
-          docker build -t ghcr.io/das-rebel/a3m-router:latest .
-      
+          docker build -t ghcr.io/das-rebel/a3m-router:${{ steps.tag.outputs.tag }} .
+
       - name: Run container health check
         run: |
           # A3M_API_KEY is required: the image binds 0.0.0.0 and the
           # insecure-startup guard refuses to start without a key.
-          docker run -d --name a3m-test -p 8787:8787 -e A3M_API_KEY=ci-healthcheck-key ghcr.io/das-rebel/a3m-router:latest
+          docker run -d --name a3m-test -p 8787:8787 -e A3M_API_KEY=ci-healthcheck-key ghcr.io/das-rebel/a3m-router:${{ steps.tag.outputs.tag }}
           sleep 5
           curl -f http://localhost:8787/health
           docker stop a3m-test
           docker rm a3m-test
-      
+
       - name: Push to GHCR
-        if: github.event_name == 'push'
+        # Only the default branch and release tags publish :latest; feature
+        # branches build (and use the branch-scoped tag above) but never push.
+        if: steps.tag.outputs.push == 'true'
         run: |
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker push ghcr.io/das-rebel/a3m-router:latest

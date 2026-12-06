@@ -1,4 +1,5 @@
 import { Metric } from './types';
+import { VERSION } from '../version';
 
 interface HistogramBucket {
   count: number;
@@ -72,7 +73,7 @@ export class MetricsCollector {
 
     lines.push('# HELP a3m_router_info A3M Router info');
     lines.push('# TYPE a3m_router_info gauge');
-    lines.push('a3m_router_info{router_version="2.0.0"} 1');
+    lines.push(`a3m_router_info{router_version="${VERSION}"} 1`);
 
     // Counters
     lines.push('');

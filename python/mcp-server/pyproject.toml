@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a3m-mcp-server"
-version = "1.0.0"
+version = "2.17.0"
 description = "MCP server for A3M Router — parallel multi-LLM execution for AI agents"
 readme = "README.md"
 license = {text = "MIT"}

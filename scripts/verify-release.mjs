@@ -6,16 +6,16 @@
  *   1. dist/ exists, contains the bin + main entries, and is not older than src/.
  *   2. The npm version matches what the CLI reports at runtime (it reads
  *      package.json, so this is a canary for dist/cli.js packaging).
- *   3. Version declarations across npm / Python / hardcoded runtime constants
- *      are reported; hard failures only where they must agree (npm vs CLI).
+ *   3. Version declarations across npm / Python packages must all equal the
+ *      npm package.json version (hard failure on drift), and the two
+ *      version-consuming sources (metrics.ts, comprehensive.ts) must resolve
+ *      the version at runtime from src/version.ts with no hardcoded semver.
  *   4. README's documented default port matches src/server/bootstrap.ts
  *      DEFAULT_PORT, and every localhost:PORT/<path> the README advertises is
  *      in the server's real route table (src/server/proxyServer.ts).
  *   5. The git index does not track generated artifacts (dist/, *.pyc).
  *
  * Exit code 0 = release-consistent, 1 = a hard check failed.
- * Cross-package version mismatches are reported as warnings (release sync is
- * a separate release change; this script must not silently block on them).
  */
 import fs from 'fs';
 import path from 'path';
@@ -80,16 +80,21 @@ if (fs.existsSync(cliDist)) {
   }
 }
 // The declared npm version is the authority; anything else that disagrees is
-// reported below rather than failing, per the release-sync policy.
+// a hard failure: src/ resolves its version at runtime from package.json via
+// src/version.ts, so no runtime constant may drift from it.
 
 // ---- 3. version declarations ------------------------------------------------
 const declaredVersions = { npm: pkg.version };
 const pyproject = fs.readFileSync(path.join(root, 'python', 'pyproject.toml'), 'utf8');
 const pyVer = pyproject.match(/^version\s*=\s*"([^"]+)"/m);
-if (pyVer) declaredVersions.python = pyVer[1];
+if (pyVer) declaredVersions['python/pyproject.toml'] = pyVer[1];
+const mcpPyproject = fs.readFileSync(path.join(root, 'python', 'mcp-server', 'pyproject.toml'), 'utf8');
+const mcpPyVer = mcpPyproject.match(/^version\s*=\s*"([^"]+)"/m);
+if (mcpPyVer) declaredVersions['python/mcp-server/pyproject.toml'] = mcpPyVer[1];
 for (const [file, re] of [
-  ['src/benchmark/comprehensive.ts', /version:\s*'([^']+)'/],
-  ['src/observability/metrics.ts', /a3m_router_info\{router_version="([^"]+)"\}/],
+  ['python/a3m/__init__.py', /^__version__\s*=\s*"([^"]+)"/m],
+  ['python/mcp-server/a3m_mcp/__init__.py', /^__version__\s*=\s*"([^"]+)"/m],
+  ['python/mcp-server/a3m_mcp/server.py', /^SERVER_VERSION\s*=\s*"([^"]+)"/m],
 ]) {
   const m = fs.readFileSync(path.join(root, file), 'utf8').match(re);
   if (m) declaredVersions[file] = m[1];
@@ -97,11 +102,30 @@ for (const [file, re] of [
 console.log('Version declarations:', JSON.stringify(declaredVersions, null, 2));
 const disagreeing = Object.entries(declaredVersions).filter(([, v]) => v !== pkg.version);
 if (disagreeing.length > 0) {
-  warn(
-    `version constants disagree with package.json (${pkg.version}): ` +
-      disagreeing.map(([k, v]) => `${k}=${v}`).join(', ') +
-      ' — release sync pending, do not ship docs claiming a single version'
+  fail(
+    `version declarations disagree with package.json (${pkg.version}): ` +
+      disagreeing.map(([k, v]) => `${k}=${v}`).join(', ')
   );
+} else {
+  ok('every declared version matches package.json');
+}
+
+// ---- 3b. no hardcoded semver literals in version-consuming sources ----------
+// These files must resolve the version at runtime (src/version.ts); a
+// hardcoded semver literal here drifts silently on the next release.
+const semverLiteral = /\d+\.\d+\.\d+/;
+for (const file of ['src/observability/metrics.ts', 'src/benchmark/comprehensive.ts']) {
+  const src = fs.readFileSync(path.join(root, file), 'utf8');
+  if (!src.includes("from '../version'")) {
+    fail(`${file} does not import VERSION from src/version.ts`);
+    continue;
+  }
+  const m = src.match(semverLiteral);
+  if (m) {
+    fail(`${file} still contains a hardcoded semver literal (${m[0]}) — use VERSION from src/version.ts`);
+  } else {
+    ok(`${file} resolves its version from src/version.ts (no hardcoded semver)`);
+  }
 }
 
 // ---- 4. README claims vs server reality -------------------------------------

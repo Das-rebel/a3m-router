@@ -8,6 +8,7 @@ import { routeQuery, extractQueryFeatures } from '../routing/advancedRouter';
 import { getAvailableProviders } from '../providers/providerConfig';
 import { estimateCost, countTokens } from '../utils/tokenUtils';
 import { MemoryTree } from '../memory/memoryTree';
+import { VERSION } from '../version';
 
 // ============================================================
 // 1. ROUTING ACCURACY (81 labeled queries)
@@ -306,7 +307,7 @@ async function runComprehensiveBenchmark(): Promise<void> {
   const fs = require('fs');
   const output = {
     timestamp: new Date().toISOString(),
-    version: '2.14.44',
+    version: VERSION,
     routing: routing.summary,
     memory: memory.summary,
     robustness: robustness.summary,

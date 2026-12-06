@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a3m-router"
-version = "2.16.3"
-description = "Auto-selects cheapest capable LLM from 47+ providers — 70-95% cost savings"
+version = "2.17.0"
+description = "Python client for the A3M Router gateway — multi-provider OpenAI-compatible LLM routing with semantic caching and cost/latency aware routing"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.8"

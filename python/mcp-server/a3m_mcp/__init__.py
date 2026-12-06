@@ -5,7 +5,7 @@ MCP (Model Context Protocol) server for A3M Router.
 Provides intelligent LLM routing and ensemble execution as MCP tools.
 """
 
-__version__ = "1.0.0"
+__version__ = "2.17.0"
 
 # Try to import MCP components
 HAS_MCP = False
