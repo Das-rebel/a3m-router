@@ -6,11 +6,23 @@
  * 2. Config file at ~/.config/a3m-router/providers.json
  * 3. Runtime registration via registerProvider()
  *
- * 70+ providers across free, cheap, mid-tier, premium, and enterprise tiers.
- * Coverage: Cloudflare Workers AI, HuggingFace Inference, Modal, Lepton, NVIDIA NIM,
- * Baseten, RunPod, Predibase, Featherless, Abacus, Hyperbolic, Stability AI,
- * SiliconFlow, Yandex, Tencent, VolcEngine, Baidu, Kuaishou, 360 AI, Naver, Kakao,
- * AWS Bedrock/SageMaker, Azure, and more.
+ * 83 provider entries across free, cheap, mid-tier, premium, and enterprise tiers.
+ *
+ * SUPPORT HONESTY: an entry in this table means the provider is CONFIGURED,
+ * not that it has been tested against its real API. Per-entry support levels
+ * and their in-repo evidence live in `PROVIDER_SUPPORT_LEVELS` below and are
+ * documented in docs/provider-catalogue.md. Summary (see the catalogue for
+ * the full table):
+ *   - implemented    (3): anthropic, google, ollama — dedicated request paths
+ *                          in src/server/proxyServer.ts.
+ *   - configured    (75): reachable through the generic OpenAI-compatible
+ *                          dispatcher; per-provider auth/schema/streaming
+ *                          compatibility is NOT verified in this repo.
+ *   - declared-only  (5): no usable request path (bedrock, vertex, sagemaker,
+ *                          opencode, cloudflare_workers).
+ *   - smoke-tested / production-verified: none — no repo evidence exists.
+ * All built-in prices are manually configured estimates with no verification
+ * date (`pricingSource`; `pricingVerified` is intentionally unset).
  */
 
 import * as fs from 'fs';
@@ -24,6 +36,24 @@ export type ProviderTier = 'free' | 'cheap' | 'mid' | 'premium' | 'enterprise';
 export type ProviderFormat = 'openai' | 'anthropic' | 'google' | 'cohere' | 'aws-bedrock' | 'google-vertex';
 export type ProviderType = 'api' | 'cli' | 'local';
 export type ProviderStrategy = 'aggressive' | 'balanced' | 'conservative';
+
+/**
+ * Evidence-based support level for a provider entry. Assigned from evidence
+ * IN THIS REPO only — never from external claims:
+ *   - 'declared-only'   : listed, but no usable request path in this repo
+ *                         (empty baseUrl, empty models, or a `format` with
+ *                         no implemented dispatcher).
+ *   - 'configured'      : reachable via the generic OpenAI-compatible
+ *                         dispatcher; per-provider compatibility (auth style,
+ *                         request/response schema, streaming) NOT verified.
+ *   - 'implemented'     : has a dedicated, provider-specific request path in
+ *                         src/server/proxyServer.ts.
+ *   - 'smoke-tested'    : reserved for entries whose real request/response
+ *                         shape is exercised by a repo test. Currently NONE.
+ * 'production-verified' is deliberately NOT a level: it cannot be proven
+ * from this repo, so it is never claimed.
+ */
+export type ProviderSupportLevel = 'declared-only' | 'configured' | 'implemented' | 'smoke-tested';
 
 export interface ProviderCost {
   input: number;  // USD per 1M tokens
@@ -65,6 +95,13 @@ export interface ProviderDefinition {
   apiKey?: string | null;
   supports_multimodal?: boolean;  // Supports image, video, audio processing
   strategy?: ProviderStrategy;  // Game-theoretic strategy type
+  /** Evidence-based support level (see ProviderSupportLevel). Backfilled onto built-ins. */
+  supportLevel?: ProviderSupportLevel;
+  /**
+   * Where the support level's evidence lives IN THIS REPO (file path plus a
+   * short note). Required whenever supportLevel is set.
+   */
+  supportEvidence?: string;
 }
 
 // ============================================================
@@ -658,7 +695,9 @@ export const DEFAULT_PROVIDERS: Record<string, ProviderDefinition> = {
     baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
     apiKeyEnv: 'OPENROUTER_API_KEY',
     models: [
-      // ✅ VERIFIED WORKING FREE MODELS (tested 2026-08-16 + recheck)
+      // Free models listed here previously. Availability was NOT re-verified
+      // from this repo (no test or tooling evidence); free model ids on
+      // OpenRouter change frequently — treat this list as unverified.
       // Premium-tier free models (high context, powerful)
       'nvidia/nemotron-3.5-lightning:free',     // 1M context, reasoning
       'nvidia/nemotron-3-ultra-550b-a55b:free',  // 1M context, premium quality
@@ -1821,6 +1860,99 @@ export const DEFAULT_PROVIDERS: Record<string, ProviderDefinition> = {
  */
 export const BUILTIN_PRICING_SOURCE = 'manually configured estimates';
 
+/**
+ * Evidence-based support levels for the built-in provider table. Every entry
+ * cites a file that exists in this repo; the doc counterpart is
+ * docs/provider-catalogue.md, and tests/providers/providerCatalogue.test.ts
+ * asserts that the code and the document agree.
+ *
+ * Dispatch reality (src/server/proxyServer.ts `callProvider`): requests are
+ * routed by providerId — `anthropic` and `google` get dedicated converters,
+ * `ollama` gets the native /api/chat path, and EVERYTHING else (regardless of
+ * its `format` field, including 'cohere', 'aws-bedrock', 'google-vertex')
+ * goes through the generic OpenAI-compatible dispatcher. A `format` value
+ * without a dispatcher is therefore decoration, not support.
+ */
+const GENERIC_DISPATCH_EVIDENCE =
+  'src/server/proxyServer.ts callOpenAICompatibleProvider() — generic OpenAI-compatible dispatcher; per-provider auth/schema/streaming compatibility NOT verified in this repo';
+
+export const PROVIDER_SUPPORT_LEVELS: Record<string, {
+  level: ProviderSupportLevel;
+  evidenceFile: string;
+  note?: string;
+}> = {
+  // --- implemented: dedicated provider-specific request paths -------------
+  anthropic: {
+    level: 'implemented',
+    evidenceFile: 'src/server/proxyServer.ts',
+    note: 'callAnthropicProvider(): Anthropic Messages path (x-api-key + anthropic-version headers, system extraction, content[0].text / usage.input_tokens parsing); SSE content_block_delta normalization in streamFromProvider()',
+  },
+  google: {
+    level: 'implemented',
+    evidenceFile: 'src/server/proxyServer.ts',
+    note: 'callGoogleProvider(): Gemini generateContent path (contents/systemInstruction/generationConfig, x-goog-api-key header, functionCall mapping); streaming is buffered via the non-streaming call, not native SSE',
+  },
+  ollama: {
+    level: 'implemented',
+    evidenceFile: 'src/server/proxyServer.ts',
+    note: 'callLocalProvider() ollama branch: native /api/chat path (message.content, prompt_eval_count/eval_count usage) + Ollama SSE chunk normalization in streamFromProvider()',
+  },
+
+  commandcode: {
+    level: 'configured',
+    evidenceFile: 'src/server/proxyServer.ts',
+    note: 'type "cli", but callProvider dispatches cli/local providers through callLocalProvider(), which sends the OpenAI schema to the entry\'s baseUrl; compatibility NOT verified',
+  },
+
+  // --- declared-only: no usable request path ------------------------------
+  bedrock: {
+    level: 'declared-only',
+    evidenceFile: 'src/server/proxyServer.ts',
+    note: 'baseUrl is empty and format "aws-bedrock" has no dispatcher — callProvider would fall into the OpenAI-compatible path and fail on the empty URL',
+  },
+  vertex: {
+    level: 'declared-only',
+    evidenceFile: 'src/server/proxyServer.ts',
+    note: 'baseUrl is empty; only providerId "google" gets the Gemini dispatcher, so vertex would fall into the generic OpenAI-compatible path and fail on the empty URL',
+  },
+  sagemaker: {
+    level: 'declared-only',
+    evidenceFile: 'src/providers/providerConfig.ts',
+    note: 'baseUrl and models are both empty; the entry is a placeholder for user-configured endpoints',
+  },
+  opencode: {
+    level: 'declared-only',
+    evidenceFile: 'src/providers/providerConfig.ts',
+    note: 'CLI entry with empty baseUrl and empty models; only the healthCheck `which <cmd>` probe exists, no request path',
+  },
+  cloudflare_workers: {
+    level: 'declared-only',
+    evidenceFile: 'src/providers/providerConfig.ts',
+    note: 'not a chat provider: no models, maxTokens 0; entry describes a Workers deployment target for cache hosting, not an inference call',
+  },
+};
+
+// Attach 'configured' to every remaining built-in with a real dispatch path.
+for (const id of Object.keys(DEFAULT_PROVIDERS)) {
+  if (PROVIDER_SUPPORT_LEVELS[id]) continue;
+  const provider = DEFAULT_PROVIDERS[id];
+  if (provider.baseUrl && (provider.type === 'api' || provider.type === 'local')) {
+    PROVIDER_SUPPORT_LEVELS[id] = {
+      level: 'configured',
+      evidenceFile: 'src/server/proxyServer.ts',
+      note: 'generic OpenAI-compatible dispatcher; per-provider compatibility NOT verified',
+    };
+  } else if (!PROVIDER_SUPPORT_LEVELS[id]) {
+    // Anything without a baseUrl/dispatch that was not explicitly listed
+    // above would be silently callable-looking but unusable — flag it loudly.
+    PROVIDER_SUPPORT_LEVELS[id] = {
+      level: 'declared-only',
+      evidenceFile: 'src/providers/providerConfig.ts',
+      note: 'no baseUrl and no dedicated dispatcher (auto-assigned; see providerConfig header)',
+    };
+  }
+}
+
 let _registeredProviders: Record<string, ProviderDefinition> = { ...DEFAULT_PROVIDERS };
 let _configLoaded = false;
 
@@ -1831,6 +1963,11 @@ let _configLoaded = false;
 for (const provider of Object.values(DEFAULT_PROVIDERS)) {
   provider.costPerMillion = provider.costPerK;
   provider.pricingSource = BUILTIN_PRICING_SOURCE;
+  const support = PROVIDER_SUPPORT_LEVELS[provider.id];
+  if (support) {
+    provider.supportLevel = support.level;
+    provider.supportEvidence = support.evidenceFile + (support.note ? ' — ' + support.note : '');
+  }
 }
 
 // ============================================================
