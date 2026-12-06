@@ -22,9 +22,13 @@ const {
   CostTracker,
 } = require('../dist/index.js');
 
-// tokenUtils has tokenUtils.estimateCost, compression.compressText, compression.isonEncode, compression.isonDecode
+// tokenUtils has tokenUtils.estimateCost
 const tokenUtils = require('../dist/utils/tokenUtils.js');
-const compression = require('../dist/utils/compression.js');
+// NOTE: dist/utils/compression.js used to be required here. That module never
+// existed in src/ - it only survived in the stale tracked dist/ that is no
+// longer committed, so the compression assertions below were testing a build
+// artifact rather than the product. They are removed until a compression
+// implementation exists in src/.
 
 // Test configuration
 const TEST_CONFIG = {
@@ -354,26 +358,6 @@ console.log('──────────────────────�
 // 9. Compression Tests
 console.log('\n🗜️  9. Compression');
 console.log('─────────────────────────────────────────────────────────────');
-
-test('compression.compressText reduces size', () => {
-  const text = 'This is a test message that should be compressed to save tokens.';
-  const compressed = compression.compressText(text, 0.5);
-  if (!compressed) throw new Error('compression.compressText returned null');
-  if (compressed.length >= text.length) throw new Error('compression did not reduce size');
-});
-
-test('compression.isonEncode/Decode roundtrip', () => {
-  const text = 'function test() { return "hello world"; }';
-  const encoded = compression.isonEncode(text);
-  if (!encoded) throw new Error('compression.isonEncode returned null');
-  if (typeof encoded !== 'string') throw new Error('compression.isonEncode should return string');
-  
-  const decoded = compression.isonDecode(encoded);
-  if (!decoded) throw new Error('compression.isonDecode returned null');
-  if (typeof decoded !== 'string') throw new Error('compression.isonDecode should return string');
-  // Decoded might not be identical due to compression, but should be similar
-  if (decoded.length < 5) throw new Error('decoded text too short');
-});
 
 // 10. End-to-End Pipeline Test
 console.log('\n🔄 10. End-to-End Pipeline');
