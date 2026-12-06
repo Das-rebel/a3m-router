@@ -315,7 +315,7 @@ Once routing is in place, three more optimizations compound the savings.
 
 ### 1. Token Compression
 
-Before sending prompts to any provider, compress them. A3M Router includes ISON-based compression that typically cuts token usage by 20-40%:
+Before sending prompts to any provider, compress them. ISON-based compression (shipped with the separate `tmlpd-pi` package, not with A3M Router) is documented to cut token usage by 20-40% - measure it on your own prompts before relying on it:
 
 ```javascript
 const { compressText, truncateMessages } = require('adaptive-memory-multi-model-router');
