@@ -18,6 +18,7 @@ import { CostTracker } from '../../src/cost/costTracker';
 import { BudgetEnforcer, BudgetExceededError } from '../../src/cost/budgetEnforcer';
 import { BudgetEnforcer as BudgetEnforcerFromCostTracker } from '../../src/cost/costTracker';
 import { DEFAULT_PROVIDERS } from '../../src/providers/providerConfig';
+import { estimateCost as estimateCostFromTokens } from '../../src/utils/tokenUtils';
 
 // Reference fixture: gpt-4o-class pricing, USD per 1M tokens.
 const RATES: RatesPerMillion = { input: 2.5, output: 10 };
@@ -225,5 +226,26 @@ describe('budget units (USD-denominated)', () => {
     expect(handlerCost.total).toBe(0.0125);
     expect(trackerCost.total).toBe(handlerCost.total);
     expect(ledgerSpent).toBe(handlerCost.total);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pre-request estimate path (src/utils/tokenUtils.ts)
+// ---------------------------------------------------------------------------
+
+describe('tokenUtils.estimateCost (pre-request estimate)', () => {
+  it('uses the canonical per-million unit (1000+1000 tokens @ 2.5/10 = 0.0125)', () => {
+    const estimateCost = estimateCostFromTokens;
+    expect(estimateCost(1000, 1000, 'gpt-4o')).toBeCloseTo(0.0125, 10);
+  });
+
+  it('does NOT fall back to GPT-4o pricing for an unknown model', () => {
+    const estimateCost = estimateCostFromTokens;
+    expect(estimateCost(1_000_000, 1_000_000, 'totally-unknown-model-xyz')).toBe(0);
+  });
+
+  it('returns 0 for zero-cost local providers', () => {
+    const estimateCost = estimateCostFromTokens;
+    expect(estimateCost(1_000_000, 1_000_000, 'llama3')).toBe(0);
   });
 });

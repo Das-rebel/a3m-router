@@ -2,12 +2,20 @@
  * Token counting utilities for provider cost estimation
  */
 
+import { calculateCost, findRatesForModel } from './costCalc';
+
 export interface TokenCost {
+  /**
+   * @deprecated Misnomer: the values below are USD per 1,000,000 tokens,
+   * not per 1,000. Use src/utils/costCalc.ts (per-million rates) instead.
+   */
   input_per_1k: number;
+  /** @deprecated See {@link TokenCost.input_per_1k}. */
   output_per_1k: number;
 }
 
-// Current provider rates (2024-2025)
+// Legacy fallback rate table (manually configured estimates, USD per 1M tokens).
+// The provider catalogue in src/providers/providerConfig.ts is authoritative.
 export const MODEL_COSTS: Record<string, TokenCost> = {
   // OpenAI
   "gpt-4o": { input_per_1k: 2.50, output_per_1k: 10.00 },
@@ -73,18 +81,36 @@ export function estimateTokens(text: string): number {
 
 /**
  * Estimate cost for a prompt/completion pair.
+ *
+ * CANONICAL UNIT: USD per 1,000,000 tokens (see src/utils/costCalc.ts).
+ * The rate table below is a legacy fallback; the provider catalogue is the
+ * primary source of rates.
+ *
+ * Unknown pricing is NOT silently priced as GPT-4o: when no rate can be
+ * resolved the estimate is 0 and the caller must treat the value as unknown.
  */
 export function estimateCost(
   prompt_tokens: number,
   completion_tokens: number,
   model: string
 ): number {
-  const costs = MODEL_COSTS[model] || MODEL_COSTS["gpt-4o"];
+  const usage = { inputTokens: prompt_tokens, outputTokens: completion_tokens };
 
-  const input_cost = (prompt_tokens / 1000) * costs.input_per_1k;
-  const output_cost = (completion_tokens / 1000) * costs.output_per_1k;
+  // Primary source: the provider catalogue (per-million rates).
+  const catalogueRates = findRatesForModel(null, model);
+  if (catalogueRates) {
+    return calculateCost(usage, catalogueRates).total;
+  }
 
-  return input_cost + output_cost;
+  // Legacy fallback table. Its values are USD per 1,000,000 tokens — the
+  // `input_per_1k` / `output_per_1k` field names are a historical misnomer.
+  const legacy = MODEL_COSTS[model];
+  if (legacy) {
+    return calculateCost(usage, { input: legacy.input_per_1k, output: legacy.output_per_1k }).total;
+  }
+
+  // Unknown pricing: return 0 rather than inventing a GPT-4o rate.
+  return 0;
 }
 
 /**

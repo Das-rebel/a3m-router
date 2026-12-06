@@ -144,6 +144,16 @@ export class EcosystemRouter {
     this.pheromone = new PheromoneField(this.cfg.rho, this.cfg.delta);
   }
 
+  /** Explicit enable — the constructor comment's promised alternative to env A3M_ECOSYSTEM_ROUTING=1. */
+  enable(): void {
+    this.cfg.enabled = true;
+  }
+
+  /** Explicit disable — restores inert (legacy) behavior. */
+  disable(): void {
+    this.cfg.enabled = false;
+  }
+
   recordSuccess(provider: string): void {
     this.alc.recordSuccess(provider);
     this.pheromone.record(provider, true);
