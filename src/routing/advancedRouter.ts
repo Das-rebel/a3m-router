@@ -16,6 +16,7 @@ import { estimateCost, countTokens } from "../utils/tokenUtils";
 import { logScaleCostScore } from "../utils/costUtils";
 import { quickselectTopK, selectTop } from "../utils/sorting";
 import { globalEcosystemRouter } from "./ecosystemRouter";
+import { decisionEngineMode, recordShadow } from "./shadowDecision";
 
 // ============================================================
 // ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
@@ -970,7 +971,7 @@ interface ScoringCandidate {
   total_score: number;
 }
 
-export function routeQuery(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
+function routeQueryLegacy(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
   // Use cached profiles instead of rebuilding every time (5-10ms savings)
   const profiles = getModelProfiles();
 
@@ -1280,6 +1281,45 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
     provider_type: primary.profile.type,
     diagnostics: finalDiagnostics,
   };
+}
+
+// ============================================================
+// PUBLIC ROUTING ENTRY (rollout-safe wrapper)
+// ============================================================
+
+let _shadowSeq = 0;
+
+/**
+ * Public entry point. The legacy heuristic remains authoritative in EVERY
+ * rollout mode; `shadow` only records what the adaptive policy would pick.
+ * The legacy decision object is returned untouched, so experimental routing
+ * can never change the selected model here.
+ */
+export function routeQuery(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
+  const decision = routeQueryLegacy(prompt, available_models, budget_multiplier);
+  if (decisionEngineMode() === 'shadow') {
+    const profiles = getModelProfiles();
+    const ids = available_models ?? Object.keys(profiles);
+    recordShadow({
+      requestId: `shadow-${Date.now()}-${++_shadowSeq}`,
+      prompt,
+      legacyCandidateId: decision.primary_model,
+      candidates: ids
+        .filter((id) => profiles[id])
+        .map((id) => ({
+          id,
+          provider: profiles[id].provider,
+          // The gateway does not expose a model-version id today; record an
+          // honest placeholder rather than inventing one.
+          modelVersion: 'unknown',
+          costPer1kInputUsd: profiles[id].cost_per_1k_input,
+          costPer1kOutputUsd: profiles[id].cost_per_1k_output,
+          latencyMs: profiles[id].latency_ms,
+        })),
+      nowMs: Date.now(),
+    });
+  }
+  return decision;
 }
 
 // ============================================================
