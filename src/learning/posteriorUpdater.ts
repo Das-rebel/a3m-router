@@ -9,7 +9,7 @@
  */
 
 import type { LearningEvent } from './eventLedger';
-import { PosteriorStore, posteriorKey } from '../decision/posteriorStore';
+import { PosteriorStore, candidateIdentity, posteriorKey } from '../decision/posteriorStore';
 import { dominantNiche } from '../decision/monteCarloEngine';
 import type { EcologicalMemory } from '../ecology/ecologicalMemory';
 
@@ -27,7 +27,7 @@ export interface ApplyResult {
 
 export function candidateKey(e: LearningEvent): string | null {
   if (!e.provider || !e.model || !e.modelVersion) return null;
-  return posteriorKey(`${e.provider}/${e.model}@${e.modelVersion}`, dominantNiche(e.taskNiche ?? {}));
+  return posteriorKey(candidateIdentity(e.provider, e.model, e.modelVersion), dominantNiche(e.taskNiche ?? {}));
 }
 
 /**

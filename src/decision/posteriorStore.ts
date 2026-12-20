@@ -107,10 +107,20 @@ export function statsStdDev(s: RunningStats): number {
   return s.n > 1 ? Math.sqrt(Math.max(0, s.m2 / (s.n - 1))) : 0;
 }
 
+/**
+ * Canonical candidate identity. Version is part of the identity, so a new
+ * model version is a different candidate and never inherits reputation.
+ */
+export function candidateIdentity(provider: string, model: string, modelVersion: string): string {
+  return `${provider}/${model}@${modelVersion}`;
+}
+
 /** Key must include model version: reputation never transfers across versions. */
 export function posteriorKey(candidateId: string, niche: string): string {
   return `${candidateId}::${niche}`;
 }
+
+export type Staleness = 'fresh' | 'stale';
 
 export interface PosteriorSnapshot {
   key: string;
@@ -120,7 +130,14 @@ export interface PosteriorSnapshot {
   latencyMs: RunningStats & { stdDev: number };
   costUsd: RunningStats;
   lastUpdateMs: number;
+  /** Age of the newest evidence at the time of the call. */
+  ageMs: number;
+  /** 'stale' when ageMs exceeds the documented threshold. */
+  staleness: Staleness;
 }
+
+/** Default: a week without evidence marks a posterior stale (not wrong). */
+export const DEFAULT_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface UpdateOptions {
   /** Evaluator reliability in [0,1]; discounts effectiveSamples. */
@@ -243,11 +260,14 @@ export class PosteriorStore {
     return Math.max(0, s.mean * (0.8 + 0.4 * rng.next()));
   }
 
-  snapshot(key: string): PosteriorSnapshot {
+  snapshot(key: string, nowMs = 0, staleAfterMs = DEFAULT_STALE_AFTER_MS): PosteriorSnapshot {
     const q = this.getQuality(key);
     const t = this.getTransport(key);
     const l = this.latency.get(key) ?? emptyStats();
     const c = this.cost.get(key) ?? emptyStats();
+    const lastUpdateMs = Math.max(q.lastUpdateMs, t.lastUpdateMs, l.lastUpdateMs, c.lastUpdateMs);
+    // nowMs = 0 means "no clock supplied": report fresh rather than a huge age.
+    const ageMs = nowMs > 0 && lastUpdateMs > 0 ? Math.max(0, nowMs - lastUpdateMs) : 0;
     return {
       key,
       schemaVersion: POSTERIOR_SCHEMA_VERSION,
@@ -255,8 +275,34 @@ export class PosteriorStore {
       transport: { ...t, mean: betaMean(t), variance: betaVariance(t) },
       latencyMs: { ...l, stdDev: statsStdDev(l) },
       costUsd: { ...c },
-      lastUpdateMs: Math.max(q.lastUpdateMs, t.lastUpdateMs, l.lastUpdateMs, c.lastUpdateMs),
+      lastUpdateMs,
+      ageMs,
+      staleness: ageMs > staleAfterMs ? 'stale' : 'fresh',
     };
+  }
+
+  /**
+   * Discard evidence for a candidate whose identity, version, price or
+   * capability changed. Matches by exact key or key prefix (e.g. every niche
+   * for one candidate id: `invalidate('p/m@1')`).
+   *
+   * Returns the number of entries removed across all posteriors.
+   */
+  invalidate(keyOrPrefix: string): number {
+    let removed = 0;
+    const sweep = (m: Map<string, unknown>): void => {
+      for (const k of [...m.keys()]) {
+        if (k === keyOrPrefix || k.startsWith(`${keyOrPrefix}::`)) {
+          m.delete(k);
+          removed++;
+        }
+      }
+    };
+    sweep(this.quality);
+    sweep(this.transport);
+    sweep(this.latency);
+    sweep(this.cost);
+    return removed;
   }
 
   /** Export for durable snapshots / replay verification. */
