@@ -55,6 +55,13 @@ jobs:
       - name: Build (tsc, type-check + compile)
         run: npm run build
 
+      # Golden route regression gate: reroutes the frozen benchmark dataset
+      # through the freshly built dist/ against the pinned candidate fleet
+      # (eval/golden_models.json) and diffs against eval/golden_routes.json.
+      # Hard gate — a mismatch fails the job.
+      - name: Golden route check (eval:golden)
+        run: npm run eval:golden
+
       - name: Run core tests (test.js)
         run: node test.js
 

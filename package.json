@@ -1,7 +1,7 @@
 {
   "name": "adaptive-memory-multi-model-router",
   "version": "2.17.0",
-  "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API \u2014 semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
+  "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API — semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
   "main": "dist/index.js",
   "bin": {
     "a3m-router": "./dist/cli.js",
@@ -23,9 +23,11 @@
     "build": "tsc -p tsconfig.build.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/routing/jev/weights',{recursive:true});try{fs.copyFileSync('src/routing/jev/weights/jev-router-weights.json','dist/routing/jev/weights/jev-router-weights.json')}catch(e){}\"",
     "eval:routing": "node eval/run_eval.js",
     "eval:golden": "node eval/check_golden_routes.js",
+    "eval:golden:update": "node eval/update_golden_routes.js",
     "eval:faults": "node eval/run_fault_injection.js",
     "eval:shadow": "node eval/run_shadow_eval.js",
     "eval:report": "node eval/generate_report.js",
+    "eval:latency": "node eval/measure_latency.js",
     "eval:all": "npm run eval:routing && npm run eval:golden && npm run eval:faults && npm run eval:shadow && npm run eval:report",
     "jev:distill": "node tools/distill.mjs",
     "jev:train": "python3 tools/train_jev.py && python3 tools/calibrate_temp.py",
@@ -64,8 +66,7 @@
   },
   "homepage": "https://github.com/Das-rebel/a3m-router#readme",
   "dependencies": {
-    "blessed": "^0.1.81",
-    "nanoid": "^6.0.0"
+    "blessed": "^0.1.81"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -74,6 +75,7 @@
     "@types/blessed": "^0.1.25",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
+    "nanoid": "^6.0.2",
     "typescript": "^5.9.3",
     "vitest": "^5.1.0"
   },

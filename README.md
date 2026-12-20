@@ -15,7 +15,13 @@
 - **OpenAI-compatible proxy** — point any OpenAI SDK at `http://localhost:8787/v1`, send
   `model="auto"`, keep your existing code.
 - **Cost-aware routing** — heuristic query analysis picks a provider tier per request
-  (`model="auto"`, ~0.4 ms overhead); an ML decision head is available as `model="jev-auto"`.
+  (`model="auto"`, median 0.2155 ms / p95 1.0166 ms routing-decision latency per request,
+  measured in a 224-iteration run over the committed benchmark dataset — artifact
+  [`benchmark-results-latency.json`](benchmark-results-latency.json), regenerated with
+  `npm run eval:latency`; timings are machine-specific measurements, not guarantees —
+  repeat runs on the same machine moved the median by roughly 2x in either direction);
+  an ML decision head is available as `model="jev-auto"` (same artifact: median 0.4685 ms /
+  p95 4.9855 ms).
 - **Health-aware failover** — a provider that fails is retried only for transient errors, then the
   fallback chain moves to the next eligible provider. The provider that actually served the request
   is reported back in the response.
@@ -114,7 +120,13 @@ Request ─▸ Authentication (A3M_API_KEY) ─▸ Body-size + schema validation
 
 **Routing modes** (set via `model`):
 - `model="auto"` — heuristic router
-- `model="jev-auto"` — ML decision head, calibrated probabilities, ~2 ms warm
+- `model="jev-auto"` — ML decision head, calibrated probabilities; routing-decision latency
+  median 0.4685 ms / p95 4.9855 ms per request (224-iteration measurement on one machine,
+  node v22.17.1, over the committed benchmark dataset — artifact
+  [`benchmark-results-latency.json`](benchmark-results-latency.json); timing varies run-to-run,
+  regenerate with `npm run eval:latency`. Below the confidence threshold `jev-auto` falls back
+  to the `auto` heuristic, which would add that path's latency; no prompt in the benchmark
+  dataset triggered the fallback in the recorded run.)
 - any configured provider/model id — routed straight to that provider
 
 `llm-bridge` ([`src/routing/llmBridge.ts`](src/routing/llmBridge.ts)) is a library facade that

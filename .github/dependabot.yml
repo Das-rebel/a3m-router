@@ -7,3 +7,11 @@ updates:
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
+    ignore:
+      # TypeScript 7 removed `moduleResolution: node10`, which this package
+      # needs: it emits CommonJS and imports modules without file extensions.
+      # Adopting TypeScript 7 requires an ESM migration of the whole src/ tree
+      # (tsconfig, import specifiers, the published package layout) and is a
+      # separate, deliberate change - until then, a dependabot bump of
+      # typescript breaks `npm run build` and therefore CI.
+      - dependency-name: "typescript"

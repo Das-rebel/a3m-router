@@ -1,0 +1,33 @@
+{
+  "_purpose": [
+    "Pinned candidate fleet for the golden route snapshot (eval/golden_routes.json).",
+    "routeQuery() adapts its tier detection (cost percentiles), budget cap and",
+    "quality-gap scoring to the provider fleet visible on the machine, so an",
+    "unpinned snapshot only reproduces where it was captured. The golden check",
+    "and the snapshot updater both pass THIS list to routeQuery() as",
+    "available_models, and both pin the ambient environment before loading",
+    "dist/ (temp HOME so ~/.config/a3m-router/providers.json is never merged,",
+    "every built-in apiKeyEnv zeroed, then a fixed dummy key set for exactly",
+    "the providers below). That makes the effective fleet - and therefore the",
+    "snapshot - identical on every machine. Re-baseline deliberately with",
+    "'npm run eval:golden:update' when routing behaviour changes on purpose."
+  ],
+  "_tier_coverage": [
+    "free/local : ollama/llama3 (cost 0, local Ollama)",
+    "free/cli   : commandcode/taste-1 (cost 0, CLI provider)",
+    "free/api   : google/gemini-2.0-flash (free tier, multimodal-capable provider)",
+    "cheap      : groq/llama-3.3-70b-versatile ($0.59/$0.79 per 1M)",
+    "mid        : deepseek/deepseek-v4-flash ($0.14/$0.28 per 1M)",
+    "premium    : openai/gpt-4o-mini and anthropic/claude-sonnet-4-20250514",
+    "All ids exist verbatim in the model tables of src/providers/providerConfig.ts."
+  ],
+  "models": [
+    { "model": "ollama/llama3", "provider": "ollama", "tier": "free/local", "apiKeyEnv": null },
+    { "model": "commandcode/taste-1", "provider": "commandcode", "tier": "free/cli", "apiKeyEnv": null },
+    { "model": "google/gemini-2.0-flash", "provider": "google", "tier": "free/api", "apiKeyEnv": "GOOGLE_API_KEY" },
+    { "model": "groq/llama-3.3-70b-versatile", "provider": "groq", "tier": "cheap", "apiKeyEnv": "GROQ_API_KEY" },
+    { "model": "deepseek/deepseek-v4-flash", "provider": "deepseek", "tier": "mid", "apiKeyEnv": "DEEPSEEK_API_KEY" },
+    { "model": "openai/gpt-4o-mini", "provider": "openai", "tier": "premium", "apiKeyEnv": "OPENAI_API_KEY" },
+    { "model": "anthropic/claude-sonnet-4-20250514", "provider": "anthropic", "tier": "premium", "apiKeyEnv": "ANTHROPIC_API_KEY" }
+  ]
+}

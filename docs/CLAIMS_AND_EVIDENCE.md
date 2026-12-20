@@ -28,6 +28,21 @@ This file maps product claims to reproducible evidence in-repo.
   - `node eval/run_fault_injection.js` (after `npm run build`)
   - Output artifact: `eval/results/fault_injection_latest.json`
 
+## Routing decision latency
+
+- Claim: the README quotes a routing-decision latency (median/p95 per request for
+  `model="auto"` and `model="jev-auto"`).
+- Evidence:
+  - `eval/measure_latency.js` — measures the routing decision only (`routeQuery` /
+    `jevRoute`) over `eval/benchmark_dataset.jsonl`; no network, no provider calls.
+  - `npm run eval:latency` (after `npm run build`; the runner imports `dist/index.js`)
+  - Output artifact: `benchmark-results-latency.json`
+  - Caveat: timings are machine- and run-specific measurements, not guarantees.
+    Regenerating on different hardware or under different load will produce different
+    numbers; the README quotes the committed artifact's values with that qualifier.
+  - Guard: `tests/eval/latencyArtifact.test.ts` fails if the README quotes a latency
+    number that the artifact does not contain.
+
 ## Test coverage enforcement
 
 - Claim: changes are tested in CI before merge.
