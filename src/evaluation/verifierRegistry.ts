@@ -117,3 +117,25 @@ export class VerifierRegistry {
     return v.id !== candidateModelId;
   }
 }
+
+/**
+ * Adapt the registry to the harness's injected verify contract.
+ *
+ * Kept in this module so the harness does not have to know about verifier
+ * identity or reliability. The returned function is pure with respect to the
+ * registry except that it reads reliability.
+ */
+export function harnessVerifier<I>(
+  registry: VerifierRegistry,
+  opts: { extract: (input: I) => unknown; allowModelVerifier?: boolean }
+): (input: I) => Promise<{ verified: boolean; score?: number; verifierId: string; confidence: number }> {
+  return async (input: I) => {
+    const r = await registry.runBest(opts.extract(input), { allowModelVerifier: opts.allowModelVerifier });
+    return {
+      verified: r.verified,
+      score: r.score,
+      verifierId: r.verifierId ?? 'none',
+      confidence: (r.confidence ?? 0) * (r.verifierId ? registry.reliabilityOf(r.verifierId) : 0),
+    };
+  };
+}

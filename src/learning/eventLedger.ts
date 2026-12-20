@@ -174,3 +174,84 @@ export class JsonlFileLedger implements LedgerStore {
     return this.ids.has(eventId);
   }
 }
+
+// ============================================================
+// EXPORT / IMPORT / MIGRATION
+// ============================================================
+
+/** Versioned export envelope; the ledger format is the schema. */
+export interface LedgerExport {
+  schemaVersion: string;
+  exportedAt: string;
+  events: LearningEvent[];
+}
+
+export function exportLedger(store: LedgerStore, exportedAt = new Date(0).toISOString()): LedgerExport {
+  return { schemaVersion: LEDGER_SCHEMA_VERSION, exportedAt, events: store.all() };
+}
+
+const REQUIRED_EVENT_FIELDS = ['eventId', 'requestId', 'type', 'timestamp', 'decisionPolicyVersion', 'featureSchemaVersion'] as const;
+
+/** Shape check only; returns the missing field names. */
+export function validateLearningEvent(e: unknown): string[] {
+  if (!e || typeof e !== 'object') return ['<not an object>'];
+  const o = e as Record<string, unknown>;
+  const missing: string[] = REQUIRED_EVENT_FIELDS.filter((k) => o[k] == null);
+  if (o.taskNiche == null || typeof o.taskNiche !== 'object') missing.push('taskNiche');
+  return missing;
+}
+
+/**
+ * Bring an exported payload to the current schema.
+ *
+ * Accepted:
+ * - a bare array (legacy, pre-versioned) -> treated as v0 and lifted to v1;
+ * - an envelope with the current schema version.
+ *
+ * Anything newer than this build is REJECTED rather than partially read: a
+ * future event may carry fields this build would silently drop.
+ */
+export function migrateLedgerPayload(raw: unknown): { schemaVersion: string; events: LearningEvent[]; migratedFrom?: string } {
+  if (Array.isArray(raw)) {
+    return { schemaVersion: LEDGER_SCHEMA_VERSION, events: raw as LearningEvent[], migratedFrom: 'unversioned-array' };
+  }
+  if (!raw || typeof raw !== 'object') throw new Error('Unrecognised ledger payload');
+  const o = raw as Record<string, unknown>;
+  const version = typeof o.schemaVersion === 'string' ? o.schemaVersion : undefined;
+  if (!version) throw new Error('Ledger payload has no schemaVersion');
+  if (version !== LEDGER_SCHEMA_VERSION) {
+    throw new Error(`Unsupported ledger schema version ${version} (this build understands ${LEDGER_SCHEMA_VERSION})`);
+  }
+  if (!Array.isArray(o.events)) throw new Error('Ledger payload events must be an array');
+  return { schemaVersion: version, events: o.events as LearningEvent[] };
+}
+
+export interface ImportResult {
+  imported: number;
+  duplicates: number;
+  skipped: number;
+  skippedReasons: string[];
+  migratedFrom?: string;
+}
+
+/** Idempotent import: duplicates are counted, malformed events are skipped. */
+export function importLedger(store: LedgerStore, payload: unknown): ImportResult {
+  const migrated = migrateLedgerPayload(payload);
+  const result: ImportResult = { imported: 0, duplicates: 0, skipped: 0, skippedReasons: [], migratedFrom: migrated.migratedFrom };
+  for (const e of migrated.events) {
+    const missing = validateLearningEvent(e);
+    if (missing.length > 0) {
+      result.skipped++;
+      result.skippedReasons.push(`missing ${missing.join(',')}`);
+      continue;
+    }
+    try {
+      if (store.append(e)) result.imported++;
+      else result.duplicates++;
+    } catch (err) {
+      result.skipped++;
+      result.skippedReasons.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  return result;
+}

@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added (A3M Router V3, Stages F–G offline)
+- Bounded execution harness: planner, task loop, capped parallel executor,
+  tool scheduler with side-effect approval, checkpoint store.
+- Independent evaluation: outcome dimensions, verifier registry, pairwise
+  preference evidence, seeded marginal contribution, calibration metrics,
+  bootstrap confidence intervals, feedback attribution and a synthetic
+  policy-comparison report.
+- Shadow rollout plumbing behind `A3M_DECISION_ENGINE` (default `legacy`).
+  In `shadow` mode the adaptive policy is recorded while the legacy
+  selection is returned untouched.
+
 ### Removed (A3M Router V3, Stage C)
 - Removed the JEV (System One) decision head entirely: `src/routing/jev/`
   (router, option-attention, remote client, tokenizer, weights), the

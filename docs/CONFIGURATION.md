@@ -94,6 +94,8 @@ Entries with a `providers` key override or add provider definitions:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `A3M_ECOSYSTEM_ROUTING` | off | `1` enables the flag-gated ecosystem router (`src/routing/ecosystemRouter.ts`: adaptive limiter control, pheromone memory, EXP3 mixing) |
+| `A3M_DECISION_ENGINE` | `legacy` | Rollout mode: `legacy` \| `shadow` \| `canary` \| `adaptive`. Unknown values fail safe to `legacy`. In `shadow`, the adaptive policy is recorded but the legacy selection is returned unchanged (`src/routing/shadowDecision.ts`) |
+| `A3M_SHADOW_LOG` | unset | File path for shadow-decision JSONL records. Unset keeps them in memory only |
 
 ## Starting the server
 
