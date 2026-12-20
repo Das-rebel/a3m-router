@@ -8,7 +8,7 @@
  * self-heals on successes — no manual reset needed.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   AlcBreaker,
   PheromoneField,
@@ -76,8 +76,8 @@ describe('PheromoneField (stigmergy)', () => {
 describe('EcosystemRouter.rescore', () => {
   it('EXP3 mixing guarantees a floor for zero-pheromone candidates (anti-lockout)', () => {
     const eco = new EcosystemRouter({ enabled: true });
-    // dominant provider with lots of pheromone history
-    for (let i = 0; i < 20; i++) eco.recordSuccess('dominant');
+    // dominant provider with lots of VERIFIED task-quality history
+    for (let i = 0; i < 20; i++) eco.recordTaskOutcome('dominant', 1);
     const out = eco.rescore([
       { provider: 'dominant', score: 0.9 },
       { provider: 'fresh', score: 0.85 },
@@ -130,6 +130,11 @@ describe('ProviderHealthManager — ecosystem mode (flag ON)', () => {
   let mgr: ProviderHealthManager;
   beforeEach(() => {
     mgr = new ProviderHealthManager({ ecosystem: { enabled: true } });
+  });
+  afterEach(() => {
+    // The ecosystem instance is process-wide now; reset it so tests stay isolated.
+    globalEcosystemRouter.resetAll();
+    globalEcosystemRouter.disable();
   });
 
   it('SCENARIO A (borderline latch parity): hard breaker latches OFF, ALC stays available', () => {
@@ -197,6 +202,65 @@ describe('ProviderHealthManager — ecosystem mode (flag ON)', () => {
     const eco = (mgr as unknown as { eco: EcosystemRouter }).eco;
     expect(eco!.state('p').effort).toBe(0);
     expect(eco!.state('p').pheromone).toBe(0);
+  });
+});
+
+describe('ProviderHealthManager ↔ router: shared ecosystem instance', () => {
+  afterEach(() => {
+    globalEcosystemRouter.resetAll();
+    globalEcosystemRouter.disable();
+  });
+
+  it('learns into the SAME instance that routeQuery selects with (no split-brain)', () => {
+    const mgr = new ProviderHealthManager({ ecosystem: { enabled: true } });
+    const eco = (mgr as unknown as { eco: EcosystemRouter }).eco;
+    expect(eco).toBe(globalEcosystemRouter);
+
+    mgr.recordFailure('p', 'err');
+    // The router-visible instance must observe the learning written by health.
+    expect(globalEcosystemRouter.alc.getEffort('p')).toBeGreaterThan(0);
+  });
+
+  it('two managers share state', () => {
+    const a = new ProviderHealthManager({ ecosystem: { enabled: true } });
+    const b = new ProviderHealthManager({ ecosystem: { enabled: true } });
+    a.recordFailure('shared', 'err');
+    const ecoB = (b as unknown as { eco: EcosystemRouter }).eco;
+    expect(ecoB!.alc.getEffort('shared')).toBeGreaterThan(0);
+  });
+});
+
+describe('transport vs task-quality signals', () => {
+  it('transport success/failure never deposits pheromone', () => {
+    const eco = new EcosystemRouter({ enabled: true });
+    for (let i = 0; i < 10; i++) eco.recordSuccess('m');
+    for (let i = 0; i < 3; i++) eco.recordFailure('m');
+    expect(eco.pheromone.get('m')).toBe(0);
+    // …but availability was updated.
+    expect(eco.alc.getEffort('m')).toBeGreaterThan(0);
+  });
+
+  it('verified task outcome deposits quality-scaled pheromone', () => {
+    const deposit = (q: number) => {
+      const eco = new EcosystemRouter({ enabled: true });
+      eco.recordTaskOutcome('m', q);
+      return eco.pheromone.get('m');
+    };
+    // One event each, fresh instance: deposit scales with verified quality.
+    expect(deposit(1)).toBeCloseTo(DEFAULT_ECOSYSTEM.delta, 6);
+    expect(deposit(0.5)).toBeCloseTo(DEFAULT_ECOSYSTEM.delta * 0.5, 6);
+    expect(deposit(0)).toBe(0);
+    expect(deposit(1)).toBeGreaterThan(deposit(0.5));
+  });
+
+  it('clamps out-of-range / non-finite quality', () => {
+    const eco = new EcosystemRouter({ enabled: true });
+    eco.recordTaskOutcome('a', 5);
+    expect(eco.pheromone.get('a')).toBeCloseTo(DEFAULT_ECOSYSTEM.delta, 6);
+
+    const eco2 = new EcosystemRouter({ enabled: true });
+    eco2.recordTaskOutcome('b', Number.NaN);
+    expect(eco2.pheromone.get('b')).toBe(0);
   });
 });
 

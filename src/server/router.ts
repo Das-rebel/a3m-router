@@ -88,6 +88,33 @@ export interface RequestAbortState {
 export const upstreamAbortRegistry = new AsyncLocalStorage<RequestAbortState>();
 
 /**
+ * Terminal stream/request state: the downstream client is gone. Thrown
+ * instead of a bare Error so callers can classify it without matching
+ * human-readable message text.
+ */
+export class ClientDisconnectedError extends Error {
+  readonly code = 'CLIENT_DISCONNECTED';
+  constructor(message = 'Client disconnected before the upstream request was made') {
+    super(message);
+    this.name = 'ClientDisconnectedError';
+  }
+}
+
+/**
+ * True for a client disconnect. Checks the typed code/name first and keeps
+ * the legacy message match as a fallback for errors produced elsewhere.
+ */
+export function isClientDisconnectError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; name?: unknown; message?: unknown };
+  return (
+    e.code === 'CLIENT_DISCONNECTED' ||
+    e.name === 'ClientDisconnectedError' ||
+    (typeof e.message === 'string' && e.message.includes('Client disconnected'))
+  );
+}
+
+/**
  * Body too large (413) / unreadable (400) — thrown by readBodyLimited.
  */
 export class HttpBodyError extends Error {
@@ -218,7 +245,7 @@ export async function fetchWithGuards(url: string, init: RequestInit): Promise<R
   const abortState = upstreamAbortRegistry.getStore();
   // The client is already gone — do not start new provider spend.
   if (abortState?.disconnected) {
-    throw new Error('Client disconnected before the upstream request was made');
+    throw new ClientDisconnectedError();
   }
   const controller = new AbortController();
   if (abortState) abortState.controllers.add(controller);

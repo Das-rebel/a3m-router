@@ -25,7 +25,7 @@
  */
 
 import { EventEmitter } from 'events';
-import { EcosystemRouter, type EcosystemConfig } from './ecosystemRouter';
+import { EcosystemRouter, globalEcosystemRouter, type EcosystemConfig } from './ecosystemRouter';
 
 // ============================================================
 // Types
@@ -101,6 +101,13 @@ export interface HealthManagerConfig {
    * Inert by default — enable here or via env A3M_ECOSYSTEM_ROUTING=1.
    */
   ecosystem?: EcosystemConfig;
+  /**
+   * Shared ecosystem instance. When omitted, the process-wide
+   * `globalEcosystemRouter` is used so that SELECTION (advancedRouter) and
+   * LEARNING (this manager) operate on the same ALC + pheromone state.
+   * Injecting a separate instance is only for tests or multi-tenant hosts.
+   */
+  ecosystemRouter?: EcosystemRouter;
 }
 
 // ============================================================
@@ -132,8 +139,10 @@ export class ProviderHealthManager extends EventEmitter {
   // Disabled providers (manual disable)
   private disabled: Map<string, { reason: string; until: number }> = new Map();
   
-  // Config
-  private config: Required<HealthManagerConfig>;
+  // Config (ecosystemRouter stays optional so Required<> does not force it)
+  private config: Required<Omit<HealthManagerConfig, 'ecosystemRouter'>> & {
+    ecosystemRouter?: EcosystemRouter;
+  };
 
   /** Ecosystem router (ALC soft breaker + pheromone memory). Null = legacy hard breaker. */
   private eco: EcosystemRouter | null;
@@ -151,12 +160,19 @@ export class ProviderHealthManager extends EventEmitter {
         consecutiveErrors: config.weights?.consecutiveErrors ?? 0.2,
       },
       ecosystem: config.ecosystem ?? {},
+      ecosystemRouter: config.ecosystemRouter,
     };
 
-    this.eco =
-      config.ecosystem?.enabled ?? process.env.A3M_ECOSYSTEM_ROUTING === '1'
-        ? new EcosystemRouter({ ...config.ecosystem, enabled: true })
-        : null;
+    const ecoEnabled = config.ecosystem?.enabled ?? process.env.A3M_ECOSYSTEM_ROUTING === '1';
+    if (!ecoEnabled) {
+      this.eco = null;
+    } else {
+      // Single authoritative instance: the router that SELECTS candidates
+      // and the manager that LEARNS from outcomes must not hold separate
+      // ALC/pheromone state (the previous split-brain bug).
+      this.eco = config.ecosystemRouter ?? globalEcosystemRouter;
+      this.eco.enable();
+    }
   }
 
   /**

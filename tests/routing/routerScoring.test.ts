@@ -139,7 +139,7 @@ describe('P1-A: budget policy', () => {
     // on it) and give the premium provider maximal ecosystem pheromone.
     for (let i = 0; i < 12; i++) routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']);
     globalEcosystemRouter.enable();
-    globalEcosystemRouter.recordSuccess('premium');
+    globalEcosystemRouter.recordTaskOutcome('premium', 1);
 
     const d = routeQuery(COMPLEX_QUERY, ['cheap/m', 'premium/m'], 0.05);
     expect(d.primary_model).toBe('cheap/m');

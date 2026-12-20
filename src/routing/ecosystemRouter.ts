@@ -96,13 +96,19 @@ export class PheromoneField {
   constructor(private rho: number, private delta: number) {}
 
   /** Every event: global evaporation; successes deposit on the chosen one. */
-  record(provider: string, success: boolean): void {
+  /**
+   * Evaporate every trail, then (on success) deposit `delta × magnitude`.
+   * `magnitude` lets a verified quality score (0..1) scale the deposit;
+   * transport-only callers should use the default of 1 and, better, not
+   * touch pheromone at all (see EcosystemRouter.recordSuccess).
+   */
+  record(provider: string, success: boolean, magnitude = 1): void {
     for (const [p, t] of this.tau) {
       this.tau.set(p, (1 - this.rho) * t);
     }
     if (success) {
       const decayed = (1 - this.rho) * (this.tau.get(provider) ?? 0);
-      this.tau.set(provider, decayed + this.delta);
+      this.tau.set(provider, decayed + this.delta * magnitude);
     }
   }
 
@@ -154,14 +160,34 @@ export class EcosystemRouter {
     this.cfg.enabled = false;
   }
 
+  /**
+   * Transport-level success (the HTTP call completed and returned usable
+   * output). Updates AVAILABILITY only (ALC). It must never be read as
+   * evidence that the answer was correct or useful, so it deposits no
+   * pheromone.
+   */
   recordSuccess(provider: string): void {
     this.alc.recordSuccess(provider);
-    this.pheromone.record(provider, true);
   }
 
+  /**
+   * Transport-level failure (timeout, rate limit, 5xx, connection error).
+   * Updates AVAILABILITY only (ALC). A wrong answer delivered over a healthy
+   * connection is not a transport failure and must not trip the breaker.
+   */
   recordFailure(provider: string): void {
     this.alc.recordFailure(provider);
-    this.pheromone.record(provider, false);
+  }
+
+  /**
+   * Verified TASK-quality outcome (0..1) from an independent evaluator.
+   * This is the only path that deposits pheromone memory. Do not call it
+   * from transport results; with no verifier, a candidate's trail simply
+   * stays at its prior and rescore's pheromone factor stays neutral.
+   */
+  recordTaskOutcome(provider: string, quality: number): void {
+    const q = Number.isFinite(quality) ? Math.min(1, Math.max(0, quality)) : 0;
+    this.pheromone.record(provider, q > 0, q);
   }
 
   /** Soft availability: available while any probe share remains (a > 0). */

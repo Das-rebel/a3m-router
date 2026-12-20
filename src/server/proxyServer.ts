@@ -17,7 +17,7 @@
 import * as http from 'http';
 import { resolveModel, listAvailableModels, ModelMapping } from './modelMapper';
 import { loadConfig, assertSecureStartup } from './config';
-import { readBodyLimited, HttpBodyError, fetchWithGuards, isTimeoutError } from './router';
+import { readBodyLimited, HttpBodyError, fetchWithGuards, isTimeoutError, isClientDisconnectError } from './router';
 import { getAvailableProviders, healthCheck as providerHealthCheck } from '../providers/providerConfig';
 import { costTracker, requestLogs, RequestLog } from './state';
 import { registerRoute, createRequestHandler } from './router';
@@ -867,7 +867,7 @@ export async function streamProviderResponse(
       if (isTimeoutError(err) && !timeoutError) timeoutError = err;
       lastError = err;
       console.error(`[a3m-router] ${requestId} stream provider ${key} failed: ${err?.message || err}`);
-      if (String(err?.message || '').includes('Client disconnected')) {
+      if (isClientDisconnectError(err)) {
         throw err; // client is gone — do not start any further upstream spend
       }
       continue;
@@ -889,7 +889,7 @@ export async function streamProviderResponse(
 
   // Every candidate failed before the SSE headers were sent — answer with a
   // normal structured JSON error response (same shape as non-streaming).
-  if (lastError && String(lastError.message || '').includes('Client disconnected')) {
+  if (lastError && isClientDisconnectError(lastError)) {
     throw lastError;
   }
   const status = timeoutError ? 504 : 502;
@@ -1104,7 +1104,7 @@ export async function callWithFallback(
       if (isTimeoutError(attemptError) && !timeoutError) timeoutError = attemptError;
       lastError = attemptError;
       console.error(`[a3m-proxy] provider ${key} failed: ${attemptError?.message || attemptError}`);
-      if (String(attemptError?.message || "").includes("Client disconnected")) {
+      if (isClientDisconnectError(attemptError)) {
         // Client is gone — do not start any further upstream spend.
         throw attemptError;
       }
