@@ -11,7 +11,7 @@ request path, so reverting it cannot change production routing.
 | D | Posterior store, Monte Carlo, Thompson, VOI, budget | **done** |
 | E | Niche ecology, ledger, updater, replay | **done** |
 | F | Execution harness (planner, bounded loop, parallel, tools, checkpoints) | **done** (not wired to the request path) |
-| G | Evaluation, shadow rollout, canary | **not started** |
+| G | Evaluation + synthetic benchmark (offline core) | **done**; live shadow rollout and canary **pending** |
 
 ## Dependencies
 
