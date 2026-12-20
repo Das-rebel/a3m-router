@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Removed (A3M Router V3, Stage C)
+- Removed the JEV (System One) decision head entirely: `src/routing/jev/`
+  (router, option-attention, remote client, tokenizer, weights), the
+  `jev:train` / `jev:distill` scripts, the build-time weights copy hook,
+  `tools/train_jev.py`, `tools/distill.mjs`, `tools/calibrate_temp.py`,
+  distillation data, JEV tests, and the `A3M_JEV_URL` / `A3M_JEV_API_KEY`
+  configuration.
+- `model="jev-auto"` is retained as a compatibility alias of `auto`
+  (heuristic routing); the OpenAI-compatible API shape is unchanged.
+- Ensemble confidence filtering now uses the ensemble's own
+  `MIN_CONFIDENCE` contract (`src/ensemble/confidence.ts`) and candidate
+  profiling uses `src/ensemble/optionText.ts`; behaviour is unchanged.
+
 ### Changed (packaging & docs truthfulness)
 - `dist/` is no longer tracked in git — every checkout/CI job builds it with
   `npm run build`; `prepublishOnly` builds it for publishes. The npm tarball now

@@ -94,8 +94,6 @@ Entries with a `providers` key override or add provider definitions:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `A3M_ECOSYSTEM_ROUTING` | off | `1` enables the flag-gated ecosystem router (`src/routing/ecosystemRouter.ts`: adaptive limiter control, pheromone memory, EXP3 mixing) |
-| `A3M_JEV_URL` | unset | Base URL for the remote JEV decision head (`src/routing/jev/remote.ts`). Experimental — not exercised by supported tests |
-| `A3M_JEV_API_KEY` | unset | Bearer token for the remote JEV endpoint |
 
 ## Starting the server
 

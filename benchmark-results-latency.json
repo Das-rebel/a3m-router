@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-12-06T20:56:20.728Z",
+  "timestamp": "2026-12-20T21:23:05.592Z",
   "version": "2.17.0",
   "benchmark": "routing-decision-latency",
-  "description": "Median/p95/mean latency of the routing decision only (advancedRouter.routeQuery and jevRouter.jevRoute), measured locally with process.hrtime.bigint(). No network access, no provider calls, no API keys. Timing values are measurements of the machine that ran this script, not performance guarantees — regenerate with `npm run eval:latency`.",
-  "node_version": "v22.17.1",
+  "description": "Median/p95/mean latency of the routing decision only (advancedRouter.routeQuery), measured locally with process.hrtime.bigint(). No network access, no provider calls, no API keys. Timing values are measurements of the machine that ran this script, not performance guarantees — regenerate with `npm run eval:latency`.",
+  "node_version": "v24.24.0",
   "platform": "darwin arm64",
   "dataset": "eval/benchmark_dataset.jsonl",
   "dataset_size": 16,
@@ -20,24 +20,15 @@
   "effective_models": [
     "google/gemini-flash-latest",
     "ollama/qwen2.5:3b",
-    "ollama/qwen2.5-coder:1.5b",
-    "mistral/mistral-small-latest",
-    "openrouter/free"
+    "ollama/qwen2.5-coder:1.5b"
   ],
   "results": {
     "auto": {
-      "median_ms": 0.2155,
-      "p95_ms": 1.0166,
-      "mean_ms": 0.4219,
-      "min_ms": 0.1366,
-      "max_ms": 7.375
-    },
-    "jev-auto": {
-      "median_ms": 0.4685,
-      "p95_ms": 4.9855,
-      "mean_ms": 1.2443,
-      "min_ms": 0.13,
-      "max_ms": 37.094
+      "median_ms": 0.0529,
+      "p95_ms": 0.0795,
+      "mean_ms": 0.0557,
+      "min_ms": 0.0306,
+      "max_ms": 0.2
     }
   }
 }

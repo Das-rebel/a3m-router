@@ -21,7 +21,7 @@ Rethinks multi-model routing as a biological ecosystem:
      Perturbation (a model degrades) tests ecosystem resilience.
 
 Compare three routing policies:
-  static    : fixed weights (today's Jev-style static router)
+  static    : fixed weights (today's heuristic static router)
   ecosystem : thresholds + pheromones (bio-inspired adaptive router)
   oracle    : knows true best model per query (upper bound)
 

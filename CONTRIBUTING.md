@@ -20,8 +20,6 @@ npm test                    # or: npx vitest run tests/
 # Routing engine tests
 npx vitest run tests/routing/
 
-# Jev engine tests
-npx vitest run tests/routing/jev.test.ts
 
 # Provider tests
 node test/provider-test.js
@@ -36,8 +34,6 @@ node test.js
 src/
 ├── routing/
 │   ├── advancedRouter.ts    # Main heuristic router (System 2)
-│   ├── jev/                 # Jev System One decision head
-│   │   ├── jevRouter.ts     # Entry point
 │   │   ├── optionAttention.ts # Single-pass option-attention math
 │   │   ├── weights/          # Trained weights (git-tracked dist/)
 │   │   └── types.ts
@@ -45,14 +41,13 @@ src/
 ├── providers/
 │   └── providerConfig.ts   # 80+ provider configs + tier definitions
 ├── server/
-│   ├── modelMapper.ts      # model="auto" / model="jev-auto" dispatcher
+│   ├── modelMapper.ts      # model="auto" dispatcher ("jev-auto" is an alias)
 │   └── proxyServer.ts      # OpenAI-compatible proxy server
 ├── cache/
 │   └── semanticCache.ts    # Embedding-based deduplication
 └── cli.ts                  # CLI entry point
 
 tests/
-├── routing/jev.test.ts      # Jev engine unit tests
 ├── routing/advancedRouter.test.ts
 └── integration/
 ```
@@ -85,7 +80,7 @@ tests/
    npx a3m-router providers list  # verify it appears
    ```
 
-## Adding a Routing Engine (e.g., a new Jev variant)
+## Adding a Routing Engine
 
 1. Create `src/routing/myEngine/`
 2. Implement the engine interface:
@@ -112,7 +107,7 @@ tests/
 
 ```
 feat(provider): add Cloudflare Workers AI support
-fix(jev): guard against empty option set
+fix(routing): guard against empty candidate set
 chore: bump vitest to 3.x
 docs: rewrite Quick Start section
 ```

@@ -75,7 +75,7 @@ describe('benchmark-results-latency.json artifact', () => {
   });
 
   it('has stats for both routing paths', () => {
-    expect(Object.keys(artifact.results).sort()).toEqual(['auto', 'jev-auto']);
+    expect(Object.keys(artifact.results).sort()).toEqual(['auto']);
   });
 });
 

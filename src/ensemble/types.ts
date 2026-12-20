@@ -8,8 +8,8 @@
  * Integration points:
  *   - providerRetry.ts: ProviderRetryHandler for per-model retry logic
  *   - shapleyValue.ts: calculateEnhancedShapley, applyCredit, summarize
- *   - jevRouter.ts: MIN_CONFIDENCE guard for confidence filtering
- *   - optionAttention.ts: optionTextForModel for candidate profiling
+ *   - confidence.ts: MIN_CONFIDENCE guard for confidence filtering
+ *   - optionText.ts: optionTextForModel for candidate profiling
  *   - providerConfig.ts: getAvailableProviders for provider metadata
  *   - proxyServer.ts: callProvider for actual LLM calls
  *

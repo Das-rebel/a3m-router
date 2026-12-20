@@ -10,7 +10,7 @@
  * - Use uncertainty to trigger fallback or ensemble mode
  */
 
-import { MIN_CONFIDENCE } from '../routing/jev/jevRouter';
+import { MIN_CONFIDENCE } from './confidence';
 
 export interface MCResult {
   mean: number;

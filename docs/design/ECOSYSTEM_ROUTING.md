@@ -6,7 +6,7 @@
 
 ## 1. The Gap
 
-Today A3M routes with **static learned weights** (Jev router) + heuristics (diversity penalty, circuit breaker). Three structural gaps remain:
+Today A3M routes with **static heuristic weights** + heuristics (diversity penalty, circuit breaker). Three structural gaps remain:
 
 | Gap | Symptom |
 |-----|---------|
@@ -58,7 +58,7 @@ New mechanisms from this synthesis:
 
 | policy | mean quality | **post-degrade quality** | mean latency |
 |---|---|---|---|
-| static (Jev-style) | 0.487 | **0.271** | 1.58s |
+| static (heuristic) | 0.487 | **0.271** | 1.58s |
 | **ecosystem (thresholds+pheromones)** | 0.420 | **0.336 (+24%)** | **0.97s (−39%)** |
 | oracle (upper bound) | 0.624 | 0.466 | 1.69s |
 

@@ -15,7 +15,6 @@ pinned: false
 
 ## Features
 
-- **System One routing** (`model="jev-auto"`): single-pass option-attention, calibrated probabilities, ~2ms warm
 - **80+ Providers**: OpenAI, Anthropic, Groq, Cerebras, DeepSeek, Gemini, Mistral, NVIDIA NIM...
 - **Cost Saving**: routes to cheapest capable model automatically (saves 70–95% vs GPT-4o)
 - **Self-hosted**: full control, no vendor lock-in
@@ -23,7 +22,7 @@ pinned: false
 ## How It Works
 
 1. Enter your query
-2. Jev engine scores all providers in one forward pass
+2. the heuristic router scores all providers in one pass
 3. Routes to optimal provider based on query complexity + cost
 4. Get fast, cost-effective responses
 

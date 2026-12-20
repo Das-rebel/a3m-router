@@ -31,10 +31,10 @@ This file maps product claims to reproducible evidence in-repo.
 ## Routing decision latency
 
 - Claim: the README quotes a routing-decision latency (median/p95 per request for
-  `model="auto"` and `model="jev-auto"`).
+  `model="auto"`; `model="jev-auto"` is a deprecated alias).
 - Evidence:
   - `eval/measure_latency.js` — measures the routing decision only (`routeQuery` /
-    `jevRoute`) over `eval/benchmark_dataset.jsonl`; no network, no provider calls.
+    `routeQuery`) over `eval/benchmark_dataset.jsonl`; no network, no provider calls.
   - `npm run eval:latency` (after `npm run build`; the runner imports `dist/index.js`)
   - Output artifact: `benchmark-results-latency.json`
   - Caveat: timings are machine- and run-specific measurements, not guarantees.

@@ -2,7 +2,7 @@ import {
   ProviderRetryHandler,
   getDefaultRetryHandler,
 } from '../routing/providerRetry';
-import { MIN_CONFIDENCE } from '../routing/jev/jevRouter';
+import { MIN_CONFIDENCE } from './confidence';
 import {
   calculateEnhancedShapley,
   LoyaltyMatrix,
@@ -13,7 +13,7 @@ import {
   ShapleySummary,
   ModelContribution,
 } from './shapleyValue';
-import { optionTextForModel } from '../routing/jev/jevRouter';
+import { optionTextForModel } from './optionText';
 import { getAvailableProviders } from '../providers/providerConfig';
 import { callProvider } from '../server/proxyServer';
 import { resolveModel } from '../server/modelMapper';
@@ -332,7 +332,7 @@ export class ParallelExecutor {
       }
     }
 
-    // 6. Apply confidence guard from jevRouter
+    // 6. Apply the ensemble confidence guard
     const isUncertain = confidence < this.config.minConfidence;
 
     if (isUncertain && finalAnswer) {

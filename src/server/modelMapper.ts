@@ -65,7 +65,9 @@ export function resolveModel(modelName: string, prompt?: string): ModelMapping |
   const available = getAvailableProviders();
 
   // 1. "auto" → intelligent routing
-  if (modelName === "auto") {
+  // "jev-auto" is retained as a documented alias of "auto": JEV was removed,
+  // so both now route heuristically through advancedRouter.
+  if (modelName === "auto" || modelName === "jev-auto") {
     const query = prompt || "";
     const route = routeQuery(query);
     if (!route.primary_model) return null;
@@ -79,23 +81,6 @@ export function resolveModel(modelName: string, prompt?: string): ModelMapping |
       if (hit) return hit;
     }
     return firstLocalMapping(available);
-  }
-
-  // 1b. "jev-auto" → System One single-pass routing (Jev interface pattern).
-  // Lazy + guarded: falls back to the heuristic router if the jev module
-  // or its weights are unavailable.
-  if (modelName === "jev-auto") {
-    const query = prompt || "";
-    let route: ReturnType<typeof routeQuery>;
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { jevRoute } = require("../routing/jev/jevRouter");
-      route = jevRoute(query);
-    } catch {
-      route = routeQuery(query);
-    }
-    if (!route.primary_model) return null;
-    return lookupProviderModel(route.primary_model, available);
   }
 
   // 2. "provider/model" format → direct lookup

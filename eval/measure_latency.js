@@ -8,8 +8,6 @@
  * (eval/benchmark_dataset.jsonl):
  *
  *   auto      — the heuristic router: advancedRouter.routeQuery()
- *   jev-auto  — the ML decision head: src/routing/jev/jevRouter.ts jevRoute()
- *               (falls back to the heuristic router below MIN_CONFIDENCE, so
  *               its numbers include that fallback where it triggers)
  *
  * Methodology: WARMUP_ROUNDS full passes over the dataset are discarded to
@@ -31,11 +29,10 @@ const path = require('path');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 // Lazy requires so --help works without a built dist.
-let routeQuery, jevRoute;
+let routeQuery;
 function loadRouter() {
   if (routeQuery) return;
   ({ routeQuery } = require(path.join(REPO_ROOT, 'dist', 'index.js')));
-  ({ jevRoute } = require(path.join(REPO_ROOT, 'dist', 'routing', 'jev', 'jevRouter.js')));
 }
 
 // Fixed candidate pool passed to both routers so both paths score the same
@@ -120,34 +117,26 @@ function main() {
   for (let r = 0; r < args.warmup; r++) {
     for (const p of prompts) {
       routeQuery(p, PINNED_MODELS);
-      jevRoute(p, PINNED_MODELS);
     }
   }
 
   const autoSamples = [];
-  const jevSamples = [];
   for (let r = 0; r < args.rounds; r++) {
     autoSamples.push(...timeCalls((p) => routeQuery(p, PINNED_MODELS), prompts));
-    jevSamples.push(...timeCalls((p) => jevRoute(p, PINNED_MODELS), prompts));
   }
 
   // Effective pool: models the routers actually kept from PINNED_MODELS.
   // Derived from a decision's reasoning/primary rather than internals.
-  const probe = jevRoute(prompts[0], PINNED_MODELS);
+  const probe = routeQuery(prompts[0], PINNED_MODELS);
   const effective = PINNED_MODELS.filter((m) => (probe.fallback_models || []).includes(m) || probe.primary_model === m);
-  if (probe.jev && probe.jev.answers[0] && probe.jev.answers[0].top) {
-    for (const t of probe.jev.answers[0].top) {
-      if (!effective.includes(t.option)) effective.push(t.option);
-    }
-  }
 
   const artifact = {
     timestamp: new Date().toISOString(),
     version: require(path.join(REPO_ROOT, 'package.json')).version,
     benchmark: 'routing-decision-latency',
     description:
-      'Median/p95/mean latency of the routing decision only (advancedRouter.routeQuery and ' +
-      'jevRouter.jevRoute), measured locally with process.hrtime.bigint(). No network access, ' +
+      'Median/p95/mean latency of the routing decision only (advancedRouter.routeQuery), ' +
+      'measured locally with process.hrtime.bigint(). No network access, ' +
       'no provider calls, no API keys. Timing values are measurements of the machine that ran ' +
       'this script, not performance guarantees — regenerate with `npm run eval:latency`.',
     node_version: process.version,
@@ -160,7 +149,6 @@ function main() {
     effective_models: effective,
     results: {
       auto: stats(autoSamples),
-      'jev-auto': stats(jevSamples),
     },
   };
 

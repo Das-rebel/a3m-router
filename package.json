@@ -20,7 +20,7 @@
     "test:coverage": "npx vitest run --coverage",
     "test:watch": "npx vitest",
     "lint": "eslint src/",
-    "build": "tsc -p tsconfig.build.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/routing/jev/weights',{recursive:true});try{fs.copyFileSync('src/routing/jev/weights/jev-router-weights.json','dist/routing/jev/weights/jev-router-weights.json')}catch(e){}\"",
+    "build": "tsc -p tsconfig.build.json",
     "eval:routing": "node eval/run_eval.js",
     "eval:golden": "node eval/check_golden_routes.js",
     "eval:golden:update": "node eval/update_golden_routes.js",
@@ -29,8 +29,6 @@
     "eval:report": "node eval/generate_report.js",
     "eval:latency": "node eval/measure_latency.js",
     "eval:all": "npm run eval:routing && npm run eval:golden && npm run eval:faults && npm run eval:shadow && npm run eval:report",
-    "jev:distill": "node tools/distill.mjs",
-    "jev:train": "python3 tools/train_jev.py && python3 tools/calibrate_temp.py",
     "test:legacy": "node test.js && node test/provider-test.js"
   },
   "keywords": [

@@ -159,7 +159,7 @@
       "id": "router_core",
       "type": "backend",
       "label": "Router Core",
-      "sublabel": "auto / jev-auto / llm-bridge",
+      "sublabel": "auto / llm-bridge",
       "pos": [
         620,
         230
@@ -176,27 +176,6 @@
         {
           "path": "dist/index.js",
           "label": "built core"
-        }
-      ]
-    },
-    {
-      "id": "jev",
-      "type": "security",
-      "label": "JEV Decision Head",
-      "sublabel": "ML scoring \u00b7 calibrated probs",
-      "pos": [
-        620,
-        100
-      ],
-      "size": [
-        180,
-        60
-      ],
-      "tag": "ml route",
-      "sources": [
-        {
-          "path": "src/routing/jev/weights/jev-router-weights.json",
-          "label": "weights"
         }
       ]
     },
@@ -323,7 +302,6 @@
         "cache",
         "optimizer",
         "router_core",
-        "jev",
         "biosemiotic",
         "breaker",
         "adapters",
@@ -336,7 +314,6 @@
       "label": "routing decision + safety boundary",
       "wraps": [
         "router_core",
-        "jev",
         "biosemiotic",
         "breaker",
         "adapters"
@@ -423,15 +400,6 @@
       "variant": "security",
       "fromSide": "right",
       "toSide": "left"
-    },
-    {
-      "id": "jev-router",
-      "from": "jev",
-      "to": "router_core",
-      "label": "score/rank",
-      "variant": "security",
-      "fromSide": "bottom",
-      "toSide": "top"
     },
     {
       "id": "bio-router",
