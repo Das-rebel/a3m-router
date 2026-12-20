@@ -86,3 +86,21 @@ Suggested process:
 2. Review `eval/results/latest.json`
 3. If changes are expected and desired, copy the new summary into `baselines/main.json`
 4. Mention the reason in your PR/commit message
+
+## Known calibration gap: complexity (2026-12-20)
+
+`complexity_accuracy` is **0.625** (10 of 16 hand-labelled ranges). The failures go
+both ways, so this is not a one-directional bias: q04/q06/q07 are underestimated and
+q09/q12/q14 overestimated by the heuristic estimator.
+
+With n = 16 the 95% Wilson interval is roughly **[0.39, 0.82]**, so the 0.85 gate
+cannot be meaningfully distinguished from the data at this dataset size, and the
+expected ranges themselves are subjective hand labels with no ground truth. The
+heuristic is therefore left unchanged rather than tuned to 16 cases (which would be
+overfitting), and the gate stays red on purpose.
+
+Follow-up (needs a real labelled set, not this one): calibrate `estimateComplexity`
+against held-out prompts and re-derive `min_complexity_accuracy` from the measured
+variance and confidence interval. `provider_type_accuracy` was fixed by correcting
+three fixtures that contradicted the documented routing policy, and the baseline was
+regenerated deliberately.
