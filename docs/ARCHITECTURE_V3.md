@@ -12,7 +12,7 @@ unchanged unless listed below.
 | Decision | `src/decision/*` | implemented |
 | Ecology | `src/ecology/*` | implemented |
 | Learning | `src/learning/*` | implemented |
-| Harness | `src/harness/*` | **not implemented** |
+| Harness | `src/harness/*` | implemented (unwired) |
 | Evaluation | `src/evaluation/*` | **not implemented** |
 
 ## Decision data flow
@@ -66,8 +66,8 @@ interface LearningEvent { eventId; requestId; attemptId?; type; taskNiche;
 
 - The decision engine is **not yet wired into the request path**; production routing is
   still the pre-V3 heuristic. Wiring must be feature-flagged and shadow-tested.
-- No execution harness, verifier registry, pairwise preference model or ensemble
-  marginal-contribution estimator.
+- Harness exists but is not wired into the request path; no verifier registry,
+  pairwise preference model or ensemble marginal-contribution estimator.
 - Persistence is JSONL behind `LedgerStore`; no SQL backend or migrations yet.
 - `docs/architecture/*.html` is a generated artifact and still shows the removed JEV node;
   the JSON source has been updated.

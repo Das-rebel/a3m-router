@@ -10,7 +10,7 @@ request path, so reverting it cannot change production routing.
 | C | JEV removal | **done** |
 | D | Posterior store, Monte Carlo, Thompson, VOI, budget | **done** |
 | E | Niche ecology, ledger, updater, replay | **done** |
-| F | Execution harness | **not started** |
+| F | Execution harness (planner, bounded loop, parallel, tools, checkpoints) | **done** (not wired to the request path) |
 | G | Evaluation, shadow rollout, canary | **not started** |
 
 ## Dependencies
