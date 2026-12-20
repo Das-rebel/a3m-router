@@ -1,5 +1,5 @@
 // A3M Router - Main Entry Point
-// Version: 2.17.0 (single source of truth: package.json)
+// Version: 2.18.0 (single source of truth: package.json)
 
 // ============================================================
 // ROUTING ENGINE

@@ -2,7 +2,7 @@
 from .client import A3MRouter, A3MRouterError
 from .sync_client import A3MRouterSync
 
-__version__ = "2.17.0"
+__version__ = "2.18.0"
 
 __all__ = [
     "A3MRouter",

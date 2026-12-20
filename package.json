@@ -1,6 +1,6 @@
 {
   "name": "adaptive-memory-multi-model-router",
-  "version": "2.17.0",
+  "version": "2.18.0",
   "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API — semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
   "main": "dist/index.js",
   "bin": {

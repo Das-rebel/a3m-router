@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-20
+
 ### Added (A3M Router V3, Stages F–G offline)
 - Bounded execution harness: planner, task loop, capped parallel executor,
   tool scheduler with side-effect approval, checkpoint store.
