@@ -1,42 +1,58 @@
-# A3M Router V4 Delivery Plan: Router Memory
+> **Historical V3 implementation plan.** This plan records the V3 build sequence and is retained for traceability. The accepted V4 delivery sequence is [IMPLEMENTATION_PLAN_V4.md](IMPLEMENTATION_PLAN_V4.md); the target architecture is [ROUTER_MEMORY_ARCHITECTURE.md](ROUTER_MEMORY_ARCHITECTURE.md).
 
-This plan supersedes the V3 production-wiring sequence. V3 modules remain available as
-experimental foundations. The production request path remains on legacy routing until all
-gates are satisfied.
+# A3M Router V3 Implementation Plan
 
-| Phase | Scope | Exit condition |
+Rollback for every stage: revert the stage commit. The V3 decision engine is not on the
+request path, so reverting it cannot change production routing.
+
+| Stage | Scope | State |
 |---|---|---|
-| 0. Truth and identity | CI coverage, canonical candidate identity, event/task/evidence schemas, production lifecycle audit | Tests execute; all identity and lifecycle invariants are explicit |
-| 1. Durable episodes | Request/attempt event wiring, persistent ledger, idempotency, concurrency, replay, privacy and retention | Real gateway attempts reconstruct identical state after restart |
-| 2. Retrieval memory | Structured/lexical search, duplicate suppression, optional embeddings/vector search, adaptive retrieval weights | Relevant episodes retrieved with measured relevance and bounded latency |
-| 3. Evidence graph | Verifier provenance/reliability, scoped claims, contradictions, staleness, task/model capability relationships | Every capability estimate can be traced to scoped evidence |
-| 4. Memory policy | Evidence aggregation, uncertainty, fallback/backoff, decision explanation, derived capability projection | Held-out repeated evaluation safely matches or beats baselines |
-| 5. Controlled rollout | Low-risk randomized canary, propensity logging, monitoring, rollback | Pre-registered success, calibration, cost and safety gates pass |
+| A | Audit, baseline, lifecycle trace | **done** (`docs/research/AUDIT_V3.md`) |
+| B | Shared ecosystem instance; transport vs quality; typed disconnect | **done** |
+| C | JEV removal | **done** |
+| D | Posterior store, Monte Carlo, Thompson, VOI, budget | **done** |
+| E | Niche ecology, ledger, updater, replay | **done** |
+| F | Execution harness (planner, bounded loop, parallel, tools, checkpoints) | **done** (not wired to the request path) |
+| G | Evaluation + synthetic benchmark (offline core) | **done**; live shadow rollout and canary **pending** |
 
-## Immediate engineering order
+## Dependencies
 
-1. Repair CI so it runs both `npx vitest run tests/` and the separate `test/` suite.
-2. Define one canonical versioned candidate ID and migrate selector/updater/replay/event keys.
-3. Wire request-created, routing-decision, attempt-started/finished, fallback and verification
-   events into the actual gateway lifecycle.
-4. Ensure verifier reliability and evidence type reach the updater.
-5. Implement a durable store with a safe multi-process concurrency model; JSONL remains a
-   single-process/development option only.
-6. Add deterministic replay and lifecycle tests before adding semantic retrieval.
-7. Add retrieval in stages: exact/structured and lexical first; embeddings/vector and graph
-   later, behind configuration.
-8. Add evidence-aware aggregation and a memory-backed shadow policy.
-9. Run offline repeated candidate-by-task evaluation with locked task-family/source holdouts.
-10. Only then enable controlled low-risk canary traffic.
+- F depends on D (planner uses `runMonteCarlo`, `BudgetController`) and on a verifier
+  contract from the evaluation layer.
+- Production wiring depends on F and G, and must remain behind
+  `A3M_DECISION_ENGINE=legacy|shadow|canary|adaptive` with `legacy` as the default.
 
-## Explicitly deferred
+## Acceptance gates before any production routing
 
-- Thompson sampling as the default policy.
-- EXP3 or additional exploration layers.
-- Ecology/pheromone influencing production decisions.
-- Multi-model ensembles.
-- Full adaptive execution harness.
-- Copying or embedding Sfoltire AGPL source.
+- [x] Clean build and full test suite
+- [x] No active JEV references in source, scripts, package hooks or docs
+- [x] Deterministic replay reproduces state
+- [x] Event updates idempotent
+- [ ] Fallback/streaming attribution integration tests through the harness
+- [ ] Hard constraints never violated in property tests on the real candidate set
+- [ ] Posterior calibration measured (Brier, log loss, reliability)
+- [ ] Not materially worse than baseline on verified task success
+- [ ] Cost per successful task and latency reported
+- [ ] Shadow evaluation stable
+- [ ] Rollback to heuristic routing tested
 
-These can return as challengers only when they show incremental value over the memory-driven
-policy on held-out customer-representative workloads.
+## Feature flags (planned, not yet read by code)
+
+```
+A3M_DECISION_ENGINE=legacy|shadow|canary|adaptive   # default legacy
+A3M_ECOLOGY_ENABLED=0|1                              # default 0
+A3M_ADAPTIVE_HARNESS_ENABLED=0|1                     # default 0
+A3M_LEARNING_STORE=memory|sqlite|postgres            # default memory
+A3M_DECISION_MC_SAMPLES=<32..256>                    # default 32
+```
+
+Values must be validated at startup and fail safe to `legacy`.
+
+## Rollout
+
+1. legacy baseline
+2. shadow decisions recorded, actual provider unchanged
+3. offline replay comparison
+4. small opt-in canary
+5. expand only after gates pass
+6. immediate rollback switch
