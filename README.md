@@ -1,7 +1,8 @@
 # A3M Router — Self-Hosted LLM Routing Gateway
 
-> An OpenAI-compatible proxy that routes each request to a configured provider that fits the
-> request — with failover, bounded retries, request limits and Prometheus metrics.
+> An OpenAI-compatible proxy evolving into an experience-driven model router: it learns from
+> the workloads it serves and exposes the evidence behind routing decisions. The gateway
+> currently uses heuristic routing; durable memory-driven routing is the accepted V4 direction.
 > Self-hosted. MIT licensed.
 
 [![npm version](https://img.shields.io/npm/v/adaptive-memory-multi-model-router)](https://www.npmjs.com/package/adaptive-memory-multi-model-router)
@@ -42,8 +43,9 @@
   serve repeat prompts from it.
 - It is not a budget firewall. Spend is tracked and reported; requests are not blocked by a cap.
 - It has no dashboard. `src/server/dashboard.ts` is an unwired reference module — `GET /` returns 404.
-- It is not a memory system. `HybridMemory`, `MemoryTree` and `ReasoningBank` ship as SDK building
-  blocks (see [Adaptive memory](#-adaptive-memory-sdk)); they are not part of the request path.
+- **Memory-driven routing is not implemented yet.** `HybridMemory`, `MemoryTree` and
+  `ReasoningBank` are SDK building blocks, not yet connected to the gateway request path.
+  The accepted target architecture is [Router Memory V4](docs/ROUTER_MEMORY_ARCHITECTURE.md).
 
 ---
 
@@ -188,10 +190,19 @@ have been removed. This section lists every number the README still stands behin
 
 ---
 
-## 🧠 Adaptive memory (SDK)
+## 🧠 Router Memory: accepted direction
 
-The npm package name is historical: the *memory* building blocks ship as SDK APIs, not as part of
-the gateway request path.
+A3M is moving toward an experience-driven router. Durable episodes and typed evidence will be
+its source of truth; semantic retrieval and a capability graph will connect related tasks,
+models, versions and outcomes. Any fast task-to-model projection will be generated from that
+memory and remain rebuildable. See the [accepted architecture](docs/ROUTER_MEMORY_ARCHITECTURE.md)
+and [ADR-001](docs/decisions/ADR-001-experience-driven-router.md).
+
+**Current status:** this is the accepted target, not shipped gateway behaviour. The production
+request path still uses the legacy heuristic. The memory components below remain standalone SDK
+building blocks until the integration phases and validation gates are complete.
+
+### Existing adaptive-memory SDK
 
 - **`ReasoningBank`** — records reasoning episodes and retrieves them by similarity.
   Stored as plain JSONL (`memories.jsonl` + `embeddings.jsonl`) in the directory you pass as
