@@ -18,9 +18,20 @@
  * content, credentials and headers are rejected by `assertPrivacySafe`.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { CandidateIdentityError, candidateIdentity } from '../identity/candidateIdentity';
+import { withFileLock } from '../utils/fileLock';
 import type { VerifierKind } from '../evaluation/verifierRegistry';
 
 export const LEDGER_SCHEMA_VERSION = 'learning-ledger-v1';
@@ -191,6 +202,8 @@ export interface LearningEvent {
   evidenceReferences?: string[];
 
   fallbackUsed?: boolean;
+  /** Selection propensity in [0,1] for controlled randomized traffic (optional). */
+  propensity?: number;
   decisionPolicyVersion: string;
   timestamp: string;
 }
@@ -233,6 +246,8 @@ export interface LedgerStore {
   append(event: LearningEvent): boolean;
   all(): LearningEvent[];
   has(eventId: string): boolean;
+  /** Retention/deletion: remove every event belonging to a logical request. */
+  deleteByRequestId?(requestId: string): number;
 }
 
 export class InvalidLearningEventError extends Error {
@@ -270,6 +285,21 @@ export class InMemoryLedger implements LedgerStore {
   has(eventId: string): boolean {
     return this.ids.has(eventId);
   }
+
+  deleteByRequestId(requestId: string): number {
+    const keep: LearningEvent[] = [];
+    let removed = 0;
+    for (const e of this.events) {
+      if (e.requestId === requestId) {
+        this.ids.delete(e.eventId);
+        removed++;
+      } else {
+        keep.push(e);
+      }
+    }
+    this.events = keep;
+    return removed;
+  }
 }
 
 /**
@@ -283,15 +313,31 @@ export class InMemoryLedger implements LedgerStore {
  */
 export class JsonlFileLedger implements LedgerStore {
   private ids = new Set<string>();
-  private loaded = false;
+  private offset = 0;
+  private readonly lockPath: string;
 
-  constructor(private readonly path: string) {}
+  constructor(private readonly path: string) {
+    this.lockPath = `${path}.lock`;
+  }
 
-  private load(): void {
-    if (this.loaded) return;
-    this.loaded = true;
+  /**
+   * Read newly appended complete lines since the last read. Used before every
+   * append so two processes cannot both accept the same eventId.
+   */
+  private loadNew(): void {
     if (!existsSync(this.path)) return;
-    for (const line of readFileSync(this.path, 'utf8').split('\n')) {
+    const buf = readFileSync(this.path);
+    if (buf.length < this.offset) {
+      this.ids.clear();
+      this.offset = 0;
+    }
+    if (buf.length === this.offset) return;
+    const chunk = buf.subarray(this.offset);
+    const lastNl = chunk.lastIndexOf(0x0a);
+    if (lastNl < 0) return;
+    const complete = chunk.subarray(0, lastNl + 1).toString('utf8');
+    this.offset += lastNl + 1;
+    for (const line of complete.split('\n')) {
       if (!line.trim()) continue;
       try {
         const e = JSON.parse(line) as LearningEvent;
@@ -304,16 +350,23 @@ export class JsonlFileLedger implements LedgerStore {
 
   append(event: LearningEvent): boolean {
     assertValidForLedger(event);
-    this.load();
-    if (this.ids.has(event.eventId)) return false;
     mkdirSync(dirname(this.path), { recursive: true });
-    appendFileSync(this.path, JSON.stringify(event) + '\n', 'utf8');
-    this.ids.add(event.eventId);
-    return true;
+    return withFileLock(this.lockPath, () => {
+      this.loadNew();
+      if (this.ids.has(event.eventId)) return false;
+      const fd = openSync(this.path, 'a');
+      try {
+        writeSync(fd, JSON.stringify(event) + '\n');
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      this.ids.add(event.eventId);
+      return true;
+    });
   }
 
   all(): LearningEvent[] {
-    this.load();
     if (!existsSync(this.path)) return [];
     const out: LearningEvent[] = [];
     for (const line of readFileSync(this.path, 'utf8').split('\n')) {
@@ -328,8 +381,30 @@ export class JsonlFileLedger implements LedgerStore {
   }
 
   has(eventId: string): boolean {
-    this.load();
+    this.loadNew();
     return this.ids.has(eventId);
+  }
+
+  deleteByRequestId(requestId: string): number {
+    if (!existsSync(this.path)) return 0;
+    return withFileLock(this.lockPath, () => {
+      const all = this.all();
+      const keep = all.filter((e) => e.requestId !== requestId);
+      const removed = all.length - keep.length;
+      if (removed === 0) return 0;
+      const tmp = `${this.path}.tmp`;
+      const fd = openSync(tmp, 'w');
+      try {
+        for (const e of keep) writeSync(fd, JSON.stringify(e) + '\n');
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(tmp, this.path);
+      this.ids = new Set(keep.map((e) => e.eventId));
+      this.offset = 0;
+      return removed;
+    });
   }
 }
 
@@ -540,6 +615,9 @@ export function validateLearningEvent(e: unknown, opts: EventValidationOptions =
   }
   if (o.predictedQuality != null && (!isFiniteNumber(o.predictedQuality) || o.predictedQuality < 0 || o.predictedQuality > 1)) {
     errors.push('predictedQuality');
+  }
+  if (o.propensity != null && (!isFiniteNumber(o.propensity) || o.propensity < 0 || o.propensity > 1)) {
+    errors.push('propensity');
   }
   if (o.posteriorUncertainty != null && (!isFiniteNumber(o.posteriorUncertainty) || o.posteriorUncertainty < 0)) {
     errors.push('posteriorUncertainty');

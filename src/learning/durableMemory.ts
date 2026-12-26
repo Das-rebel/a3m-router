@@ -111,6 +111,16 @@ export class JsonlMemoryStore extends JsonlEpisodeStore implements MemoryStore {
   has(eventId: string): boolean {
     return this.ledger.has(eventId);
   }
+  deleteRequest(requestId: string): number {
+    let removed = super.deleteRequest(requestId);
+    try {
+      removed += this.ledger.deleteByRequestId?.(requestId) ?? 0;
+    } catch {
+      /* best effort; episode record is the primary deletion */
+    }
+    return removed;
+  }
+
   diagnostics(): string[] {
     return [
       'node:sqlite unavailable -> using lock-protected JSONL fallback (single-writer performance, cross-process idempotent)',
@@ -433,9 +443,10 @@ export class SqliteMemoryStore implements MemoryStore {
   deleteRequest(requestId: string): number {
     this.assertOpen();
     return this.tx(() => {
+      const e = this.db.prepare('DELETE FROM ledger_events WHERE request_id = ?').run(requestId);
       const a = this.db.prepare('DELETE FROM attempts WHERE request_id = ?').run(requestId);
       const r = this.db.prepare('DELETE FROM requests WHERE request_id = ?').run(requestId);
-      return Number(a.changes) + Number(r.changes);
+      return Number(e.changes) + Number(a.changes) + Number(r.changes);
     });
   }
 
@@ -549,6 +560,8 @@ export interface RequestRecordInput {
   hasTools?: boolean;
   toolNames?: string[];
   decisionProvenance?: Record<string, string | number | boolean | null>;
+  /** Selection propensity in [0,1] for controlled randomized traffic (optional). */
+  propensity?: number;
   timestamp?: string;
 }
 
@@ -676,6 +689,7 @@ export class GatewayMemory {
         taskSignature: signature,
         candidateSet: [...input.candidateSet],
         selectedCandidate: input.selectedCandidate,
+        ...(input.propensity != null ? { propensity: input.propensity } : {}),
         decisionPolicyVersion: this.decisionPolicyVersion,
         routerVersion: this.routerVersion,
         decisionProvenance: input.decisionProvenance,
@@ -714,6 +728,7 @@ export class GatewayMemory {
           modelVersion: selected?.modelVersion,
           candidateSet: input.candidateSet,
           selectedCandidate: input.selectedCandidate ?? undefined,
+          propensity: input.propensity,
           timestamp: record.timestamp,
         })
       );
@@ -965,6 +980,10 @@ export class GatewayMemory {
     return this.store.deleteExpired(nowMs);
   }
 
+  deleteRequest(requestId: string): number {
+    return this.store.deleteRequest(requestId);
+  }
+
   close(): void {
     try {
       this.store.close();
@@ -989,6 +1008,8 @@ function parseIdentitySafe(id: string): { provider: string; model: string; model
 
 let gatewayMemorySingleton: GatewayMemory | null = null;
 let gatewayMemoryFailed = false;
+let retentionTimer: ReturnType<typeof setInterval> | null = null;
+export const DEFAULT_PRUNE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 export const DEFAULT_ROUTER_VERSION = VERSION;
 export const DEFAULT_DECISION_POLICY_VERSION = 'legacy-policy-v1';
@@ -1021,6 +1042,19 @@ export function getGatewayMemory(env: NodeJS.ProcessEnv = process.env): GatewayM
       onError: (msg) => console.error(msg),
     });
     gatewayMemorySingleton = mem;
+    // Periodic retention pruning (unref'd so it never holds the process open).
+    const rawInterval = Number.parseInt(env.A3M_MEMORY_PRUNE_INTERVAL_MS ?? '', 10);
+    const intervalMs = Number.isFinite(rawInterval) && rawInterval >= 0 ? rawInterval : DEFAULT_PRUNE_INTERVAL_MS;
+    if (intervalMs > 0) {
+      retentionTimer = setInterval(() => {
+        try {
+          mem.deleteExpired();
+        } catch {
+          /* best effort */
+        }
+      }, intervalMs);
+      if (typeof (retentionTimer as any).unref === 'function') (retentionTimer as any).unref();
+    }
     console.log(
       `[a3m-memory] durable memory enabled (${store.kind}) at ${store.path ?? '<memory>'} retention=${cfg.retentionDays}d`
     );
@@ -1038,6 +1072,10 @@ export function getGatewayMemory(env: NodeJS.ProcessEnv = process.env): GatewayM
 
 /** Test hook: drop the singleton so config/backend changes take effect. */
 export function resetGatewayMemoryForTests(): void {
+  if (retentionTimer) {
+    clearInterval(retentionTimer);
+    retentionTimer = null;
+  }
   gatewayMemorySingleton?.close();
   gatewayMemorySingleton = null;
   gatewayMemoryFailed = false;

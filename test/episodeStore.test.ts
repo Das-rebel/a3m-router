@@ -28,6 +28,7 @@ import {
 } from '../src/learning/episodeStore';
 import {
   GatewayMemory,
+  JsonlMemoryStore,
   SqliteMemoryStore,
   createMemoryStore,
   MEMORY_DB_FILENAME,
@@ -116,6 +117,19 @@ function eventFor(requestId: string, attemptId: string, eventId: string): Learni
   };
 }
 
+function requestEventFor(requestId: string, eventId: string): LearningEvent {
+  return {
+    eventId,
+    requestId,
+    type: 'request_created',
+    eventSchemaVersion: LEARNING_EVENT_SCHEMA_VERSION,
+    taskNiche: { coding: 1 },
+    featureSchemaVersion: 'task-signature-v1',
+    decisionPolicyVersion: 'legacy-policy-v1',
+    timestamp: '2026-12-21T00:00:00.000Z',
+  };
+}
+
 describe('record validation', () => {
   it('rejects a candidate identity that disagrees with provider/model/modelVersion', () => {
     expect(() => new InMemoryEpisodeStore().appendAttempt(attemptRecord({ model: 'other' }))).toThrow(
@@ -154,6 +168,9 @@ describe('record validation', () => {
         attemptRecord({ verification: { outcome: 'success', verifierScore: 1.5 } })
       )
     ).toThrow(InvalidEpisodeError);
+    expect(() => store.appendRequest(requestRecord({ propensity: 1.5 }))).toThrow(InvalidEpisodeError);
+    expect(() => store.appendRequest(requestRecord({ propensity: -0.1 }))).toThrow(InvalidEpisodeError);
+    expect(store.appendRequest(requestRecord({ propensity: 0.25 }))).toBe(true);
   });
 
   it('task signature stores a one-way fingerprint, never the prompt', () => {
@@ -222,6 +239,19 @@ describe('JSONL fallback store', () => {
     expect(readFileSync(path, 'utf8').trim()).toBe('');
   });
 
+  it('deleting a request also removes its ledger events in the JSONL fallback', () => {
+    const dir = tmpDir();
+    const store = new JsonlMemoryStore(join(dir, 'episodes.jsonl'), join(dir, 'events.jsonl'));
+    store.appendRequest(requestRecord());
+    store.appendAttempt(attemptRecord());
+    store.append(eventFor('req-1', 'req-1:a1', 'e1'));
+    store.append(requestEventFor('req-1', 'e2'));
+    expect(store.all()).toHaveLength(2);
+    expect(store.deleteRequest('req-1')).toBe(4);
+    expect(store.all()).toHaveLength(0);
+    store.close();
+  });
+
   it('ignores a torn trailing line instead of corrupting the projection', () => {
     const path = join(tmpDir(), 'episodes.jsonl');
     const a = new JsonlEpisodeStore(path);
@@ -257,6 +287,21 @@ describe('SQLite durable store', () => {
     expect(reopened.all()).toHaveLength(1);
     expect(reopened.getEpisode('req-1')!.attempts[0].candidateId).toBe(CANON_A);
     reopened.close();
+  });
+
+  itSqlite('deleting a request also removes its ledger events', () => {
+    const path = join(tmpDir(), MEMORY_DB_FILENAME);
+    const store = new SqliteMemoryStore(path);
+    store.appendRequest(requestRecord());
+    store.appendAttempt(attemptRecord());
+    store.append(eventFor('req-1', 'req-1:a1', 'e1'));
+    store.append(requestEventFor('req-1', 'e2'));
+    expect(store.all()).toHaveLength(2);
+    // 2 events + 1 attempt + 1 request
+    expect(store.deleteRequest('req-1')).toBe(4);
+    expect(store.countRequests()).toBe(0);
+    expect(store.all()).toHaveLength(0);
+    store.close();
   });
 
   itSqlite('supports retention expiry and cascade deletion in a transaction', () => {

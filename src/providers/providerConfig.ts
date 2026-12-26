@@ -67,6 +67,12 @@ export interface ProviderDefinition {
   apiKeyEnv: string;
   models: string[];
   /**
+   * Optional model version map (model name -> version string), used by the
+   * canonical candidate identity (`provider/model@modelVersion`). When a model
+   * has no explicit version the gateway records the honest `unknown` placeholder.
+   */
+  modelVersions?: Record<string, string>;
+  /**
    * @deprecated DEPRECATED NAME — misnomer kept for public API compatibility.
    * The values are USD per 1,000,000 tokens (NOT per 1K), as the old
    * `// per 1M tokens` comment already said. Use `costPerMillion` (same

@@ -55,6 +55,8 @@ import {
 } from './eventLedger';
 import type { VerifierKind } from '../evaluation/verifierRegistry';
 import type { TaskSignature } from './taskSignature';
+import { withFileLock } from '../utils/fileLock';
+export { withFileLock } from '../utils/fileLock';
 import { TASK_INTENTS, TASK_LANGUAGES } from './taskSignature';
 
 export const EPISODE_SCHEMA_VERSION = 'episodes-v1';
@@ -72,6 +74,12 @@ export interface RequestRecord {
   candidateSet: string[];
   /** The canonical identity selected by the router (null if none). */
   selectedCandidate: string | null;
+  /**
+   * Probability with which this candidate was selected (propensity logging
+   * for future controlled randomized traffic; absent for deterministic legacy
+   * selection).
+   */
+  propensity?: number;
   decisionPolicyVersion: string;
   routerVersion: string;
   decisionProvenance?: Record<string, string | number | boolean | null>;
@@ -173,6 +181,12 @@ export function validateRequestRecord(r: unknown): string[] {
   if (o.expiresAt != null && !isIsoTimestamp(o.expiresAt)) errors.push('expiresAt');
   if (o.retentionClass != null && !['ephemeral', 'default', 'permanent'].includes(o.retentionClass as string)) {
     errors.push('retentionClass');
+  }
+  if (
+    o.propensity != null &&
+    (typeof o.propensity !== 'number' || !Number.isFinite(o.propensity) || o.propensity < 0 || o.propensity > 1)
+  ) {
+    errors.push('propensity');
   }
 
   // taskSignature: derived features only (never raw content).
@@ -297,70 +311,6 @@ export function validateAttemptRecord(a: unknown): string[] {
 // ============================================================
 // CROSS-PROCESS HELPERS
 // ============================================================
-
-function sleepSync(ms: number): void {
-  if (ms <= 0) return;
-  const sab = new SharedArrayBuffer(4);
-  const view = new Int32Array(sab);
-  Atomics.wait(view, 0, 0, ms);
-}
-
-const LOCK_STALE_MS = 10_000;
-const LOCK_TIMEOUT_MS = 5_000;
-
-/**
- * Cross-process mutex for the JSONL fallback using the atomic O_EXCL create
- * (`openSync(..., 'wx')`). Stale locks left by a crashed process are broken
- * after LOCK_STALE_MS.
- */
-export function withFileLock<T>(lockPath: string, fn: () => T, timeoutMs = LOCK_TIMEOUT_MS): T {
-  mkdirSync(dirname(lockPath), { recursive: true });
-  const start = Date.now();
-  let fd: number | null = null;
-  while (fd === null) {
-    try {
-      fd = openSync(lockPath, 'wx');
-      try {
-        writeSync(fd, `${process.pid}\n`);
-      } catch {
-        /* best effort owner note */
-      }
-    } catch (err: any) {
-      if (err?.code !== 'EEXIST') throw err;
-      try {
-        const st = statSync(lockPath);
-        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-          try {
-            unlinkSync(lockPath);
-          } catch {
-            /* another process broke it first */
-          }
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() - start > timeoutMs) {
-        throw new Error(`Timed out waiting for memory file lock ${lockPath}`);
-      }
-      sleepSync(10);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try {
-      closeSync(fd);
-    } catch {
-      /* already closed */
-    }
-    try {
-      unlinkSync(lockPath);
-    } catch {
-      /* already removed */
-    }
-  }
-}
 
 // ============================================================
 // IN-MEMORY STORE

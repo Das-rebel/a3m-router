@@ -145,6 +145,8 @@ interface ModelProfile {
   supports_multimodal: boolean;
   name: string;
   provider: string;
+  /** Explicit configured version (provider.modelVersions[model]), if any. */
+  modelVersion?: string;
   providerName: string;
   cost_per_1k_input: number;
   cost_per_1k_output: number;
@@ -316,6 +318,10 @@ function buildModelProfiles(): Record<string, ModelProfile> {
         name: modelKey,
         provider: providerId,
         providerName: provider.name,
+        modelVersion:
+          provider.modelVersions && typeof provider.modelVersions === 'object'
+            ? provider.modelVersions[model]?.trim() || undefined
+            : undefined,
         cost_per_1k_input: costPerKInput,
         cost_per_1k_output: costPerKOutput,
         latency_ms: provider.type === 'cli' ? 5000 : (provider.priority * 200 + 300),
@@ -1311,9 +1317,8 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
       .map((id) => ({
         id,
         provider: profiles[id].provider,
-        // The gateway does not expose a model-version id today; record an
-        // honest placeholder rather than inventing one.
-        modelVersion: 'unknown',
+        // Explicit version from provider.modelVersions, else an honest unknown placeholder.
+        modelVersion: profiles[id].modelVersion ?? 'unknown',
         costPer1kInputUsd: profiles[id].cost_per_1k_input,
         costPer1kOutputUsd: profiles[id].cost_per_1k_output,
         latencyMs: profiles[id].latency_ms,
@@ -1341,12 +1346,13 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
       for (const id of ids) {
         const p = profiles[id];
         if (!p) continue;
-        const input = { id, provider: p.provider, modelVersion: 'unknown' };
+        const modelVersion = p.modelVersion ?? 'unknown';
+        const input = { id, provider: p.provider, modelVersion };
         const cand: MemoryChallengerCandidate = {
           candidateId: shadowCandidateIdentity(input),
           provider: p.provider,
           model: shadowCandidateModel(input),
-          modelVersion: 'unknown',
+          modelVersion,
           available: true,
           maxContextTokens: p.context_window,
           supportsTools: true,

@@ -21,10 +21,19 @@ import { getAvailableProviders } from "../providers/providerConfig";
 export interface ModelMapping {
   providerId: string;
   model: string;
+  /** Explicit model version from provider.modelVersions[model], when configured. */
+  modelVersion?: string;
   baseUrl: string;
   apiKey: string | null;
   costPerK: { input: number; output: number };
   type: string;
+}
+
+/** Explicit configured version for a provider/model, or undefined (never invented). */
+function modelVersionFor(provider: any, model: string): string | undefined {
+  const versions = provider?.modelVersions;
+  const v = versions && typeof versions === 'object' ? versions[model] : undefined;
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
 // ============================================================
@@ -104,6 +113,7 @@ export function resolveModel(modelName: string, prompt?: string): ModelMapping |
       return {
         providerId,
         model: modelName,
+        modelVersion: modelVersionFor(provider, modelName),
         baseUrl: provider.baseUrl || "",
         apiKey: provider.apiKey || null,
         costPerK: provider.costPerK || { input: 0, output: 0 },
@@ -118,6 +128,7 @@ export function resolveModel(modelName: string, prompt?: string): ModelMapping |
     return {
       providerId: firstProvider.id,
       model: firstProvider.models[0],
+      modelVersion: modelVersionFor(firstProvider, firstProvider.models[0]),
       baseUrl: firstProvider.baseUrl || "",
       apiKey: firstProvider.apiKey || null,
       costPerK: firstProvider.costPerK || { input: 0, output: 0 },
@@ -147,6 +158,7 @@ function lookupProviderModel(key: string, available: Record<string, any>): Model
   return {
     providerId,
     model,
+    modelVersion: modelVersionFor(provider, model),
     baseUrl: provider.baseUrl || "",
     apiKey: provider.apiKey || null,
     costPerK: provider.costPerK || { input: 0, output: 0 },
@@ -172,6 +184,7 @@ function buildModelIndex(available: Record<string, any>): Map<string, ModelMappi
       const mapping: ModelMapping = {
         providerId,
         model,
+        modelVersion: modelVersionFor(p, model),
         baseUrl: p.baseUrl || "",
         apiKey: p.apiKey || null,
         costPerK: p.costPerK || { input: 0, output: 0 },
@@ -194,6 +207,7 @@ function firstLocalMapping(available: Record<string, any>): ModelMapping | null 
       return {
         providerId,
         model: p.models[0],
+        modelVersion: modelVersionFor(p, p.models[0]),
         baseUrl: p.baseUrl || "",
         apiKey: null,
         costPerK: p.costPerK || { input: 0, output: 0 },

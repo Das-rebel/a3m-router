@@ -71,6 +71,8 @@ import {
 } from '../src/learning/durableMemory';
 import { validateLearningEvent } from '../src/learning/eventLedger';
 import { candidateIdentity } from '../src/identity/candidateIdentity';
+import { REQUEST_RECORD_SCHEMA_VERSION } from '../src/learning/episodeStore';
+import { deriveTaskSignature } from '../src/learning/taskSignature';
 
 // ============================================================
 // FIXTURES
@@ -195,6 +197,30 @@ describe('loadMemoryConfig', () => {
     expect(bad.prefer).toBe('auto');
   });
 
+  it('prunes expired request records when the gateway memory singleton initializes', () => {
+    const dir = tmpDir();
+    const store = createMemoryStore({ dir, prefer: 'sqlite' });
+    const canon = candidateIdentity('alpha', 'model-a', '1');
+    const now = Date.now();
+    const base = {
+      schemaVersion: REQUEST_RECORD_SCHEMA_VERSION as const,
+      idempotencyKey: 'idem',
+      taskSignature: deriveTaskSignature({ prompt: 'hi', streaming: false }),
+      candidateSet: [canon],
+      selectedCandidate: canon,
+      decisionPolicyVersion: 'legacy-policy-v1',
+      routerVersion: '2.18.0',
+      timestamp: new Date(now).toISOString(),
+    };
+    store.appendRequest({ ...base, requestId: 'expired', expiresAt: new Date(now - 1000).toISOString() });
+    store.appendRequest({ ...base, requestId: 'current', expiresAt: new Date(now + 60_000).toISOString() });
+    store.close();
+
+    setEnv({ A3M_MEMORY_ENABLED: '1', A3M_MEMORY_DIR: dir, A3M_MEMORY_BACKEND: 'sqlite' });
+    const mem = getGatewayMemory()!;
+    expect(mem.episodes().map((e) => e.request.requestId)).toEqual(['current']);
+  });
+
   it('getGatewayMemory returns null when disabled and a recorder when enabled', () => {
     expect(getGatewayMemory()).toBeNull();
     const dir = tmpDir();
@@ -234,9 +260,11 @@ describe('GatewayMemory', () => {
       selectedCandidate: canon,
       endpoint: '/v1/chat/completions',
       streaming: false,
+      propensity: 0.25,
     })!;
     expect(rec.requestId).toBe('r1');
     expect(rec.selectedCandidate).toBe(canon);
+    expect(rec.propensity).toBe(0.25);
     expect(rec.taskSignature.taskFingerprint).toBe(
       createHash('sha256').update(prompt).digest('hex')
     );
@@ -245,6 +273,7 @@ describe('GatewayMemory', () => {
     // request_created + routing_decision are request-scoped events
     const events = store.all();
     expect(events.map((e) => e.type)).toEqual(['request_created', 'routing_decision']);
+    expect(events[0].propensity).toBe(0.25);
     expect(events.every((e) => validateLearningEvent(e).length === 0)).toBe(true);
     expect(events.every((e) => e.attemptId === undefined)).toBe(true);
   });

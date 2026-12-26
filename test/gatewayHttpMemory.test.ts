@@ -80,13 +80,13 @@ function request(port: number, body: string): Promise<{ status: number; body: st
   });
 }
 
-function jsonOk(content: string): Response {
+function jsonOk(content: string, finishReason = 'stop'): Response {
   return new Response(
     JSON.stringify({
       id: 'mock-1',
       object: 'chat.completion',
       model: 'mem-model',
-      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason }],
       usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
     }),
     { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -189,6 +189,8 @@ describe('HTTP gateway -> durable memory', () => {
       responseUsability: 'usable',
     });
     expect(ep.attempts[0].latencyMs).toBeGreaterThanOrEqual(0);
+    // Plain free-form text: no deterministic contract -> no verification evidence.
+    expect(ep.attempts[0].verification).toBeUndefined();
 
     const events = mem.events();
     const types = events.map((e) => e.type);
@@ -212,6 +214,139 @@ describe('HTTP gateway -> durable memory', () => {
     expect(JSON.stringify(reopened.episodes())).toBe(before);
     expect(JSON.stringify(reopened.all())).toBe(eventsBefore);
     reopened.close();
+  });
+
+  it('records deterministic verification evidence for JSON responses', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    vi.stubGlobal('fetch', vi.fn(async () => jsonOk('{"answer": 42}')));
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+
+    const res = await request(
+      port,
+      JSON.stringify({
+        model: `${TEST_PROVIDER_ID}/mem-model`,
+        messages: [{ role: 'user', content: 'give me json' }],
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const mem = getGatewayMemory()!;
+    const ep = mem.episodes()[0];
+    expect(ep.attempts[0].responseUsability).toBe('usable');
+    expect(ep.attempts[0].verification).toMatchObject({
+      outcome: 'success',
+      verifierId: 'gateway-contract-verifier',
+      verifierVersion: '1',
+      verifierKind: 'schema',
+      verifierScore: 1,
+      evidenceStatus: 'validated',
+      evidenceProvenance: 'gateway://contract/json',
+    });
+    expect(mem.events().map((e) => e.type)).toContain('verification_completed');
+    expect(mem.events().every((e) => validateLearningEvent(e).length === 0)).toBe(true);
+    expect(JSON.stringify(ep)).not.toContain('answer');
+  });
+
+  it('records truncation as a verification failure while transport/usability stay separate', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    vi.stubGlobal('fetch', vi.fn(async () => jsonOk('partial output', 'length')));
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+
+    const res = await request(
+      port,
+      JSON.stringify({
+        model: `${TEST_PROVIDER_ID}/mem-model`,
+        messages: [{ role: 'user', content: 'write something long' }],
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const mem = getGatewayMemory()!;
+    const att = mem.episodes()[0].attempts[0];
+    expect(att.transportOutcome).toBe('success');
+    expect(att.responseUsability).toBe('usable');
+    expect(att.verification).toMatchObject({
+      outcome: 'failure',
+      verifierScore: 0.2,
+      evidenceProvenance: 'gateway://contract/finish_reason',
+    });
+    const verEvent = mem.events().find((e) => e.type === 'verification_completed');
+    expect(verEvent?.taskOutcome).toBe('failure');
+    expect(verEvent?.verifierId).toBe('gateway-contract-verifier');
+    // Transport success + usability success are recorded separately from the
+    // verification failure.
+    expect(mem.events().some((e) => e.type === 'response_received')).toBe(true);
+  });
+
+  it('uses configured model versions in the canonical candidate identity', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    const versionedId = 'mem-ver-provider';
+    registerProvider(versionedId, {
+      name: 'Memory Versioned Provider',
+      baseUrl: 'http://mem-versioned.invalid/v1/chat/completions',
+      apiKeyEnv: '',
+      apiKey: 'sk-test',
+      models: ['ver-model'],
+      modelVersions: { 'ver-model': '2026-01' },
+      type: 'api',
+      format: 'openai',
+      priority: 1,
+    });
+    try {
+      const port = await startServer({
+        A3M_MEMORY_ENABLED: '1',
+        A3M_MEMORY_DIR: dir,
+        A3M_MEMORY_BACKEND: 'sqlite',
+      });
+      const res = await request(
+        port,
+        JSON.stringify({
+          model: `${versionedId}/ver-model`,
+          messages: [{ role: 'user', content: 'hi' }],
+        })
+      );
+      expect(res.status).toBe(200);
+      const mem = getGatewayMemory()!;
+      const ep = mem.episodes()[0];
+      expect(ep.request.selectedCandidate).toBe(candidateIdentity(versionedId, 'ver-model', '2026-01'));
+      expect(ep.attempts[0].candidateId).toBe(candidateIdentity(versionedId, 'ver-model', '2026-01'));
+      expect(ep.attempts[0].modelVersion).toBe('2026-01');
+    } finally {
+      deregisterProvider(versionedId);
+    }
+  });
+
+  it('deleting a request removes its episode and ledger events', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+    const res = await request(
+      port,
+      JSON.stringify({ model: `${TEST_PROVIDER_ID}/mem-model`, messages: [{ role: 'user', content: 'hi' }] })
+    );
+    expect(res.status).toBe(200);
+    const mem = getGatewayMemory()!;
+    const requestId = mem.episodes()[0].request.requestId;
+    expect(mem.events().length).toBeGreaterThan(0);
+    const removed = mem.deleteRequest(requestId);
+    expect(removed).toBeGreaterThan(0);
+    expect(mem.episodes()).toHaveLength(0);
+    expect(mem.events()).toHaveLength(0);
   });
 
   it('a streamed HTTP request records the stream terminal state', async () => {

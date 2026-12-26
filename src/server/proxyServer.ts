@@ -29,6 +29,7 @@ import { getGatewayMemory, type AttemptInput } from '../learning/durableMemory';
 import type { RequestRecord } from '../learning/episodeStore';
 import { calculateCost, findRatesForModel } from '../utils/costCalc';
 import type { TransportOutcome } from '../learning/eventLedger';
+import { extractRequestedToolNames, verifyGatewayResponse } from '../evaluation/gatewayVerifiers';
 import { handleChatCompletions } from './handlers/chatHandler';
 import { handleCompletions } from './handlers/completionsHandler';
 import { handleModels } from './handlers/modelsHandler';
@@ -884,7 +885,7 @@ export async function streamProviderResponse(
             candidateId: canonicalCandidateIdOf(candidate),
             provider: candidate.providerId,
             model: candidate.model,
-            modelVersion: UNKNOWN_MODEL_VERSION,
+            modelVersion: candidate.modelVersion?.trim() || UNKNOWN_MODEL_VERSION,
             parentAttemptId: previousAttemptId,
             fallbackUsed: memoryAttemptIndex > 1,
             taskNiche: memorySignature.taskNiche,
@@ -1044,12 +1045,13 @@ export interface FallbackExecOptions {
   endpoint?: string;
 }
 
-/** Canonical candidate identity for a gateway mapping (`provider/model@unknown` until versions are exposed). */
+/** Canonical candidate identity for a gateway mapping (`provider/model@version`, `unknown` when not configured). */
 function canonicalCandidateIdOf(mapping: ModelMapping): string {
+  const version = mapping.modelVersion?.trim() || UNKNOWN_MODEL_VERSION;
   try {
-    return candidateIdentity(mapping.providerId, mapping.model, UNKNOWN_MODEL_VERSION);
+    return candidateIdentity(mapping.providerId, mapping.model, version);
   } catch {
-    return `${mapping.providerId}/${mapping.model}@${UNKNOWN_MODEL_VERSION}`;
+    return `${mapping.providerId}/${mapping.model}@${version}`;
   }
 }
 
@@ -1275,7 +1277,7 @@ export async function callWithFallback(
             candidateId: canonicalCandidateIdOf(mapping),
             provider: mapping.providerId,
             model: mapping.model,
-            modelVersion: UNKNOWN_MODEL_VERSION,
+            modelVersion: mapping.modelVersion?.trim() || UNKNOWN_MODEL_VERSION,
             parentAttemptId: previousAttemptId,
             fallbackUsed: memoryAttemptIndex > 1,
             taskNiche: memorySignature.taskNiche,
@@ -1306,12 +1308,21 @@ export async function callWithFallback(
       if (isUsableResult(result)) {
         health.recordSuccess(key, latencyMs, result.usage.total_tokens);
         if (memory && memoryAttemptBase) {
+          // Deterministic contract verification (JSON / tool-call schema /
+          // truncation). Plain free-form text yields no verification evidence.
+          const verification = verifyGatewayResponse({
+            content: result.content,
+            toolCalls: result.tool_calls,
+            finishReason: result.finish_reason,
+            requestedToolNames: extractRequestedToolNames(options.tools),
+          });
           memory.recordAttemptFinish({
             ...memoryAttemptBase,
             transportOutcome: 'success',
             responseUsability: 'usable',
             latencyMs,
             actualCost: attemptCostUsd(mapping, result.usage),
+            verification: verification ?? undefined,
             completedAt: new Date().toISOString(),
           });
         }
