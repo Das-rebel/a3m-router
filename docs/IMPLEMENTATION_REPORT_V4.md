@@ -15,6 +15,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `0b8c277` | V4 Phase 4: memory-driven routing challenger (constraints, separate dimensional estimates, cost per verified success objective, capability projection, shadow-only `A3M_DECISION_ENGINE=memory`) |
 | `bc184b1` | V4 Phase 5: offline memory benchmark, locked holdouts, repeated runs, rollout gates and rollback plan |
 | `27be3dd` | Deterministic gateway contract verifier (`verification_completed` evidence), provider model-version metadata, deletion/retention hardening, propensity field |
+| `c60bf85` | Streamed response assembly for deterministic verification (streamed JSON / tool calls / truncation) |
 
 ## Activation status (exact, no overclaiming)
 
@@ -271,6 +272,11 @@ Honest interpretation:
   - JSON-looking content or `response_format` `json_object`/`json_schema` must parse as JSON.
   - Plain free-form text with a normal finish yields **no** verification evidence (never
     a fake “verified success”). Evidence stores contract ids only, never response text.
+  - **Streaming**: `streamFromProvider` assembles streamed text, terminal `finish_reason` and
+    tool calls (OpenAI-style deltas, Anthropic `tool_use`/`input_json_delta`, full-body
+    fallback) strictly for verification, and `streamProviderResponse` runs the same checks.
+    Truncated streams (`finish_reason=length`) and invalid JSON/tool-call payloads become
+    verification failures; plain streamed text stays unverified; nothing is persisted.
   - Verifier identity: `gateway-contract-verifier@1`, kind `schema`, reliability prior 0.9,
     evidence status `validated`.
 - **Model-version metadata**: `ProviderDefinition.modelVersions?: Record<string, string>`
@@ -286,9 +292,9 @@ Honest interpretation:
   randomized traffic. Not used by legacy selection.
 - **Shared cross-process file lock**: `src/utils/fileLock.ts` used by both JSONL stores.
 - **Tests**: `test/gatewayVerifiers.test.ts` (8 tests), plus additions in
-  `test/gatewayHttpMemory.test.ts`, `test/gatewayMemory.test.ts`,
-  `test/episodeStore.test.ts` (JSON verification events, truncation, model version
-  identity, propensity, request deletion, init-time pruning).
+  `test/gatewayHttpMemory.test.ts` (non-streaming and streamed JSON verification,
+  streamed and non-streamed truncation, model version identity), `test/gatewayMemory.test.ts`,
+  `test/episodeStore.test.ts` (propensity, request deletion, init-time pruning).
 
 ## Known remaining risks / gaps
 

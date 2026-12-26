@@ -21,8 +21,11 @@
 - Shared cross-process file lock at `src/utils/fileLock.ts`.
 - Optional validated `propensity` field (0–1) on request records and events for
   future controlled randomized traffic logging (not used by legacy selection).
-- Tests for gateway verifiers, JSON verification events, truncation, model
-  version identity, deletion, propensity and init-time retention pruning.
+- Streamed responses are assembled (OpenAI deltas, Anthropic tool_use/input_json_delta,
+  full-body fallback) strictly for verification, so streamed JSON, tool calls and
+  truncation are verified too; nothing is persisted.
+- Tests for gateway verifiers, JSON verification events (non-streaming + streaming),
+  truncation, model version identity, deletion, propensity and init-time pruning.
 
 ### Added (A3M Router V4, Phase 5: offline evaluation and rollout gates)
 - `src/benchmark/memoryBenchmark.ts`: deterministic synthetic benchmark world
