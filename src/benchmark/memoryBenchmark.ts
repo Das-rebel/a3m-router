@@ -586,6 +586,8 @@ export interface SingleRunOptions {
   explorationRate?: number;
   holdoutFraction?: number;
   splitSeed?: number;
+  /** Include the training episodes used by the hybrid memory policy (diagnostics). */
+  includeEpisodes?: boolean;
 }
 
 export interface SingleRunResult {
@@ -593,6 +595,8 @@ export interface SingleRunResult {
   holdoutIds: string[];
   holdoutHash: string;
   evaluations: Record<MemoryBenchmarkPolicy, PolicyEvaluation>;
+  /** Present only when `includeEpisodes` was requested. */
+  hybridEpisodes?: Episode[];
 }
 
 function evaluatePolicy(
@@ -752,6 +756,7 @@ export function runMemoryBenchmark(
       holdoutIds: split.holdoutIds,
       holdoutHash: split.holdoutHash,
       evaluations,
+      ...(opts.includeEpisodes ? { hybridEpisodes } : {}),
     };
   });
 }
