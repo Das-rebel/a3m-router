@@ -43,9 +43,12 @@
   serve repeat prompts from it.
 - It is not a budget firewall. Spend is tracked and reported; requests are not blocked by a cap.
 - It has no dashboard. `src/server/dashboard.ts` is an unwired reference module — `GET /` returns 404.
-- **Memory-driven routing is not implemented yet.** `HybridMemory`, `MemoryTree` and
-  `ReasoningBank` are SDK building blocks, not yet connected to the gateway request path.
-  The accepted target architecture is [Router Memory V4](docs/ROUTER_MEMORY_ARCHITECTURE.md).
+- **Memory-driven routing is not active in the request path.** The gateway records durable
+  request/attempt memory (privacy-safe features only) and the V4 memory-driven challenger is
+  implemented and tested, but the legacy heuristic router remains the authoritative selector.
+  `HybridMemory`, `MemoryTree` and `ReasoningBank` are separate SDK building blocks. See
+  [Router Memory V4](docs/ROUTER_MEMORY_ARCHITECTURE.md) and the
+  [V4 implementation report](docs/IMPLEMENTATION_REPORT_V4.md).
 
 ---
 
@@ -97,7 +100,7 @@ docker run -p 8787:8787 -e A3M_API_KEY=your-secret -e OPENAI_API_KEY=your-key a3
 | CLI | `npx a3m-router --help` / `--version` | `serve` is the only subcommand |
 | Python SDK | `pip install a3m-router` | async + sync clients, `chat` / `stream_chat` / `models` / `health` |
 | MCP server | `python3 -m pip install './python/mcp-server'` | exposes the gateway as MCP tools |
-| Evaluation harness | `npm run eval:routing` | routing-quality gates under [`eval/`](eval/) |
+| Evaluation harness | `npm run eval:routing` / `npm run eval:memory` | routing-quality gates under [`eval/`](eval/) |
 
 ```python
 from a3m import A3MRouter          # async client (A3MRouterSync for sync code)
@@ -182,6 +185,8 @@ Reproduce them with:
 npm run build
 npm run eval:routing      # quality gate against eval/thresholds.json
 npm run eval:golden       # route snapshot (environment-dependent, see eval/README.md)
+npm run eval:memory       # synthetic memory-policy comparison + rollout gates (see docs/MEMORY_EVALUATION_GATES.md)
+npm run eval:memory -- --memory-dir ~/.a3m-router/memory   # walk-forward evaluation over durable episodes
 ```
 
 Claims that appear in older READMEs or marketing docs — "saves 70–95%", "99.7% cheaper", specific
@@ -198,9 +203,15 @@ models, versions and outcomes. Any fast task-to-model projection will be generat
 memory and remain rebuildable. See the [accepted architecture](docs/ROUTER_MEMORY_ARCHITECTURE.md)
 and [ADR-001](docs/decisions/ADR-001-experience-driven-router.md).
 
-**Current status:** this is the accepted target, not shipped gateway behaviour. The production
-request path still uses the legacy heuristic. The memory components below remain standalone SDK
-building blocks until the integration phases and validation gates are complete.
+**Current status:** the legacy heuristic remains the production selector
+(`A3M_DECISION_ENGINE=legacy` by default). V4 Phases 0-5 are implemented and documented in the
+[V4 implementation report](docs/IMPLEMENTATION_REPORT_V4.md): canonical candidate identity,
+versioned memory events, durable request/attempt memory recorded by the gateway, progressive
+retrieval and evidence aggregation, the memory-driven challenger (logging-only shadow mode via
+`A3M_DECISION_ENGINE=memory`), and offline evaluation gates with a documented rollback plan.
+The offline gates currently do **not** pass on the synthetic benchmark
+(`canaryAllowed=false`, `activationAllowed=false`), so memory-driven selection is not active.
+The separate memory components below remain standalone SDK building blocks.
 
 ### Existing adaptive-memory SDK
 

@@ -200,3 +200,115 @@ export {
   EFFORT_MAX,
 } from './routing/ecosystemRouter';
 export type { EcosystemConfig, Scored } from './routing/ecosystemRouter';
+
+// ============================================================
+// ROUTER MEMORY V4 (Phase 0-5: correctness, durable episodes, retrieval,
+// memory-driven challenger, offline evaluation gates)
+// ============================================================
+export {
+  CANDIDATE_IDENTITY_SCHEMA_VERSION,
+  UNKNOWN_MODEL_VERSION,
+  candidateIdentity,
+  parseCandidateIdentity,
+  isCandidateIdentity,
+  sameCandidate,
+  normalizeModelVersion,
+} from './identity/candidateIdentity';
+export type { CandidateIdentity } from './identity/candidateIdentity';
+
+export {
+  LEDGER_SCHEMA_VERSION,
+  LEGACY_EVENT_SCHEMA_VERSION,
+  LEARNING_EVENT_SCHEMA_VERSION,
+  LEDGER_EVENT_TYPES,
+  validateLearningEvent,
+  eventSchemaVersionOf,
+  migrateLearningEvent,
+  exportLedger,
+  importLedger,
+  migrateLedgerPayload,
+  InMemoryLedger,
+  JsonlFileLedger,
+} from './learning/eventLedger';
+export type { LearningEvent, LedgerEventType, LedgerStore } from './learning/eventLedger';
+
+export {
+  EPISODE_SCHEMA_VERSION,
+  REQUEST_RECORD_SCHEMA_VERSION,
+  ATTEMPT_RECORD_SCHEMA_VERSION,
+  InMemoryEpisodeStore,
+  JsonlEpisodeStore,
+  validateRequestRecord,
+  validateAttemptRecord,
+} from './learning/episodeStore';
+export type { RequestRecord, AttemptRecord, Episode, EpisodeStore } from './learning/episodeStore';
+
+export {
+  createMemoryStore,
+  GatewayMemory,
+  SqliteMemoryStore,
+  JsonlMemoryStore,
+  InMemoryMemoryStore,
+  getGatewayMemory,
+  loadMemoryConfig,
+} from './learning/durableMemory';
+export type { MemoryStore, MemoryConfig } from './learning/durableMemory';
+
+export { deriveTaskSignature, detectTaskIntent, detectTaskLanguage } from './learning/taskSignature';
+export type { TaskSignature } from './learning/taskSignature';
+
+export {
+  retrieveEpisodes,
+  aggregateScopedEvidence,
+  evidenceForTask,
+  signatureTerms,
+  structuralKey,
+  lexicalSimilarity,
+  fuzzySimilarity,
+} from './learning/retrieval';
+export type {
+  RetrievalQuery,
+  RetrievalResult,
+  CandidateEvidence,
+  EvidenceAggregation,
+} from './learning/retrieval';
+
+export {
+  selectWithMemoryChallenger,
+  buildCapabilityProjection,
+  betaEstimate,
+  DEFAULT_CHALLENGER_CONSTRAINTS,
+  MEMORY_CHALLENGER_SCHEMA_VERSION,
+} from './learning/memoryChallenger';
+export type {
+  MemoryChallengerCandidate,
+  MemoryChallengerDecision,
+  ChallengerConstraints,
+} from './learning/memoryChallenger';
+
+export {
+  verifyGatewayResponse,
+  evaluateGatewayContracts,
+  gatewayContractVerifier,
+  extractRequestedToolNames,
+  GATEWAY_CONTRACT_VERIFIER_ID,
+  GATEWAY_CONTRACT_VERIFIER_VERSION,
+} from './evaluation/gatewayVerifiers';
+
+export {
+  createMemoryBenchmarkWorld,
+  splitHoldout,
+  runMemoryBenchmark,
+  runMemoryBenchmarkSuite,
+  evaluateRolloutGates,
+  evaluateObservedMemoryEpisodes,
+  formatMemoryBenchmarkReport,
+  formatObservedMemoryReport,
+  DEFAULT_ROLLOUT_GATES,
+  MEMORY_BENCHMARK_POLICIES,
+} from './benchmark/memoryBenchmark';
+export type {
+  MemoryBenchmarkSuiteResult,
+  RolloutGateResult,
+  ObservedMemoryEvaluation,
+} from './benchmark/memoryBenchmark';
