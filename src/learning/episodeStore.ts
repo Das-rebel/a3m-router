@@ -55,6 +55,7 @@ import {
 } from './eventLedger';
 import type { VerifierKind } from '../evaluation/verifierRegistry';
 import type { TaskSignature } from './taskSignature';
+import { TASK_INTENTS, TASK_LANGUAGES } from './taskSignature';
 
 export const EPISODE_SCHEMA_VERSION = 'episodes-v1';
 export const REQUEST_RECORD_SCHEMA_VERSION = 'episode-request-v1';
@@ -183,6 +184,12 @@ export function validateRequestRecord(r: unknown): string[] {
     if (!isNonEmptyString(sig.taskFingerprint)) errors.push('taskSignature.taskFingerprint');
     if (sig.taskNiche == null || typeof sig.taskNiche !== 'object' || Array.isArray(sig.taskNiche)) {
       errors.push('taskSignature.taskNiche');
+    }
+    if (sig.intent != null && !(TASK_INTENTS as readonly unknown[]).includes(sig.intent)) {
+      errors.push('taskSignature.intent');
+    }
+    if (sig.language != null && !(TASK_LANGUAGES as readonly unknown[]).includes(sig.language)) {
+      errors.push('taskSignature.language');
     }
   }
 
