@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added (V4 Phase 5b: walk-forward evaluation over real durable memory)
+- `evaluateObservedMemoryEpisodes` / `formatObservedMemoryReport` in
+  `src/benchmark/memoryBenchmark.ts`: chronological train/holdout split of
+  durable episodes with a locked holdout hash, evaluates structured/hybrid
+  memory policies from training episodes only, and accounts for selection bias:
+  a selection of a different candidate than recorded is reported as
+  `unobservedSelections` (never counted as a failure), while a backoff to legacy
+  inherits the recorded outcome. `counterfactualAvailable` is always false.
+- `npm run eval:memory -- --memory-dir <dir>` (or `A3M_MEMORY_EVAL_DIR`) runs the
+  real-memory mode and writes `eval/results/memory_observed_latest.json`; the
+  default remains the synthetic controlled comparison.
+- `test/observedMemoryEval.test.ts`: chronological split, holdout hash,
+  observed/unobserved accounting, unverified tasks excluded from the verified
+  rate, deterministic order independence, SQLite round-trip.
+
 ### Added (V4 Phase 2c: deterministic gateway verification + identity/retention hardening)
 - `src/evaluation/gatewayVerifiers.ts`: deterministic contract verification
   for gateway responses — `finish_reason` length/max_tokens = truncated

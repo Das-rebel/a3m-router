@@ -16,6 +16,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `bc184b1` | V4 Phase 5: offline memory benchmark, locked holdouts, repeated runs, rollout gates and rollback plan |
 | `27be3dd` | Deterministic gateway contract verifier (`verification_completed` evidence), provider model-version metadata, deletion/retention hardening, propensity field |
 | `c60bf85` | Streamed response assembly for deterministic verification (streamed JSON / tool calls / truncation) |
+| `aa7fb5c` | Walk-forward evaluation over real durable memory episodes (selection bias explicit, unobserved != failure) |
 
 ## Activation status (exact, no overclaiming)
 
@@ -45,7 +46,7 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 39 passed (39); Tests 627 passed (627)
+npx vitest run tests/ test/  -> Test Files 40 passed (40); Tests 631 passed (631)
 npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.6875 vs global_baseline 0.8100); report written to eval/results/memory_latest.json
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
@@ -296,11 +297,30 @@ Honest interpretation:
   streamed and non-streamed truncation, model version identity), `test/gatewayMemory.test.ts`,
   `test/episodeStore.test.ts` (propensity, request deletion, init-time pruning).
 
+## Walk-forward evaluation over real durable memory (commit `aa7fb5c`)
+
+- `evaluateObservedMemoryEpisodes` in `src/benchmark/memoryBenchmark.ts`:
+  chronological train/holdout split of durable episodes with a locked holdout hash.
+  Memory policies are evaluated using only training episodes; the holdout is never
+  used to build memory.
+- **Selection bias is explicit**: if a policy selects a candidate different from
+  the recorded candidate, the outcome is unknown and is reported as
+  `unobservedSelections` — never counted as a failure. If the policy backs off to
+  legacy, the recorded outcome is inherited. `counterfactualAvailable` is always
+  `false`.
+- `npm run eval:memory -- --memory-dir <dir>` (or `A3M_MEMORY_EVAL_DIR`) runs
+  this mode against a durable memory directory and writes
+  `eval/results/memory_observed_latest.json`; the default remains the synthetic
+  controlled comparison.
+- Verified with `test/observedMemoryEval.test.ts` (4 tests): chronological split,
+  stable holdout hash, observed/unobserved accounting, unverified tasks excluded
+  from the verified rate, deterministic order independence, SQLite round-trip.
+
 ## Known remaining risks / gaps
 
 1. Real-world verification is still limited: deterministic contracts (JSON/tool-call
-   structure/truncation) are verified; free-form correctness needs an independent verifier
-   (not yet wired). Streaming responses are not verified yet (no assembled content).
+   structure/truncation) are verified (non-streaming and streaming); free-form
+   correctness needs an independent verifier (not yet wired).
 2. Model version metadata is supported via `provider.modelVersions` but none of the default
    provider registrations configure it yet, so records still show `unknown` unless set.
 3. The offline benchmark world is synthetic; it is not evidence about real model quality.
