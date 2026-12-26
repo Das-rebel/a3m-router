@@ -12,13 +12,17 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `65be8e9` | V4 Phase 0–1: audit, canonical candidate identity, versioned event schema/validation, request/attempt lifecycle separation, verifier reliability/provenance, evidence status handling, CI covers `tests/` and `test/` |
 | `99e704e` | V4 Phase 2: durable episodic memory (SQLite via built-in `node:sqlite`, WAL, JSONL fallback), task signature, gateway lifecycle instrumentation, retention/deletion, multi-process tests |
 | `85a5a09` | V4 Phase 3: progressive retrieval (exact/structured/lexical/fuzzy), temporal filtering, diversity-aware dedup, scoped evidence aggregation, contradiction/staleness/supersession handling |
+| `0b8c277` | V4 Phase 4: memory-driven routing challenger (constraints, separate dimensional estimates, cost per verified success objective, capability projection, shadow-only `A3M_DECISION_ENGINE=memory`) |
 
 ## Activation status (exact, no overclaiming)
 
 - **Production routing remains the legacy heuristic router.** `A3M_DECISION_ENGINE`
   defaults to `legacy`; `routeQuery` returns the legacy decision untouched.
-- **Memory-driven selection is NOT live.** The memory-driven challenger (Phase 4) does
-  not exist yet; shadow mode only records a recommendation.
+- **Memory-driven selection is NOT live.** The Phase 4 challenger
+  (`selectWithMemoryChallenger`) exists and is tested, but it is only reachable
+  through the logging-only `A3M_DECISION_ENGINE=memory` mode, which records its
+  recommendation and still returns the legacy decision. `activated: false` is
+  part of every challenger decision.
 - **Durable request/attempt recording IS now wired into the HTTP gateway**
   (`proxyServer.ts` + chat/completions handlers). It records memory but never changes
   selection. It is enabled by default outside `NODE_ENV=test`, configurable via
@@ -26,8 +30,10 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
   `A3M_MEMORY_RETENTION_DAYS`.
 - **Retrieval and evidence aggregation (Phase 3) IS implemented as a library**
   (`src/learning/retrieval.ts`) with tests; it is **not** wired into production
-  selection. Memory-driven challenger (Phase 4) and offline evaluation gates
-  (Phase 5) are NOT implemented.
+  selection.
+- **Memory-driven challenger (Phase 4) IS implemented** (`src/learning/memoryChallenger.ts`)
+  and can be evaluated in shadow mode (`A3M_DECISION_ENGINE=memory`, sink via
+  `A3M_CHALLENGER_LOG`). **Offline evaluation gates (Phase 5) are NOT implemented.**
 
 ## Verified test commands and results
 
@@ -35,8 +41,9 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 35 passed (35); Tests 585 passed (585)
-npx vitest run                -> Test Files 41 passed (41); Tests 794 passed | 2 skipped (796)
+npx vitest run tests/ test/  -> Test Files 37 passed (37); Tests 601 passed (601)
+npx vitest run                -> fails only in pre-existing wall-clock benchmark test-council/3-performance-tests.test.ts
+                                  ('CostTracker record' 3.1ms vs <1ms under load); no cost/test-council files changed by this branch
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
 ```
@@ -154,6 +161,55 @@ git diff --check             -> clean
 - Modified `src/learning/episodeStore.ts` (validate optional intent/language)
 - Modified `CHANGELOG.md`, `docs/IMPLEMENTATION_REPORT_V4.md`
 
+## What Phase 4 established
+
+`src/learning/memoryChallenger.ts` + `src/routing/memoryChallengerShadow.ts`:
+
+- **Hard eligibility / safety constraints**: candidate identity validity,
+  availability, required tool support, multimodal support, context window,
+  high-risk unresolved contradictions, budget ceiling, optional known-cost
+  requirement.
+- **Derive task signature** and **retrieve episodes + evidence** through Phase 3
+  (`evidenceForTask`).
+- **Separate dimensional estimates** with uncertainty (Beta(1,1) prior,
+  approximate 90% bounds via `betaEstimate`):
+  - verified quality (weighted by verifier reliability),
+  - transport reliability,
+  - response usability,
+  - cost (observed mean or catalog estimate from per-1k pricing,
+    otherwise explicitly unknown),
+  - latency (samples, mean, p50, p95).
+- **Selection objective**: lowest expected
+  `cost per independently verified successful task` =
+  `expectedCostUsd / (transportPoint * usabilityPoint * qualityPoint)`,
+  subject to the hard constraints. Deterministic tie-break on lower-bound
+  quality, transport reliability and candidate id.
+- **Decision explanation**: plain-language reasons per candidate, exclusion
+  reasons, fallback order, `semantic retrieval: not_implemented`,
+  `production activation: false`.
+- **Backoff**: when no candidate is eligible (including empty memory), returns
+  `selectedCandidate: null`, `backoff.shouldUseLegacy: true`.
+- **Derived capability projection** (`buildCapabilityProjection`): rebuildable
+  from episodes, deterministic regardless of episode order, includes provenance.
+- **Shadow-only rollout**: `A3M_DECISION_ENGINE=memory` computes the challenger
+  and records it via `recordMemoryChallengerShadow` (in-memory or
+  `A3M_CHALLENGER_LOG` JSONL) while `routeQuery` returns the legacy decision
+  unchanged. Unknown mode values still fail safe to `legacy`.
+
+## Files added / changed in Phase 4
+
+- Added `src/learning/memoryChallenger.ts`
+- Added `src/routing/memoryChallengerShadow.ts`
+- Added `test/memoryChallenger.test.ts`
+- Added `test/memoryChallengerShadow.test.ts`
+- Modified `src/routing/shadowDecision.ts` (`memory` engine mode,
+  `shadowCandidateModel` export, optional cost fields)
+- Modified `src/routing/advancedRouter.ts` (memory-mode shadow branch; legacy
+  decision always returned)
+- Modified `src/learning/retrieval.ts` (verification weight/score sums for the
+  challenger's uncertainty estimates; sorted provenance for determinism)
+- Modified `docs/CONFIGURATION.md`, `CHANGELOG.md`, this report
+
 ## Known remaining risks / gaps
 
 1. Model version metadata is not exposed by the gateway yet: attempts record
@@ -167,10 +223,14 @@ git diff --check             -> clean
 
 ## Next smallest steps
 
-1. Phase 3: multidimensional retrieval (exact fingerprint match first, then lexical)
-   and scoped evidence aggregation over `RequestRecord`/`AttemptRecord`/events.
-2. Phase 4: memory-driven challenger behind the existing `A3M_DECISION_ENGINE` flag
-   (default stays `legacy`), with separate estimates for verified quality, transport
-   reliability, usability, cost and latency.
-3. Phase 5: offline benchmark harness comparing legacy vs global-model vs
-   structured-memory vs hybrid-memory challengers, with locked holdouts.
+1. Phase 5: offline benchmark harness comparing legacy vs global-model baseline vs
+   structured-memory challenger vs hybrid-memory challenger on locked holdouts with
+   repeated runs and independently verified outcomes; account for selection bias
+   (only selected candidates produce outcomes; use all-candidate offline evaluation
+   and propensity logging for any randomized traffic).
+2. Wire a deterministic production verifier into the gateway path so real attempts
+   produce `verification_completed` evidence, not only transport/usability.
+3. Expose real model-version metadata in provider profiles so candidate identities
+   stop using the explicit `unknown` placeholder.
+4. Add retention pruning on a periodic schedule (currently startup + explicit calls)
+   and a PostgreSQL memory adapter when multiple gateway instances are deployed.
