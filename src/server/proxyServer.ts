@@ -618,7 +618,13 @@ async function streamFromProvider(
       res.write(`data: ${JSON.stringify(doneChunk)}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
-      return { ok: true, committed: true };
+      return {
+        ok: true,
+        committed: true,
+        content: result.content,
+        finishReason: "stop",
+        toolCalls: result.tool_calls,
+      };
     }
 
     // Build request body
@@ -679,17 +685,20 @@ async function streamFromProvider(
     if (!resp.body) {
       // No streaming body available; fall back to reading full response
       const text = await resp.text();
+      let assembled = text;
+      let assembledToolCalls: any[] | undefined;
       try {
         const data = JSON.parse(text);
-        const content = providerId === "anthropic"
+        assembled = providerId === "anthropic"
           ? (data.content?.map((c: any) => c.text).join("") || "")
           : (data.choices?.[0]?.message?.content || text);
+        assembledToolCalls = data.choices?.[0]?.message?.tool_calls;
         const chunk = {
           id: requestId,
           object: "chat.completion.chunk",
           created: Math.floor(Date.now() / 1000),
           model,
-          choices: [{ index: 0, delta: { content }, finish_reason: null }],
+          choices: [{ index: 0, delta: { content: assembled }, finish_reason: null }],
         };
         res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       } catch {
@@ -712,7 +721,13 @@ async function streamFromProvider(
       res.write(`data: ${JSON.stringify(doneChunk)}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
-      return { ok: true, committed: true };
+      return {
+        ok: true,
+        committed: true,
+        content: assembled,
+        finishReason: "stop",
+        toolCalls: assembledToolCalls,
+      };
     }
 
     // Stream the response through
@@ -810,6 +825,25 @@ async function streamFromProvider(
               }];
             }
 
+            // Accumulate assembled content / tool calls / finish reason for
+            // deterministic verification only (never persisted or logged).
+            for (const ch of normalizedChunk.choices || []) {
+              if (typeof ch?.delta?.content === "string") assembledContent += ch.delta.content;
+              if (ch?.finish_reason) finishReason = ch.finish_reason;
+            }
+            const deltaToolCalls = parsed.choices?.[0]?.delta?.tool_calls;
+            if (Array.isArray(deltaToolCalls)) {
+              for (const tc of deltaToolCalls) {
+                const idx = typeof tc.index === "number" ? tc.index : 0;
+                const cur = toolCallParts.get(idx) ?? { name: "", arguments: "" };
+                if (tc.id) cur.id = tc.id;
+                if (tc.type) cur.type = tc.type;
+                if (typeof tc.function?.name === "string") cur.name += tc.function.name;
+                if (typeof tc.function?.arguments === "string") cur.arguments += tc.function.arguments;
+                toolCallParts.set(idx, cur);
+              }
+            }
+
             res.write(`data: ${JSON.stringify(normalizedChunk)}\n\n`);
           } catch {
             // Non-JSON data — relay as content
@@ -829,7 +863,23 @@ async function streamFromProvider(
     // Ensure [DONE] is sent
     res.write("data: [DONE]\n\n");
     res.end();
-    return { ok: true, committed: true };
+    const assembledToolCalls =
+      toolCallParts.size > 0
+        ? [...toolCallParts.entries()]
+            .sort(([a], [b]) => a - b)
+            .map(([, tc]) => ({
+              id: tc.id,
+              type: tc.type ?? "function",
+              function: { name: tc.name, arguments: tc.arguments },
+            }))
+        : undefined;
+    return {
+      ok: true,
+      committed: true,
+      content: assembledContent,
+      finishReason,
+      toolCalls: assembledToolCalls,
+    };
   } catch (err: any) {
     if (res.headersSent) {
       // The stream already started — report with the documented SSE error

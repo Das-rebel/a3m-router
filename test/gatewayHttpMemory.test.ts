@@ -371,6 +371,168 @@ describe('HTTP gateway -> durable memory', () => {
     expect(mem.events()).toHaveLength(0);
   });
 
+  it('aggregates streamed JSON chunks for deterministic verification without storing content', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    vi.stubGlobal('fetch', vi.fn(async () => sseChunks(['{"answer":', '42}'])));
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+
+    const res = await request(
+      port,
+      JSON.stringify({
+        model: `${TEST_PROVIDER_ID}/mem-model`,
+        messages: [{ role: 'user', content: 'give me json' }],
+        stream: true,
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toContain('[DONE]');
+
+    const mem = getGatewayMemory()!;
+    const att = mem.episodes()[0].attempts[0];
+    expect(att.transportOutcome).toBe('success');
+    expect(att.responseUsability).toBe('usable');
+    expect(att.verification).toMatchObject({
+      outcome: 'success',
+      verifierId: 'gateway-contract-verifier',
+      evidenceProvenance: 'gateway://contract/json',
+    });
+    expect(JSON.stringify(mem.episodes())).not.toContain('answer');
+  });
+
+  it('records a streamed truncation as a verification failure', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    vi.stubGlobal('fetch', vi.fn(async () => sseChunks(['partial'], 'length')));
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+
+    const res = await request(
+      port,
+      JSON.stringify({
+        model: `${TEST_PROVIDER_ID}/mem-model`,
+        messages: [{ role: 'user', content: 'long answer' }],
+        stream: true,
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const mem = getGatewayMemory()!;
+    const att = mem.episodes()[0].attempts[0];
+    expect(att.transportOutcome).toBe('success');
+    expect(att.verification).toMatchObject({
+      outcome: 'failure',
+      verifierScore: 0.2,
+      evidenceProvenance: 'gateway://contract/finish_reason',
+    });
+  });
+
+  it('verifies streamed tool-call deltas (name + assembled JSON arguments)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    const encoder = new TextEncoder();
+    const frames = [
+      {
+        id: 's1',
+        object: 'chat.completion.chunk',
+        model: 'mem-model',
+        choices: [
+          {
+            index: 0,
+            delta: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_1',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: '{"city":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 's1',
+        object: 'chat.completion.chunk',
+        model: 'mem-model',
+        choices: [
+          {
+            index: 0,
+            delta: { tool_calls: [{ index: 0, function: { arguments: '\"Pune\"}' } }] },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 's1',
+        object: 'chat.completion.chunk',
+        model: 'mem-model',
+        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      },
+    ];
+    const body = [
+      ...frames.map((f) => `data: ${JSON.stringify(f)}\n\n`),
+      'data: [DONE]\n\n',
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const f of body) controller.enqueue(encoder.encode(f));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
+        });
+      })
+    );
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+
+    const res = await request(
+      port,
+      JSON.stringify({
+        model: `${TEST_PROVIDER_ID}/mem-model`,
+        messages: [{ role: 'user', content: 'what is the weather in Pune?' }],
+        tools: [
+          {
+            type: 'function',
+            function: {
+              name: 'get_weather',
+              parameters: { type: 'object', properties: { city: { type: 'string' } } },
+            },
+          },
+        ],
+        stream: true,
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const mem = getGatewayMemory()!;
+    const att = mem.episodes()[0].attempts[0];
+    expect(att.verification).toMatchObject({
+      outcome: 'success',
+      evidenceProvenance: 'gateway://contract/tool_call',
+    });
+    expect(JSON.stringify(mem.episodes())).not.toContain('Pune');
+  });
+
   it('a streamed HTTP request records the stream terminal state', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
     tempDirs.push(dir);

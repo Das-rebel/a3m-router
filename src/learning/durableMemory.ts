@@ -705,15 +705,7 @@ export class GatewayMemory {
       this.store.appendRequest(record);
 
       const selected = input.selectedCandidate
-        ? (() => {
-            const [pm, version] = input.selectedCandidate!.split('@');
-            const slash = pm.indexOf('/');
-            return {
-              provider: pm.slice(0, slash),
-              model: pm.slice(slash + 1),
-              modelVersion: version,
-            };
-          })()
+        ? parseIdentitySafe(input.selectedCandidate)
         : null;
 
       this.appendEvent(
