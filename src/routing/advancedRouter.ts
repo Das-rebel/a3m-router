@@ -343,7 +343,7 @@ function getModelProfiles(): Record<string, ModelProfile> {
 }
 
 // Manual cache invalidation (call if provider config changes)
-function invalidateProfileCache(): void {
+export function invalidateProfileCache(): void {
   cachedProfiles = null;
   cacheTimestamp = 0;
 }

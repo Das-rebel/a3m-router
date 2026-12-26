@@ -81,6 +81,10 @@ export interface ChallengerConstraints {
   excludeContradictoryOnHighRisk?: boolean;
   /** Hard requirement that the cost of a candidate is known. */
   requireKnownCost?: boolean;
+  /** Retrieval stage thresholds (Phase 3). Setting both > 1 restricts to exact/structured matches. */
+  lexicalThreshold?: number;
+  fuzzyThreshold?: number;
+  nearDuplicateThreshold?: number;
 }
 
 export const DEFAULT_CHALLENGER_CONSTRAINTS = {
@@ -363,6 +367,9 @@ export function selectWithMemoryChallenger(input: MemoryChallengerInput): Memory
     taskSignature: signature,
     nowMs,
     maxAgeMs: c.maxAgeMs,
+    lexicalThreshold: c.lexicalThreshold,
+    fuzzyThreshold: c.fuzzyThreshold,
+    nearDuplicateThreshold: c.nearDuplicateThreshold,
   };
   const retrieval = retrieveEpisodes(input.episodes, retrievalQuery);
   const scopedEpisodes = retrieval.selected.map((m) => ({

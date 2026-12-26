@@ -29,7 +29,8 @@
     "eval:report": "node eval/generate_report.js",
     "eval:latency": "node eval/measure_latency.js",
     "eval:all": "npm run eval:routing && npm run eval:golden && npm run eval:faults && npm run eval:shadow && npm run eval:report",
-    "test:legacy": "node test.js && node test/provider-test.js"
+    "test:legacy": "node test.js && node test/provider-test.js",
+    "eval:memory": "node eval/run_memory_eval.js"
   },
   "keywords": [
     "llm-router",
