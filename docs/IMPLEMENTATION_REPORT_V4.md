@@ -17,6 +17,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `27be3dd` | Deterministic gateway contract verifier (`verification_completed` evidence), provider model-version metadata, deletion/retention hardening, propensity field |
 | `c60bf85` | Streamed response assembly for deterministic verification (streamed JSON / tool calls / truncation) |
 | `aa7fb5c` | Walk-forward evaluation over real durable memory episodes (selection bias explicit, unobserved != failure) |
+| `358b1da` | Import V4 architecture direction docs from PR #67 branch (docs only; PR #67 not merged) |
 
 ## Activation status (exact, no overclaiming)
 
