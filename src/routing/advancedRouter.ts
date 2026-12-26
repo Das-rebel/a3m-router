@@ -16,7 +16,10 @@ import { estimateCost, countTokens } from "../utils/tokenUtils";
 import { logScaleCostScore } from "../utils/costUtils";
 import { quickselectTopK, selectTop } from "../utils/sorting";
 import { globalEcosystemRouter } from "./ecosystemRouter";
-import { decisionEngineMode, recordShadow, shadowCandidateIdentity, type ShadowCandidateInput } from "./shadowDecision";
+import { decisionEngineMode, recordShadow, shadowCandidateIdentity, shadowCandidateModel, type ShadowCandidateInput } from "./shadowDecision";
+import { recordMemoryChallengerShadow } from "./memoryChallengerShadow";
+import { getGatewayMemory } from "../learning/durableMemory";
+import type { MemoryChallengerCandidate } from "../learning/memoryChallenger";
 
 // ============================================================
 // ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
@@ -1288,16 +1291,19 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
 // ============================================================
 
 let _shadowSeq = 0;
+let _memorySeq = 0;
 
 /**
  * Public entry point. The legacy heuristic remains authoritative in EVERY
- * rollout mode; `shadow` only records what the adaptive policy would pick.
- * The legacy decision object is returned untouched, so experimental routing
- * can never change the selected model here.
+ * rollout mode; `shadow` records what the Monte-Carlo adaptive policy would
+ * pick, `memory` records what the memory-driven challenger would pick. The
+ * legacy decision object is returned untouched, so experimental routing can
+ * never change the selected model here.
  */
 export function routeQuery(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
   const decision = routeQueryLegacy(prompt, available_models, budget_multiplier);
-  if (decisionEngineMode() === 'shadow') {
+  const engineMode = decisionEngineMode();
+  if (engineMode === 'shadow') {
     const profiles = getModelProfiles();
     const ids = available_models ?? Object.keys(profiles);
     const candidates: ShadowCandidateInput[] = ids
@@ -1324,6 +1330,48 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
       candidates,
       nowMs: Date.now(),
     });
+  } else if (engineMode === 'memory') {
+    // Memory-backed shadow policy: record the challenger recommendation; the
+    // legacy decision is still returned unchanged. Never throws into routing.
+    try {
+      const profiles = getModelProfiles();
+      const ids = available_models ?? Object.keys(profiles);
+      const candidates: MemoryChallengerCandidate[] = [];
+      const byLegacyId = new Map<string, MemoryChallengerCandidate>();
+      for (const id of ids) {
+        const p = profiles[id];
+        if (!p) continue;
+        const input = { id, provider: p.provider, modelVersion: 'unknown' };
+        const cand: MemoryChallengerCandidate = {
+          candidateId: shadowCandidateIdentity(input),
+          provider: p.provider,
+          model: shadowCandidateModel(input),
+          modelVersion: 'unknown',
+          available: true,
+          maxContextTokens: p.context_window,
+          supportsTools: true,
+          supportsMultimodal: p.supports_multimodal,
+          supportsStreaming: true,
+          costPer1kInputUsd: p.cost_per_1k_input,
+          costPer1kOutputUsd: p.cost_per_1k_output,
+          latencyMsHint: p.latency_ms,
+        };
+        candidates.push(cand);
+        byLegacyId.set(id, cand);
+      }
+      const legacyInput = decision.primary_model ? byLegacyId.get(decision.primary_model) : undefined;
+      const mem = getGatewayMemory();
+      recordMemoryChallengerShadow({
+        requestId: `memory-${Date.now()}-${++_memorySeq}`,
+        prompt,
+        legacyCandidateId: legacyInput ? legacyInput.candidateId : decision.primary_model,
+        candidates,
+        episodes: mem ? mem.episodes() : [],
+        nowMs: Date.now(),
+      });
+    } catch {
+      /* shadow must never fail routing */
+    }
   }
   return decision;
 }

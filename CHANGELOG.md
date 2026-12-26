@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added (A3M Router V4, Phase 4: memory-driven routing challenger)
+- `src/learning/memoryChallenger.ts`: pure, deterministic memory-driven
+  challenger (`selectWithMemoryChallenger`) implementing the request flow:
+  hard eligibility/safety constraints (availability, tools, context window,
+  high-risk contradictions, budget, known-cost requirement), task signature,
+  retrieval + evidence aggregation, separate estimates for verified quality,
+  transport reliability, usability, cost and latency (Beta(1,1)-prior means with
+  approximate 90% lower/upper bounds), and selection by lowest expected cost per
+  independently verified successful task. No single aggregate utility score.
+- `buildCapabilityProjection`: derived, rebuildable capability projection from
+  durable episodes, with provenance.
+- `src/routing/memoryChallengerShadow.ts` + `A3M_DECISION_ENGINE=memory`:
+  logs the challenger recommendation while `routeQuery` still returns the
+  legacy decision untouched. `A3M_CHALLENGER_LOG` selects a JSONL sink.
+- `test/memoryChallenger.test.ts` and `test/memoryChallengerShadow.test.ts`:
+  16 tests for eligibility, selection objective, dimensional separation,
+  version isolation, unknown cost, capability projection and shadow mode.
+
 ### Added (A3M Router V4, Phase 3: evidence and retrieval)
 - `src/learning/retrieval.ts`: progressive retrieval over durable episodes:
   1) structured exact match on task fingerprint, then on structural task

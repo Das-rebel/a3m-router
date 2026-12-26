@@ -24,15 +24,20 @@ import {
   type ShadowSink,
 } from '../decision/shadowRecorder';
 
-export type DecisionEngineMode = 'legacy' | 'shadow' | 'canary' | 'adaptive';
+export type DecisionEngineMode = 'legacy' | 'shadow' | 'memory' | 'canary' | 'adaptive';
 
 /**
  * Validated rollout mode. Unknown or malformed values fail SAFE to legacy, so a
  * typo can never enable experimental routing.
+ *
+ * - `legacy`: production default, heuristic router.
+ * - `shadow`: records the Monte-Carlo adaptive recommendation; legacy returned.
+ * - `memory`: records the memory-driven challenger recommendation; legacy returned.
+ * - `canary` / `adaptive`: reserved (not implemented as selection modes).
  */
 export function decisionEngineMode(env: NodeJS.ProcessEnv = process.env): DecisionEngineMode {
   const raw = (env.A3M_DECISION_ENGINE ?? 'legacy').trim().toLowerCase();
-  if (raw === 'shadow' || raw === 'canary' || raw === 'adaptive') return raw;
+  if (raw === 'shadow' || raw === 'memory' || raw === 'canary' || raw === 'adaptive') return raw;
   return 'legacy';
 }
 
@@ -43,8 +48,8 @@ export interface ShadowCandidateInput {
   /** Model name; derived from `id` when omitted. */
   model?: string;
   modelVersion?: string;
-  costPer1kInputUsd: number;
-  costPer1kOutputUsd: number;
+  costPer1kInputUsd?: number;
+  costPer1kOutputUsd?: number;
   latencyMs?: number;
 }
 
@@ -74,7 +79,7 @@ export function getShadowSink(): ShadowSink {
   return sink;
 }
 
-function shadowCandidateModel(c: ShadowCandidateInput): string {
+export function shadowCandidateModel(c: ShadowCandidateInput): string {
   if (c.model && c.model.trim()) return c.model.trim();
   const prefix = `${c.provider}/`;
   return c.id.startsWith(prefix) ? c.id.slice(prefix.length) : c.id;
@@ -99,8 +104,8 @@ function toCandidate(c: ShadowCandidateInput): Candidate {
     provider: c.provider,
     model: shadowCandidateModel(c),
     modelVersion: c.modelVersion?.trim() || UNKNOWN_MODEL_VERSION,
-    costPer1kInputUsd: c.costPer1kInputUsd,
-    costPer1kOutputUsd: c.costPer1kOutputUsd,
+    costPer1kInputUsd: c.costPer1kInputUsd ?? 0,
+    costPer1kOutputUsd: c.costPer1kOutputUsd ?? 0,
     available: true,
   };
 }

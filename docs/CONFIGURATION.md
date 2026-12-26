@@ -94,8 +94,9 @@ Entries with a `providers` key override or add provider definitions:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `A3M_ECOSYSTEM_ROUTING` | off | `1` enables the flag-gated ecosystem router (`src/routing/ecosystemRouter.ts`: adaptive limiter control, pheromone memory, EXP3 mixing) |
-| `A3M_DECISION_ENGINE` | `legacy` | Rollout mode: `legacy` \| `shadow` \| `canary` \| `adaptive`. Unknown values fail safe to `legacy`. In `shadow`, the adaptive policy is recorded but the legacy selection is returned unchanged (`src/routing/shadowDecision.ts`) |
+| `A3M_DECISION_ENGINE` | `legacy` | Rollout mode: `legacy` \| `shadow` \| `memory` \| `canary` \| `adaptive`. Unknown values fail safe to `legacy`. In `shadow`, the Monte-Carlo adaptive policy is recorded but the legacy selection is returned unchanged (`src/routing/shadowDecision.ts`). In `memory`, the memory-driven challenger is evaluated and recorded while the legacy selection is still returned unchanged (`src/routing/memoryChallengerShadow.ts`). Both are logging-only and never change the selected model |
 | `A3M_SHADOW_LOG` | unset | File path for shadow-decision JSONL records. Unset keeps them in memory only |
+| `A3M_CHALLENGER_LOG` | unset | File path for memory-challenger shadow JSONL records (`A3M_DECISION_ENGINE=memory`). Unset keeps them in memory only |
 
 ## Durable memory (V4 Phase 2)
 

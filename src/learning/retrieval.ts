@@ -326,12 +326,17 @@ export interface CandidateEvidence {
   /** Independently verified quality dimension. */
   verification: {
     verdicts: number;
+    scoredVerdicts: number;
     success: number;
     partial: number;
     failure: number;
     unverified: number;
     meanScore: number | null;
     weightedMeanScore: number | null;
+    /** Sum of verifier reliability weights over scored verdicts. */
+    weightSum: number;
+    /** Sum of score * weight over scored verdicts. */
+    weightedScoreSum: number;
     verifierIds: string[];
   };
 
@@ -414,12 +419,15 @@ function emptyCandidateEvidence(candidateId: string): CandidateEvidence {
     usability: { usable: 0, empty: 0, malformed: 0, toolCall: 0, unrated: 0, usableRate: null },
     verification: {
       verdicts: 0,
+      scoredVerdicts: 0,
       success: 0,
       partial: 0,
       failure: 0,
       unverified: 0,
       meanScore: null,
       weightedMeanScore: null,
+      weightSum: 0,
+      weightedScoreSum: 0,
       verifierIds: [],
     },
     cost: { samples: 0, totalUsd: 0, meanUsd: null },
@@ -566,6 +574,9 @@ export function aggregateScopedEvidence(
           scoreSums[att.candidateId].sumWeighted += score * weight;
           scoreSums[att.candidateId].sumWeight += weight;
           scoreSums[att.candidateId].n++;
+          ev.verification.scoredVerdicts++;
+          ev.verification.weightSum += weight;
+          ev.verification.weightedScoreSum += score * weight;
           ev.contradictions.successVerdicts += ver.outcome === 'success' ? 1 : 0;
           ev.contradictions.failureVerdicts += ver.outcome === 'failure' ? 1 : 0;
         }
@@ -578,6 +589,9 @@ export function aggregateScopedEvidence(
   );
   for (const ev of candidates) {
     const id = ev.candidateId;
+    ev.requestIds.sort();
+    ev.provenance.requestIds.sort();
+    ev.provenance.verifierIds.sort();
     const knownTransport = ev.transport.attempts - ev.transport.unknown;
     ev.transport.successRate = knownTransport > 0 ? ev.transport.success / knownTransport : null;
     ev.transport.latency = latencyStats(latencies[id] ?? []);
