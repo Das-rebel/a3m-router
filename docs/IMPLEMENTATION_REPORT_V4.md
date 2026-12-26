@@ -13,6 +13,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `99e704e` | V4 Phase 2: durable episodic memory (SQLite via built-in `node:sqlite`, WAL, JSONL fallback), task signature, gateway lifecycle instrumentation, retention/deletion, multi-process tests |
 | `85a5a09` | V4 Phase 3: progressive retrieval (exact/structured/lexical/fuzzy), temporal filtering, diversity-aware dedup, scoped evidence aggregation, contradiction/staleness/supersession handling |
 | `0b8c277` | V4 Phase 4: memory-driven routing challenger (constraints, separate dimensional estimates, cost per verified success objective, capability projection, shadow-only `A3M_DECISION_ENGINE=memory`) |
+| `bc184b1` | V4 Phase 5: offline memory benchmark, locked holdouts, repeated runs, rollout gates and rollback plan |
 
 ## Activation status (exact, no overclaiming)
 
@@ -31,9 +32,10 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 - **Retrieval and evidence aggregation (Phase 3) IS implemented as a library**
   (`src/learning/retrieval.ts`) with tests; it is **not** wired into production
   selection.
-- **Memory-driven challenger (Phase 4) IS implemented** (`src/learning/memoryChallenger.ts`)
-  and can be evaluated in shadow mode (`A3M_DECISION_ENGINE=memory`, sink via
-  `A3M_CHALLENGER_LOG`). **Offline evaluation gates (Phase 5) are NOT implemented.**
+- **Offline evaluation gates (Phase 5) ARE implemented** (`src/benchmark/memoryBenchmark.ts`,
+  `npm run eval:memory`). The harness is synthetic and explicitly labeled so; its
+  gate verdict does not activate routing. `activationAllowed` is always `false`;
+  a passing gate only allows starting a controlled canary.
 
 ## Verified test commands and results
 
@@ -41,9 +43,8 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 37 passed (37); Tests 601 passed (601)
-npx vitest run                -> fails only in pre-existing wall-clock benchmark test-council/3-performance-tests.test.ts
-                                  ('CostTracker record' 3.1ms vs <1ms under load); no cost/test-council files changed by this branch
+npx vitest run tests/ test/  -> Test Files 38 passed (38); Tests 612 passed (612)
+npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.7564 vs global_baseline 0.8044); report written to eval/results/memory_latest.json
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
 ```
@@ -210,6 +211,53 @@ git diff --check             -> clean
   challenger's uncertainty estimates; sorted provenance for determinism)
 - Modified `docs/CONFIGURATION.md`, `CHANGELOG.md`, this report
 
+## What Phase 5 established
+
+`src/benchmark/memoryBenchmark.ts` + `eval/run_memory_eval.js` +
+`docs/MEMORY_EVALUATION_GATES.md`:
+
+- Synthetic deterministic world (`synthetic: true`) with 4 canonical candidates
+  and 400 tasks across intents/niches/tool sets/context lengths; every task goes
+  through the real `deriveTaskSignature`.
+- Latent outcomes drawn separately for transport, usability and verification;
+  only a verifier `outcome === 'success'` counts as a verified success.
+- Locked holdout (160 of 400 tasks, SHA-256 `holdoutHash`); training memories
+  are built only from the training split; holdout outcomes never leak into memory.
+- Ten repeated runs over the same holdout with fresh outcome seeds, reporting
+  mean and 95% CI.
+- Policies compared: `legacy` (real `routeQuery` constrained to the benchmark
+  pool), `global_baseline`, `structured_memory` (exact/structured only),
+  `hybrid_memory` (full retrieval), `oracle` (reference).
+- Separate metrics (verified success, verified score, transport success,
+  usability, cost, cost per verified success, oracle gap, backoff, selection
+  counts); no single aggregate utility score.
+- Explicit gates (`DEFAULT_ROLLOUT_GATES`) and verdicts
+  `pass`/`fail`/`insufficient_evidence`. `canaryAllowed` only on `pass`;
+  `activationAllowed` is always `false`. Rollback = `A3M_DECISION_ENGINE=legacy`
+  (+ `A3M_MEMORY_ENABLED=0`), no state migration required.
+
+### Measured result (`npm run eval:memory`, 10 repeats, 400 tasks)
+
+| Policy | Verified success rate (95% CI) | Cost / verified success | Backoff |
+|---|---|---|---|
+| legacy | 0.6213 [0.6116, 0.6310] | 0.01034 | 0 |
+| global_baseline | 0.8044 [0.7981, 0.8107] | 0.00843 | 0 |
+| structured_memory | 0.6213 [0.6116, 0.6310] | 0.01034 | 160.0 |
+| hybrid_memory | 0.7564 [0.7495, 0.7633] | 0.01215 | 7.7 |
+| oracle (reference) | 0.8522 [0.8427, 0.8617] | 0.00761 | 0 |
+
+Gate verdict: **`fail`** (`lift_over_global_baseline` = -0.048 < 0.0).
+All other criteria pass (holdout size, success rate, lift over legacy +0.1351, cost ratio
+1.1747 <= 1.25, oracle gap 0.0958 <= 0.35).
+
+Honest interpretation:
+- This is a **synthetic** world, not evidence about real models.
+- The memory challenger beats the legacy router, but a single global model wins in
+  this world's quality distribution; so the gate correctly refuses activation.
+- `structured_memory` backed off on all holdout tasks (too little repeated
+  exact-structure evidence), while `hybrid_memory` could select on 152/160 tasks.
+- Shadow mode remains logging-only and does not establish counterfactual quality.
+
 ## Known remaining risks / gaps
 
 1. Model version metadata is not exposed by the gateway yet: attempts record
@@ -223,14 +271,14 @@ git diff --check             -> clean
 
 ## Next smallest steps
 
-1. Phase 5: offline benchmark harness comparing legacy vs global-model baseline vs
-   structured-memory challenger vs hybrid-memory challenger on locked holdouts with
-   repeated runs and independently verified outcomes; account for selection bias
-   (only selected candidates produce outcomes; use all-candidate offline evaluation
-   and propensity logging for any randomized traffic).
+1. Replace the synthetic benchmark world with real observed episodes (from gateway
+   memory) and rerun the same gates before any canary.
 2. Wire a deterministic production verifier into the gateway path so real attempts
    produce `verification_completed` evidence, not only transport/usability.
 3. Expose real model-version metadata in provider profiles so candidate identities
    stop using the explicit `unknown` placeholder.
 4. Add retention pruning on a periodic schedule (currently startup + explicit calls)
    and a PostgreSQL memory adapter when multiple gateway instances are deployed.
+5. If a canary is ever started: controlled low-risk randomized traffic with
+   propensity logging, rollback verification, and an explicit canary acceptance
+   decision before any adaptive selection.

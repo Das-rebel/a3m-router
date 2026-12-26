@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Added (A3M Router V4, Phase 5: offline evaluation and rollout gates)
+- `src/benchmark/memoryBenchmark.ts`: deterministic synthetic benchmark world
+  (tasks pass through the real `TaskSignature`), independent latent
+  verification outcomes with transport/usability/verification separated, a
+  locked holdout with a stable SHA-256 hash, repeated runs, and comparison of
+  `legacy` (real `routeQuery`), `global_baseline`, `structured_memory`,
+  `hybrid_memory` and `oracle` (reference only).
+- Separate metrics: verified success rate, mean verified score, transport
+  success rate, usability rate, mean cost, cost per verified success, oracle
+  gap, backoff count and selection counts (selection-bias visibility).
+- Explicit rollout gates (`DEFAULT_ROLLOUT_GATES`, `evaluateRolloutGates`)
+  with `pass` / `fail` / `insufficient_evidence` verdicts. Passing only sets
+  `canaryAllowed`; `activationAllowed` is always `false`.
+- `npm run eval:memory` (`eval/run_memory_eval.js`) writes the full suite to
+  `eval/results/memory_latest.json` and exits non-zero unless gates pass.
+- `docs/MEMORY_EVALUATION_GATES.md`: metrics, thresholds, honesty rules and
+  rollback plan.
+- `test/memoryBenchmark.test.ts`: 11 tests covering world determinism, locked
+  holdout, latent outcome separation, policy evaluation, repeat stability,
+  gate verdicts and report formatting.
+
 ### Added (A3M Router V4, Phase 4: memory-driven routing challenger)
 - `src/learning/memoryChallenger.ts`: pure, deterministic memory-driven
   challenger (`selectWithMemoryChallenger`) implementing the request flow:
