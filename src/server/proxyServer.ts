@@ -699,6 +699,16 @@ async function streamFromProvider(
           ? (data.content?.map((c: any) => c.text).join("") || "")
           : (data.choices?.[0]?.message?.content || text);
         assembledToolCalls = data.choices?.[0]?.message?.tool_calls;
+        if (providerId === "anthropic" && Array.isArray(data.content)) {
+          const toolUses = data.content
+            .filter((c: any) => c?.type === "tool_use")
+            .map((c: any) => ({
+              id: c.id,
+              type: "function",
+              function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) },
+            }));
+          if (toolUses.length > 0) assembledToolCalls = toolUses;
+        }
         const chunk = {
           id: requestId,
           object: "chat.completion.chunk",
