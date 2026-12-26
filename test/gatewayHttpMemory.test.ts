@@ -153,6 +153,28 @@ afterEach(async () => {
   }
 });
 
+function sseChunks(parts: string[], finishReason = 'stop'): Response {
+  const encoder = new TextEncoder();
+  const frames: string[] = parts.map(
+    (part) =>
+      `data: ${JSON.stringify({ id: 's1', object: 'chat.completion.chunk', model: 'mem-model', choices: [{ index: 0, delta: { content: part }, finish_reason: null }] })}\n\n`
+  );
+  frames.push(
+    `data: ${JSON.stringify({ id: 's1', object: 'chat.completion.chunk', model: 'mem-model', choices: [{ index: 0, delta: {}, finish_reason: finishReason }] })}\n\n`
+  );
+  frames.push('data: [DONE]\n\n');
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const f of frames) controller.enqueue(encoder.encode(f));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
+  });
+}
+
 describe('HTTP gateway -> durable memory', () => {
   it('a real HTTP request produces durable request + attempt records and lifecycle events', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));

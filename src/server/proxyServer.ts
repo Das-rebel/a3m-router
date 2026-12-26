@@ -562,6 +562,12 @@ interface StreamAttemptResult {
   /** True once the SSE headers were sent — no other provider may be tried. */
   committed: boolean;
   error?: any;
+  /** Assembled streamed content, used ONLY for deterministic verification (never persisted). */
+  content?: string;
+  /** Terminal finish reason observed in the stream, if any. */
+  finishReason?: string;
+  /** Assembled tool calls, used ONLY for deterministic verification. */
+  toolCalls?: any[];
 }
 
 /**
@@ -713,6 +719,10 @@ async function streamFromProvider(
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    // Assembled ONLY for deterministic verification; never stored or logged.
+    let assembledContent = "";
+    let finishReason: string | undefined;
+    const toolCallParts = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
 
     while (true) {
       const { done, value } = await reader.read();
@@ -769,6 +779,18 @@ async function streamFromProvider(
                 delta: { content: parsed.delta.text },
                 finish_reason: null,
               }];
+            } else if (parsed.type === "content_block_start" && parsed.content_block?.type === "tool_use") {
+              const idx = typeof parsed.index === "number" ? parsed.index : 0;
+              const cur = toolCallParts.get(idx) ?? { name: "", arguments: "" };
+              cur.id = parsed.content_block.id;
+              cur.type = "function";
+              cur.name = parsed.content_block.name || "";
+              toolCallParts.set(idx, cur);
+            } else if (parsed.type === "content_block_delta" && parsed.delta?.type === "input_json_delta") {
+              const idx = typeof parsed.index === "number" ? parsed.index : 0;
+              const cur = toolCallParts.get(idx) ?? { name: "", arguments: "" };
+              cur.arguments += parsed.delta.partial_json || "";
+              toolCallParts.set(idx, cur);
             } else if (parsed.type === "message_stop") {
               normalizedChunk.choices = [{ index: 0, delta: {}, finish_reason: "stop" }];
             }
@@ -950,11 +972,20 @@ export async function streamProviderResponse(
       const latencyMs = Date.now() - startedAt;
       health.recordSuccess(key, latencyMs, 0);
       if (memory && memoryAttemptBase) {
+        // Deterministic verification over the ASSEMBLED streamed content
+        // (JSON / tool-call schema / truncation); plain text stays unverified.
+        const verification = verifyGatewayResponse({
+          content: attempt.content ?? '',
+          toolCalls: attempt.toolCalls,
+          finishReason: attempt.finishReason,
+          requestedToolNames: extractRequestedToolNames(options.tools),
+        });
         memory.recordAttemptFinish({
           ...memoryAttemptBase,
           transportOutcome: 'success',
           responseUsability: 'usable',
           latencyMs,
+          verification: verification ?? undefined,
           completedAt: new Date().toISOString(),
         });
         memory.recordStreamTerminal({
