@@ -9,6 +9,9 @@
  */
 
 import type { RandomSource } from './seededRandom';
+// Canonical candidate identity lives in src/identity/candidateIdentity.ts and is
+// re-exported here for backward compatibility with existing importers.
+export { candidateIdentity } from '../identity/candidateIdentity';
 
 export interface BetaState {
   alpha: number;
@@ -105,14 +108,6 @@ export function addSample(s: RunningStats, value: number, nowMs: number): Runnin
 
 export function statsStdDev(s: RunningStats): number {
   return s.n > 1 ? Math.sqrt(Math.max(0, s.m2 / (s.n - 1))) : 0;
-}
-
-/**
- * Canonical candidate identity. Version is part of the identity, so a new
- * model version is a different candidate and never inherits reputation.
- */
-export function candidateIdentity(provider: string, model: string, modelVersion: string): string {
-  return `${provider}/${model}@${modelVersion}`;
 }
 
 /** Key must include model version: reputation never transfers across versions. */

@@ -16,7 +16,7 @@ import { estimateCost, countTokens } from "../utils/tokenUtils";
 import { logScaleCostScore } from "../utils/costUtils";
 import { quickselectTopK, selectTop } from "../utils/sorting";
 import { globalEcosystemRouter } from "./ecosystemRouter";
-import { decisionEngineMode, recordShadow } from "./shadowDecision";
+import { decisionEngineMode, recordShadow, shadowCandidateIdentity, type ShadowCandidateInput } from "./shadowDecision";
 
 // ============================================================
 // ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
@@ -1300,22 +1300,28 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
   if (decisionEngineMode() === 'shadow') {
     const profiles = getModelProfiles();
     const ids = available_models ?? Object.keys(profiles);
+    const candidates: ShadowCandidateInput[] = ids
+      .filter((id) => profiles[id])
+      .map((id) => ({
+        id,
+        provider: profiles[id].provider,
+        // The gateway does not expose a model-version id today; record an
+        // honest placeholder rather than inventing one.
+        modelVersion: 'unknown',
+        costPer1kInputUsd: profiles[id].cost_per_1k_input,
+        costPer1kOutputUsd: profiles[id].cost_per_1k_output,
+        latencyMs: profiles[id].latency_ms,
+      }));
+    // Compare like with like: the legacy pick is converted through the exact
+    // same canonical identity as the shadow candidates.
+    const legacyInput = decision.primary_model
+      ? candidates.find((c) => c.id === decision.primary_model)
+      : undefined;
     recordShadow({
       requestId: `shadow-${Date.now()}-${++_shadowSeq}`,
       prompt,
-      legacyCandidateId: decision.primary_model,
-      candidates: ids
-        .filter((id) => profiles[id])
-        .map((id) => ({
-          id,
-          provider: profiles[id].provider,
-          // The gateway does not expose a model-version id today; record an
-          // honest placeholder rather than inventing one.
-          modelVersion: 'unknown',
-          costPer1kInputUsd: profiles[id].cost_per_1k_input,
-          costPer1kOutputUsd: profiles[id].cost_per_1k_output,
-          latencyMs: profiles[id].latency_ms,
-        })),
+      legacyCandidateId: legacyInput ? shadowCandidateIdentity(legacyInput) : decision.primary_model,
+      candidates,
       nowMs: Date.now(),
     });
   }

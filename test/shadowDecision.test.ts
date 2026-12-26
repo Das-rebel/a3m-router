@@ -12,6 +12,7 @@ import {
 import { InMemoryShadowSink, type ShadowSink, type ShadowRecord } from '../src/decision/shadowRecorder';
 import { PosteriorStore } from '../src/decision/posteriorStore';
 import { routeQuery } from '../src/routing/advancedRouter';
+import { isCandidateIdentity } from '../src/identity/candidateIdentity';
 
 const candidates = [
   { id: 'm-a', provider: 'p', modelVersion: '1', costPer1kInputUsd: 0.01, costPer1kOutputUsd: 0.02, latencyMs: 100 },
@@ -91,8 +92,10 @@ describe('routeQuery wrapper', () => {
     const d = routeQuery('summarize this document');
     const rec = sink.all()[0] as ShadowRecord;
     expect(rec).toBeDefined();
-    // The record describes exactly the decision that was returned.
-    expect(rec.legacyCandidateId).toBe(d.primary_model);
+    // The legacy pick is converted through the same canonical identity as the
+    // shadow candidates, so agreement compares like with like.
+    expect(isCandidateIdentity(rec.legacyCandidateId)).toBe(true);
+    expect(rec.legacyCandidateId).toContain(d.primary_model!.split('/').pop()!);
     expect(d.primary_model).toBeTruthy();
     expect(Array.isArray(d.fallback_models)).toBe(true);
   });

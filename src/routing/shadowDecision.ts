@@ -15,6 +15,7 @@ import { PosteriorStore } from '../decision/posteriorStore';
 import { runMonteCarlo } from '../decision/monteCarloEngine';
 import { hashSeed } from '../decision/seededRandom';
 import type { Candidate } from '../decision/candidateEligibility';
+import { UNKNOWN_MODEL_VERSION, candidateIdentity } from '../identity/candidateIdentity';
 import {
   buildShadowRecord,
   InMemoryShadowSink,
@@ -36,9 +37,12 @@ export function decisionEngineMode(env: NodeJS.ProcessEnv = process.env): Decisi
 }
 
 export interface ShadowCandidateInput {
+  /** Legacy profile key (e.g. `openai/gpt-4o`). */
   id: string;
   provider: string;
-  modelVersion: string;
+  /** Model name; derived from `id` when omitted. */
+  model?: string;
+  modelVersion?: string;
   costPer1kInputUsd: number;
   costPer1kOutputUsd: number;
   latencyMs?: number;
@@ -70,12 +74,31 @@ export function getShadowSink(): ShadowSink {
   return sink;
 }
 
+function shadowCandidateModel(c: ShadowCandidateInput): string {
+  if (c.model && c.model.trim()) return c.model.trim();
+  const prefix = `${c.provider}/`;
+  return c.id.startsWith(prefix) ? c.id.slice(prefix.length) : c.id;
+}
+
+/**
+ * Canonical candidate id for a shadow candidate. Uses the one canonical
+ * identity function; falls back to the legacy id only if the input is
+ * genuinely malformed so shadow recording can never throw into routeQuery.
+ */
+export function shadowCandidateIdentity(c: ShadowCandidateInput): string {
+  try {
+    return candidateIdentity(c.provider, shadowCandidateModel(c), c.modelVersion?.trim() || UNKNOWN_MODEL_VERSION);
+  } catch {
+    return c.id;
+  }
+}
+
 function toCandidate(c: ShadowCandidateInput): Candidate {
   return {
-    id: c.id,
+    id: shadowCandidateIdentity(c),
     provider: c.provider,
-    model: c.id,
-    modelVersion: c.modelVersion,
+    model: shadowCandidateModel(c),
+    modelVersion: c.modelVersion?.trim() || UNKNOWN_MODEL_VERSION,
     costPer1kInputUsd: c.costPer1kInputUsd,
     costPer1kOutputUsd: c.costPer1kOutputUsd,
     available: true,

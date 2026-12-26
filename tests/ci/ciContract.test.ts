@@ -100,6 +100,11 @@ describe('ci.yml contract', () => {
     expect(block).toMatch(/npx vitest run tests\//);
   });
 
+  it('vitest job also runs the separate V3 test/ tree', () => {
+    const block = jobBlock(ci, 'vitest-tests');
+    expect(block).toMatch(/npx vitest run test\//);
+  });
+
   it('gate job needs every required job and has no skip masking', () => {
     const block = jobBlock(ci, 'all-tests-pass');
     expect(block, 'all-tests-pass job must exist').not.toBe('');

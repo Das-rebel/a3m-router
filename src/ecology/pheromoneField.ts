@@ -10,6 +10,8 @@
  * Construct separate instances with the appropriate config.
  */
 
+import { candidateIdentity, parseCandidateIdentity } from '../identity/candidateIdentity';
+
 export interface PheromoneConfig {
   /** Evaporation per deposit, in [0,1). */
   rho: number;
@@ -46,7 +48,10 @@ export interface KeyParts {
 
 /** Version is part of the key: reputation never transfers to a new version. */
 export function ecologyKey(p: KeyParts): string {
-  return `${p.niche}|${p.provider}|${p.model}@${p.modelVersion}`;
+  // Validate/normalise through the canonical identity, then keep the
+  // historical `niche|provider|model@version` key format for compatibility.
+  const parsed = parseCandidateIdentity(candidateIdentity(p.provider, p.model, p.modelVersion))!;
+  return `${p.niche}|${parsed.provider}|${parsed.model}@${parsed.modelVersion}`;
 }
 
 interface Entry {

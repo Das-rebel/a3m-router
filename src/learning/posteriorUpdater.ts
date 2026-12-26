@@ -9,7 +9,8 @@
  */
 
 import type { LearningEvent } from './eventLedger';
-import { PosteriorStore, candidateIdentity, posteriorKey } from '../decision/posteriorStore';
+import { PosteriorStore, posteriorKey } from '../decision/posteriorStore';
+import { candidateIdentity } from '../identity/candidateIdentity';
 import { dominantNiche } from '../decision/monteCarloEngine';
 import type { EcologicalMemory } from '../ecology/ecologicalMemory';
 
@@ -31,6 +32,33 @@ export function candidateKey(e: LearningEvent): string | null {
 }
 
 /**
+ * Evidence statuses that must NOT move a posterior.
+ *
+ * They are retained in the ledger (contradictions and history are never
+ * erased), but a stale, superseded or contested claim must not silently count
+ * as current evidence. Unknown/unverified evidence is already not learnable.
+ */
+export const WITHHELD_EVIDENCE_STATUSES = ['contested', 'stale', 'superseded'] as const;
+
+export function isWithheldEvidence(e: LearningEvent): boolean {
+  return (
+    e.evidenceStatus != null &&
+    (WITHHELD_EVIDENCE_STATUSES as readonly string[]).includes(e.evidenceStatus)
+  );
+}
+
+/**
+ * Reliability weight for a verification: the explicit verifier reliability
+ * when supplied (clamped to [0,1]), otherwise 1 (fully weighted) for backward
+ * compatibility with historical events that predate the field.
+ */
+export function verificationWeight(e: LearningEvent): number {
+  if (e.verifierReliability == null) return 1;
+  if (!Number.isFinite(e.verifierReliability)) return 0;
+  return Math.min(1, Math.max(0, e.verifierReliability));
+}
+
+/**
  * @param seen event ids already applied (mutated on success)
  * @param nowMs injected clock for deterministic replay
  */
@@ -42,11 +70,16 @@ export function applyLearningEvent(
 ): ApplyResult {
   if (!e || typeof e.eventId !== 'string' || !e.eventId) return { status: 'invalid' };
   if (seen.has(e.eventId)) return { status: 'duplicate' };
+  if (isWithheldEvidence(e)) return { status: 'not_learnable', detail: `evidence_${e.evidenceStatus}` };
   const key = candidateKey(e);
 
   switch (e.type) {
     case 'attempt_finished': {
       if (!key || !e.transportOutcome) return { status: 'not_learnable' };
+      // Unknown transport is missing evidence, not failure: never count it as a loss.
+      if (e.transportOutcome === 'unknown') {
+        return { status: 'not_learnable', detail: 'unknown_transport_outcome' };
+      }
       const t = e.transportOutcome;
       const success = t === 'success';
       targets.store.updateTransport(key, success, { nowMs, evidenceSource: 'transport' });
@@ -60,9 +93,17 @@ export function applyLearningEvent(
       if (e.taskOutcome === 'unverified' || e.taskOutcome == null) return { status: 'not_learnable' };
       if (e.verifierScore == null || !Number.isFinite(e.verifierScore)) return { status: 'not_learnable' };
       const score = Math.min(1, Math.max(0, e.verifierScore));
+      const weight = verificationWeight(e);
+      if (!(weight > 0)) return { status: 'not_learnable', detail: 'zero_verifier_reliability' };
+      const verifierSource = e.verifierId
+        ? e.verifierVersion
+          ? `${e.verifierId}@${e.verifierVersion}`
+          : e.verifierId
+        : 'verifier';
       targets.store.updateQualityScore(key, score, {
         nowMs,
-        evidenceSource: e.verifierId ?? 'verifier',
+        weight,
+        evidenceSource: verifierSource,
       });
       if (targets.ecology) {
         const niche = dominantNiche(e.taskNiche ?? {});

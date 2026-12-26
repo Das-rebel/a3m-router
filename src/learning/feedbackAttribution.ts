@@ -10,6 +10,8 @@
  * - one evaluation is never counted as both absolute and pairwise evidence.
  */
 
+import { candidateIdentity } from '../identity/candidateIdentity';
+
 export type FeedbackKind = 'positive' | 'negative' | 'correction' | 'none';
 
 export interface FeedbackSignal {
@@ -74,7 +76,7 @@ export class FeedbackAttributor {
       return {
         feedbackId: signal.feedbackId,
         attemptId: target.attemptId,
-        candidateKey: `${target.provider}/${target.model}@${target.modelVersion}`,
+        candidateKey: candidateIdentity(target.provider, target.model, target.modelVersion),
         taskOutcome: 'unverified',
         weight: 0,
         reason: `transport_${target.transportOutcome}_is_not_task_quality`,
@@ -86,7 +88,7 @@ export class FeedbackAttributor {
     return {
       feedbackId: signal.feedbackId,
       attemptId: target.attemptId,
-      candidateKey: `${target.provider}/${target.model}@${target.modelVersion}`,
+      candidateKey: candidateIdentity(target.provider, target.model, target.modelVersion),
       taskOutcome,
       weight: clamp01(signal.confidence ?? 1),
       reason: 'user_feedback_mapped_to_attempt',

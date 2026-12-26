@@ -69,7 +69,8 @@ jobs:
         run: node test/provider-test.js
 
   # ============================================================
-  # VITEST TESTS (tests/ — routing, security, memory, cost, ci contract)
+  # VITEST TESTS (tests/ — routing, security, memory, cost, ci contract
+  #                and test/ — V3 decision/learning/persistence suites)
   # ============================================================
   vitest-tests:
     runs-on: ubuntu-latest
@@ -89,8 +90,13 @@ jobs:
       - name: Build (tsc, type-check + compile)
         run: npm run build
 
-      - name: Run vitest tests
+      - name: Run vitest tests (tests/)
         run: npx vitest run tests/
+
+      # V3 decision / posterior / ledger / persistence suites live in test/
+      # and import src/ directly. They MUST run in CI too (V4 Phase 0).
+      - name: Run V3 vitest tests (test/)
+        run: npx vitest run test/
 
   # ============================================================
   # TEST COUNCIL - STRUCTURE TESTS
@@ -262,6 +268,6 @@ jobs:
           echo "All required CI jobs passed:"
           echo "  build (tsc type-check + compile)"
           echo "  core-tests (test.js, test/provider-test.js)"
-          echo "  vitest-tests (tests/)"
+          echo "  vitest-tests (tests/, test/)"
           echo "  structure-tests, edge-case-tests, performance-tests, integration-tests, agent-council-eval (test-council/)"
           echo "  python-tests (3.11, 3.12)"

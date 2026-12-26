@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+### Added (A3M Router V4, Phase 0–1: correctness foundations)
+- `docs/IMPLEMENTATION_AUDIT_V4.md`: Phase 0 audit of the production request
+  path, event lifecycle map, V3 component classification, defects and the
+  implementation sequence.
+- `src/identity/candidateIdentity.ts`: the single canonical, versioned
+  candidate identity (`provider/model@modelVersion`) used by the posterior
+  store/updater, replay, feedback attribution, ecology keys, shadow decision
+  and event validation. `posteriorStore` re-exports it for backward
+  compatibility.
+- Versioned memory event schemas (`learning-event-v0` legacy,
+  `learning-event-v1` current): full validation, explicit request/attempt
+  lifecycle scopes, `parentAttemptId`, verifier kind/reliability, and evidence
+  type/status/provenance/references. Future schema versions are rejected rather
+  than partially read.
+- Verifier reliability weighting and evidence-status handling: `unknown`
+  transport outcomes are never counted as failures, `stale`/`superseded`/
+  `contested` evidence is retained but withheld from posterior updates, and
+  `verifierReliability` scales the quality update.
+- CI now runs both `tests/` and the separate V3 `test/` suite.
+
+### Changed
+- Shadow decision recording uses the canonical candidate identity for both the
+  adaptive candidates and the converted legacy pick, so agreement compares like
+  with like (selection behaviour is unchanged; default remains `legacy`).
+- `LearningEvent` validation is enforced on ledger append (invalid events throw
+  `InvalidLearningEventError`); ingestion remains idempotent by `eventId`.
+
 ## [2.18.0] - 2026-12-20
 
 ### Added (A3M Router V3, Stages F–G offline)

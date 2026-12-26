@@ -6,33 +6,147 @@
  * idempotent by `eventId`, so replay and at-least-once delivery cannot
  * double-count evidence.
  *
+ * Lifecycle separation (docs/ROUTER_MEMORY_ARCHITECTURE.md §2 item 2):
+ * - request-scoped events describe the logical request (created, decided,
+ *   fallback, feedback, learning applied);
+ * - attempt-scoped events describe ONE provider attempt (started, finished,
+ *   response, stream terminal state, verification) and carry an `attemptId`
+ *   that references the parent `requestId`. Retries and fallbacks are separate
+ *   attempts, never extra fields on one attempt.
+ *
  * Privacy: only features and outcomes are stored by default. Prompts, message
  * content, credentials and headers are rejected by `assertPrivacySafe`.
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { CandidateIdentityError, candidateIdentity } from '../identity/candidateIdentity';
+import type { VerifierKind } from '../evaluation/verifierRegistry';
 
 export const LEDGER_SCHEMA_VERSION = 'learning-ledger-v1';
 
-export type LedgerEventType =
-  | 'request_created'
-  | 'routing_decision'
-  | 'attempt_started'
-  | 'attempt_finished'
-  | 'response_received'
-  | 'stream_completed'
-  | 'stream_aborted'
-  | 'fallback_selected'
-  | 'verification_completed'
-  | 'feedback_received'
-  | 'learning_applied';
+/**
+ * Per-event schema version.
+ *
+ * - `learning-event-v0` (implicit when the field is absent) is the historical
+ *   shape: structurally validated, but lifecycle requirements such as
+ *   `attemptId` are not imposed retroactively.
+ * - `learning-event-v1` adds lifecycle scope, identity and verifier
+ *   provenance requirements.
+ *
+ * Future versions are rejected rather than partially read.
+ */
+export const LEGACY_EVENT_SCHEMA_VERSION = 'learning-event-v0';
+export const LEARNING_EVENT_SCHEMA_VERSION = 'learning-event-v1';
+
+export const LEDGER_EVENT_TYPES = [
+  'request_created',
+  'routing_decision',
+  'attempt_started',
+  'attempt_finished',
+  'response_received',
+  'stream_completed',
+  'stream_aborted',
+  'fallback_selected',
+  'verification_completed',
+  'feedback_received',
+  'learning_applied',
+] as const;
+
+export type LedgerEventType = (typeof LEDGER_EVENT_TYPES)[number];
+
+/**
+ * Attempt-scoped event types: every one of these describes a single provider
+ * attempt and therefore belongs to an `attemptId`.
+ */
+export const ATTEMPT_SCOPED_EVENT_TYPES: readonly LedgerEventType[] = [
+  'attempt_started',
+  'attempt_finished',
+  'response_received',
+  'stream_completed',
+  'stream_aborted',
+  'verification_completed',
+];
+
+export const REQUEST_SCOPED_EVENT_TYPES: readonly LedgerEventType[] = LEDGER_EVENT_TYPES.filter(
+  (t) => !ATTEMPT_SCOPED_EVENT_TYPES.includes(t)
+);
+
+export type EventScope = 'request' | 'attempt';
+
+export function eventScope(type: LedgerEventType): EventScope {
+  return ATTEMPT_SCOPED_EVENT_TYPES.includes(type) ? 'attempt' : 'request';
+}
+
+export function isAttemptScopedEvent(type: LedgerEventType): boolean {
+  return eventScope(type) === 'attempt';
+}
+
+export function isRequestScopedEvent(type: LedgerEventType): boolean {
+  return eventScope(type) === 'request';
+}
+
+export const TRANSPORT_OUTCOMES = [
+  'success',
+  'provider_error',
+  'timeout',
+  'rate_limited',
+  'cancelled',
+  'unknown',
+] as const;
+export type TransportOutcome = (typeof TRANSPORT_OUTCOMES)[number];
+
+export const RESPONSE_USABILITIES = ['usable', 'empty', 'malformed', 'tool_call'] as const;
+export type ResponseUsability = (typeof RESPONSE_USABILITIES)[number];
+
+export const TASK_OUTCOMES = ['success', 'partial', 'failure', 'unverified'] as const;
+export type TaskOutcome = (typeof TASK_OUTCOMES)[number];
+
+/**
+ * Evidence provenance (§3.3). Status is explicit so unknown / unverified /
+ * failed / stale / superseded evidence can be told apart instead of being
+ * collapsed into "failure".
+ */
+export const EVIDENCE_STATUSES = [
+  'observed',
+  'validated',
+  'independently_verified',
+  'contested',
+  'stale',
+  'superseded',
+] as const;
+export type EvidenceStatus = (typeof EVIDENCE_STATUSES)[number];
+
+export const EVIDENCE_TYPES = [
+  'transport',
+  'usability',
+  'deterministic',
+  'model',
+  'human',
+  'user_feedback',
+] as const;
+export type EvidenceType = (typeof EVIDENCE_TYPES)[number];
+
+export const VERIFIER_KINDS: readonly VerifierKind[] = [
+  'deterministic',
+  'schema',
+  'exact',
+  'tool',
+  'validator',
+  'human',
+  'model',
+];
 
 export interface LearningEvent {
   eventId: string;
   requestId: string;
   attemptId?: string;
+  /** Retry/fallback parent: the attempt this one retried or fell back from. */
+  parentAttemptId?: string;
   type: LedgerEventType;
+
+  /** Per-event schema version; absent means legacy v0. */
+  eventSchemaVersion?: string;
 
   /** Niche weights at decision time (never the prompt itself). */
   taskNiche: Record<string, number>;
@@ -49,12 +163,24 @@ export interface LearningEvent {
   actualCost?: number;
   latencyMs?: number;
 
-  transportOutcome?: 'success' | 'provider_error' | 'timeout' | 'rate_limited' | 'cancelled' | 'unknown';
-  responseUsability?: 'usable' | 'empty' | 'malformed' | 'tool_call';
-  taskOutcome?: 'success' | 'partial' | 'failure' | 'unverified';
+  transportOutcome?: TransportOutcome;
+  responseUsability?: ResponseUsability;
+  taskOutcome?: TaskOutcome;
+
+  /** Verifier identity (explicit: who judged, and which version). */
   verifierId?: string;
   verifierVersion?: string;
+  verifierKind?: VerifierKind;
   verifierScore?: number;
+  /** Evaluator reliability in [0,1] applied as posterior weight. */
+  verifierReliability?: number;
+  verifierReliabilityReason?: string;
+
+  /** Evidence provenance and status. */
+  evidenceType?: EvidenceType;
+  evidenceStatus?: EvidenceStatus;
+  evidenceProvenance?: string;
+  evidenceReferences?: string[];
 
   fallbackUsed?: boolean;
   decisionPolicyVersion: string;
@@ -96,12 +222,28 @@ export interface LedgerStore {
   has(eventId: string): boolean;
 }
 
+export class InvalidLearningEventError extends Error {
+  readonly reasons: string[];
+  constructor(reasons: string[]) {
+    super(`Invalid LearningEvent: ${reasons.join(', ')}`);
+    this.name = 'InvalidLearningEventError';
+    this.reasons = reasons;
+  }
+}
+
+/** Schema check shared by both ledger backends before anything is persisted. */
+function assertValidForLedger(event: LearningEvent): void {
+  assertPrivacySafe(event);
+  const errors = validateLearningEvent(event);
+  if (errors.length > 0) throw new InvalidLearningEventError(errors);
+}
+
 export class InMemoryLedger implements LedgerStore {
   private events: LearningEvent[] = [];
   private ids = new Set<string>();
 
   append(event: LearningEvent): boolean {
-    assertPrivacySafe(event);
+    assertValidForLedger(event);
     if (this.ids.has(event.eventId)) return false;
     this.ids.add(event.eventId);
     this.events.push(event);
@@ -122,6 +264,9 @@ export class InMemoryLedger implements LedgerStore {
  * single process (one JSON object per line, appended with a single write).
  * PostgreSQL is the intended backend for multi-instance deployments behind the
  * same LedgerStore interface.
+ *
+ * Note: JSONL is a single-process/development option. Multi-process
+ * concurrency safety is a Phase 2 deliverable.
  */
 export class JsonlFileLedger implements LedgerStore {
   private ids = new Set<string>();
@@ -145,7 +290,7 @@ export class JsonlFileLedger implements LedgerStore {
   }
 
   append(event: LearningEvent): boolean {
-    assertPrivacySafe(event);
+    assertValidForLedger(event);
     this.load();
     if (this.ids.has(event.eventId)) return false;
     mkdirSync(dirname(this.path), { recursive: true });
@@ -176,6 +321,213 @@ export class JsonlFileLedger implements LedgerStore {
 }
 
 // ============================================================
+// EVENT SCHEMA VALIDATION
+// ============================================================
+
+const REQUIRED_EVENT_FIELDS = [
+  'eventId',
+  'requestId',
+  'type',
+  'timestamp',
+  'decisionPolicyVersion',
+  'featureSchemaVersion',
+] as const;
+
+/** Event types that must name a candidate (canonical identity) in v1 events. */
+const CANDIDATE_EVENT_TYPES: readonly LedgerEventType[] = [
+  'routing_decision',
+  'attempt_started',
+  'attempt_finished',
+  'response_received',
+  'stream_completed',
+  'stream_aborted',
+  'fallback_selected',
+  'verification_completed',
+];
+
+export function eventSchemaVersionOf(e: Pick<LearningEvent, 'eventSchemaVersion'> | Record<string, unknown>): string {
+  const v = (e as Record<string, unknown>).eventSchemaVersion;
+  return typeof v === 'string' && v ? v : LEGACY_EVENT_SCHEMA_VERSION;
+}
+
+export interface EventValidationOptions {
+  /**
+   * Enforce v1 lifecycle / identity requirements even on events that do not
+   * declare a version. Default false: unversioned (legacy) events remain
+   * replayable and are validated for structure only.
+   */
+  strict?: boolean;
+}
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * Validate a memory event.
+ *
+ * Returns a list of human-readable error strings (empty = valid). Missing
+ * required fields are reported by their bare field name so callers and tests
+ * can match them consistently.
+ */
+export function validateLearningEvent(e: unknown, opts: EventValidationOptions = {}): string[] {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return ['<not an object>'];
+  const o = e as Record<string, unknown>;
+  const errors: string[] = [];
+
+  for (const k of REQUIRED_EVENT_FIELDS) {
+    if (o[k] == null || o[k] === '') errors.push(k);
+  }
+
+  // taskNiche: weights map of finite numbers.
+  if (o.taskNiche == null || typeof o.taskNiche !== 'object' || Array.isArray(o.taskNiche)) {
+    errors.push('taskNiche');
+  } else {
+    for (const [k, v] of Object.entries(o.taskNiche as Record<string, unknown>)) {
+      if (!isFiniteNumber(v) || v < 0) {
+        errors.push(`taskNiche.${k}`);
+      }
+    }
+  }
+
+  const typeValid = typeof o.type === 'string' && (LEDGER_EVENT_TYPES as readonly string[]).includes(o.type);
+  if (o.type != null && !typeValid) errors.push('type');
+
+  if (typeof o.timestamp === 'string' && Number.isNaN(Date.parse(o.timestamp))) {
+    errors.push('timestamp');
+  }
+
+  // Per-event schema version: known versions only.
+  const schemaVersion =
+    o.eventSchemaVersion === undefined ? LEGACY_EVENT_SCHEMA_VERSION : o.eventSchemaVersion;
+  if (
+    typeof schemaVersion !== 'string' ||
+    (schemaVersion !== LEGACY_EVENT_SCHEMA_VERSION && schemaVersion !== LEARNING_EVENT_SCHEMA_VERSION)
+  ) {
+    errors.push('eventSchemaVersion');
+  }
+  const isV1 = typeof schemaVersion === 'string' && schemaVersion === LEARNING_EVENT_SCHEMA_VERSION;
+  const strict = opts.strict === true || isV1;
+
+  // Canonical candidate identity.
+  const hasAnyIdentity = o.provider != null || o.model != null || o.modelVersion != null;
+  if (hasAnyIdentity) {
+    if (typeof o.provider !== 'string' || !o.provider.trim()) errors.push('provider');
+    if (typeof o.model !== 'string' || !o.model.trim()) errors.push('model');
+    if (typeof o.modelVersion !== 'string' || !o.modelVersion.trim()) errors.push('modelVersion');
+    if (
+      typeof o.provider === 'string' &&
+      o.provider.trim() &&
+      typeof o.model === 'string' &&
+      o.model.trim() &&
+      typeof o.modelVersion === 'string' &&
+      o.modelVersion.trim()
+    ) {
+      try {
+        candidateIdentity(o.provider, o.model, o.modelVersion);
+      } catch (err) {
+        errors.push(`candidateIdentity: ${err instanceof CandidateIdentityError ? err.message : String(err)}`);
+      }
+    }
+  } else if (strict && typeValid && CANDIDATE_EVENT_TYPES.includes(o.type as LedgerEventType)) {
+    errors.push('provider');
+    errors.push('model');
+    errors.push('modelVersion');
+  }
+
+  // Lifecycle scope: request events never carry an attemptId; v1 attempt
+  // events always carry one, referencing their parent requestId.
+  if (typeValid) {
+    const type = o.type as LedgerEventType;
+    if (eventScope(type) === 'request') {
+      if (o.attemptId != null) errors.push('attemptId (request-scoped event)');
+    } else {
+      if (o.attemptId == null) {
+        if (strict) errors.push('attemptId');
+      } else if (typeof o.attemptId !== 'string' || !o.attemptId.trim()) {
+        errors.push('attemptId');
+      }
+    }
+  }
+  if (o.parentAttemptId != null) {
+    if (typeof o.parentAttemptId !== 'string' || !o.parentAttemptId.trim()) {
+      errors.push('parentAttemptId');
+    } else if (o.parentAttemptId === o.attemptId) {
+      errors.push('parentAttemptId (must differ from attemptId)');
+    }
+  }
+
+  // Enumerated outcomes.
+  if (o.transportOutcome != null && !(TRANSPORT_OUTCOMES as readonly unknown[]).includes(o.transportOutcome)) {
+    errors.push('transportOutcome');
+  }
+  if (o.responseUsability != null && !(RESPONSE_USABILITIES as readonly unknown[]).includes(o.responseUsability)) {
+    errors.push('responseUsability');
+  }
+  if (o.taskOutcome != null && !(TASK_OUTCOMES as readonly unknown[]).includes(o.taskOutcome)) {
+    errors.push('taskOutcome');
+  }
+
+  // Verifier provenance.
+  if (o.verifierKind != null && !(VERIFIER_KINDS as readonly unknown[]).includes(o.verifierKind)) {
+    errors.push('verifierKind');
+  }
+  if (o.verifierScore != null) {
+    if (!isFiniteNumber(o.verifierScore) || o.verifierScore < 0 || o.verifierScore > 1) {
+      errors.push('verifierScore');
+    }
+  }
+  if (o.verifierReliability != null) {
+    if (!isFiniteNumber(o.verifierReliability) || o.verifierReliability < 0 || o.verifierReliability > 1) {
+      errors.push('verifierReliability');
+    }
+  }
+  if (o.verifierId != null && typeof o.verifierId === 'string' && !o.verifierId.trim()) {
+    errors.push('verifierId');
+  }
+  if (o.verifierVersion != null && typeof o.verifierVersion === 'string' && !o.verifierVersion.trim()) {
+    errors.push('verifierVersion');
+  }
+
+  // Evidence provenance.
+  if (o.evidenceStatus != null && !(EVIDENCE_STATUSES as readonly unknown[]).includes(o.evidenceStatus)) {
+    errors.push('evidenceStatus');
+  }
+  if (o.evidenceType != null && !(EVIDENCE_TYPES as readonly unknown[]).includes(o.evidenceType)) {
+    errors.push('evidenceType');
+  }
+  if (o.evidenceReferences != null) {
+    if (
+      !Array.isArray(o.evidenceReferences) ||
+      o.evidenceReferences.some((r) => typeof r !== 'string')
+    ) {
+      errors.push('evidenceReferences');
+    }
+  }
+
+  // Numeric fields that carry physical meaning.
+  for (const k of ['latencyMs', 'predictedCost', 'actualCost'] as const) {
+    if (o[k] != null && (!isFiniteNumber(o[k]) || (o[k] as number) < 0)) errors.push(k);
+  }
+  if (o.predictedQuality != null && (!isFiniteNumber(o.predictedQuality) || o.predictedQuality < 0 || o.predictedQuality > 1)) {
+    errors.push('predictedQuality');
+  }
+  if (o.posteriorUncertainty != null && (!isFiniteNumber(o.posteriorUncertainty) || o.posteriorUncertainty < 0)) {
+    errors.push('posteriorUncertainty');
+  }
+
+  return errors;
+}
+
+/**
+ * Explicit migration of a single historical event to the current *labelling*:
+ * a legacy event stays legacy (v0) rather than being re-labelled v1 and then
+ * failing v1 lifecycle rules. Returns a shallow copy; never mutates evidence.
+ */
+export function migrateLearningEvent(e: LearningEvent): LearningEvent {
+  const version = eventSchemaVersionOf(e);
+  return { ...e, eventSchemaVersion: version };
+}
+
+// ============================================================
 // EXPORT / IMPORT / MIGRATION
 // ============================================================
 
@@ -188,17 +540,6 @@ export interface LedgerExport {
 
 export function exportLedger(store: LedgerStore, exportedAt = new Date(0).toISOString()): LedgerExport {
   return { schemaVersion: LEDGER_SCHEMA_VERSION, exportedAt, events: store.all() };
-}
-
-const REQUIRED_EVENT_FIELDS = ['eventId', 'requestId', 'type', 'timestamp', 'decisionPolicyVersion', 'featureSchemaVersion'] as const;
-
-/** Shape check only; returns the missing field names. */
-export function validateLearningEvent(e: unknown): string[] {
-  if (!e || typeof e !== 'object') return ['<not an object>'];
-  const o = e as Record<string, unknown>;
-  const missing: string[] = REQUIRED_EVENT_FIELDS.filter((k) => o[k] == null);
-  if (o.taskNiche == null || typeof o.taskNiche !== 'object') missing.push('taskNiche');
-  return missing;
 }
 
 /**
@@ -239,10 +580,10 @@ export function importLedger(store: LedgerStore, payload: unknown): ImportResult
   const migrated = migrateLedgerPayload(payload);
   const result: ImportResult = { imported: 0, duplicates: 0, skipped: 0, skippedReasons: [], migratedFrom: migrated.migratedFrom };
   for (const e of migrated.events) {
-    const missing = validateLearningEvent(e);
-    if (missing.length > 0) {
+    const errors = validateLearningEvent(e);
+    if (errors.length > 0) {
       result.skipped++;
-      result.skippedReasons.push(`missing ${missing.join(',')}`);
+      result.skippedReasons.push(`invalid ${errors.join(',')}`);
       continue;
     }
     try {
