@@ -1,23 +1,54 @@
 # A3M Router Memory Architecture (V4 Direction)
 
-Status: **accepted architectural direction; implementation not yet complete**.
-Canonical target architecture for the next A3M development cycle. The current production
-request path remains the legacy heuristic until the implementation and rollout gates below
-are met. V3 decision, posterior, ecology, ledger and harness modules are retained as
-experimental building blocks, not treated as a finished adaptive router.
+Status: **accepted target architecture; V4 implementation in progress**.
+This document defines the technical architecture for the product thesis in
+[Product Vision](PRODUCT_VISION.md). The production request path remains on the legacy
+heuristic until memory-driven selection passes representative evaluation and rollout gates.
+V3 decision, posterior, ecology, ledger and harness modules remain experimental foundations,
+not a finished adaptive router.
 
 ## 1. Product thesis
 
-**A3M builds and maintains a routing policy from the workload it actually serves, and shows
-the evidence behind its decisions.**
+**A3M should learn what works for each customer's AI workload from observed, verifiable
+execution outcomes, then make routing decisions that are explainable and remain under that
+customer's control.**
 
-A3M is an experience-driven model router. It remembers what happened, retrieves relevant
-experience, evaluates the trustworthiness and scope of that evidence, estimates candidate
-performance under the current constraints, and improves from verified outcomes.
+The product position is the **evidence layer for multi-model AI operations**. The gateway is
+the execution and distribution surface; the compounding product asset is the customer's
+version-aware, task-specific execution memory.
+
+The intended USP is customer-owned execution memory that connects task-specific success
+contracts to real provider/model attempts, verified outcomes and explainable routing. The
+moat hypothesis is workload-specific evidence that compounds for each customer, not a secret
+routing algorithm or an assumed cross-customer network effect.
+
+Auto-routing, cost/latency optimisation, semantic classification and adaptive policies are
+established market capabilities. They are not sufficient differentiation by themselves. See
+[Product Vision](PRODUCT_VISION.md) for the market boundary, target users, initial use-case
+wedges, product principles and proof requirements.
 
 A task-to-model table is not the source of truth. Any table or routing projection is a
 materialised, replaceable cache derived from memory. It must never become a manually curated
 policy that is independent of the underlying evidence.
+
+## 1.1 What must make the product different
+
+The architecture should enable the following customer-visible properties:
+
+- **Outcome contracts:** task-specific checks establish what completion means, within the
+  exact scope those checks can validate.
+- **Execution provenance:** the memory connects requests, attempts, retries, fallbacks,
+  provider/model versions, cost, latency and verifier evidence.
+- **Evidence discipline:** transport, usability and task quality stay separate; missing
+  verification remains unknown; related episodes do not become fake independent samples.
+- **Customer control:** memory is self-hosted by default, privacy-conscious, inspectable,
+  exportable, deletable and replayable.
+- **Decision receipts:** the router can explain eligibility, evidence retrieved, confidence,
+  uncertainty, exclusions and fallback reasoning.
+
+These are product requirements and moat hypotheses, not claims of complete parity today.
+The current activation status and remaining proof obligations are maintained in
+[Product Vision](PRODUCT_VISION.md) and the [V4 implementation report](IMPLEMENTATION_REPORT_V4.md).
 
 ## 2. Architectural principles
 
