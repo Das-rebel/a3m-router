@@ -48,6 +48,38 @@ function runChild(args: string[]): Promise<{ code: number; stderr: string }> {
   });
 }
 
+/**
+ * Node emits `ExperimentalWarning: SQLite is an experimental feature...` on
+ * runtimes where `node:sqlite` is still flagged experimental (e.g. Node 22.5-
+ * 23.x; absent on Node 24.x). That ONE warning (and its immediately following
+ * `--trace-warnings` hint) is allowed; every other stderr line is a failure.
+ *
+ * This deliberately does not pass `--no-warnings` to the child: unrelated
+ * warnings must still be surfaced.
+ */
+export function unexpectedStderr(stderr: string): string {
+  const lines = stderr.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  const unexpected: string[] = [];
+  let sawSqliteWarning = false;
+  for (const line of lines) {
+    if (/ExperimentalWarning: SQLite is an experimental feature/.test(line)) {
+      sawSqliteWarning = true;
+      continue;
+    }
+    if (
+      sawSqliteWarning &&
+      /^\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)$/.test(line.trim())
+    ) {
+      // Node's standard hint attached to the warning above.
+      sawSqliteWarning = false;
+      continue;
+    }
+    sawSqliteWarning = false;
+    unexpected.push(line);
+  }
+  return unexpected.join('\n');
+}
+
 function childScript(): string {
   return `
 const path = require('node:path');
@@ -108,6 +140,24 @@ store.close();
 }
 
 describe('multi-process durable writes', () => {
+  it('allows only the known Node SQLite ExperimentalWarning and rejects other stderr', () => {
+    const sqliteWarning =
+      '(node:12345) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n' +
+      '(Use `node --trace-warnings ...` to show where the warning was created)\n';
+    expect(unexpectedStderr(sqliteWarning)).toBe('');
+    expect(unexpectedStderr('')).toBe('');
+    expect(unexpectedStderr(`${sqliteWarning}Error: database is locked\n`)).toBe(
+      'Error: database is locked'
+    );
+    expect(unexpectedStderr('Warning: unexpected experimental feature\n')).toBe(
+      'Warning: unexpected experimental feature'
+    );
+    // The trace hint is only allowed when attached to the SQLite warning.
+    expect(
+      unexpectedStderr('(Use `node --trace-warnings ...` to show where the warning was created)')
+    ).toContain('node --trace-warnings');
+  });
+
   it.skipIf(!hasDist)('SQLite store is idempotent and lossless across 4 OS processes', async () => {
     if (!loadNodeSqlite()) return;
     const dir = tmpDir();
@@ -123,7 +173,7 @@ describe('multi-process durable writes', () => {
       runChild([script, DIST, 'sqlite', dir, '21', '15']),
       runChild([script, DIST, 'sqlite', dir, '31', '15']),
     ]);
-    for (const r of runs) expect(r.stderr).toBe('');
+    for (const r of runs) expect(unexpectedStderr(r.stderr)).toBe('');
     expect(runs.every((r) => r.code === 0)).toBe(true);
 
     const { SqliteMemoryStore } = await import('../src/learning/durableMemory');
@@ -132,6 +182,10 @@ describe('multi-process durable writes', () => {
     expect(store.countAttempts()).toBe(45);
     expect(store.all()).toHaveLength(1);
     expect(store.getEpisode('mp-1')!.attempts).toHaveLength(45);
+    // No duplicated/missing attempts: ids are exactly 1..45.
+    expect(store.getEpisode('mp-1')!.attempts.map((a) => a.attemptId).sort()).toEqual(
+      Array.from({ length: 45 }, (_, i) => `mp-1:a${i + 1}`).sort()
+    );
     store.close();
   });
 
@@ -146,13 +200,16 @@ describe('multi-process durable writes', () => {
       runChild([script, DIST, 'jsonl', dir, '21', '15']),
       runChild([script, DIST, 'jsonl', dir, '31', '15']),
     ]);
-    for (const r of runs) expect(r.stderr).toBe('');
+    for (const r of runs) expect(unexpectedStderr(r.stderr)).toBe('');
     expect(runs.every((r) => r.code === 0)).toBe(true);
 
     const store = new JsonlMemoryStore(join(dir, 'episodes.jsonl'), join(dir, 'events.jsonl'));
     expect(store.countRequests()).toBe(1);
     expect(store.countAttempts()).toBe(45);
     expect(store.all()).toHaveLength(1);
+    expect(store.getEpisode('mp-1')!.attempts.map((a) => a.attemptId).sort()).toEqual(
+      Array.from({ length: 45 }, (_, i) => `mp-1:a${i + 1}`).sort()
+    );
     store.close();
   });
 });
