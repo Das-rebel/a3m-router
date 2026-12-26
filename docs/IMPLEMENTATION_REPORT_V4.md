@@ -1,4 +1,4 @@
-# A3M Router V4 Engineering Report (in progress)
+# A3M Router V4 Engineering Report
 
 Repository: `Das-rebel/a3m-router`
 Branch: `implementation/router-memory-phase-0-1` (based on `main` at `4fca54b`)
@@ -20,6 +20,15 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `358b1da` | Import V4 architecture direction docs from PR #67 branch (docs only; PR #67 not merged) |
 | `3b96e22` | Export V4 memory foundation from package entry point + sync README status/eval commands |
 | `17fb297` | Complete stream assembly return paths; add streamed JSON / truncation / tool-call verification tests |
+| `47bb7cb` | docs: Phase 0-2 report |
+| `3f09f4b` | docs: Phase 3 retrieval/evidence |
+| `33fe943` | docs: Phase 4 memory challenger |
+| `93bcd78` | docs: Phase 5 offline evaluation/gates/rollback |
+| `952ca95` | docs: deterministic verifier, model versions, retention |
+| `1b499b5` | docs: streamed deterministic verification |
+| `4d95e87` | docs: walk-forward evaluation over durable memory |
+| `208f488` | docs: note imported V4 architecture docs |
+| `7509ea2` | docs: record streamed verification tests and fix |
 
 ## Activation status (exact, no overclaiming)
 
