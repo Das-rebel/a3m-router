@@ -18,6 +18,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `c60bf85` | Streamed response assembly for deterministic verification (streamed JSON / tool calls / truncation) |
 | `aa7fb5c` | Walk-forward evaluation over real durable memory episodes (selection bias explicit, unobserved != failure) |
 | `358b1da` | Import V4 architecture direction docs from PR #67 branch (docs only; PR #67 not merged) |
+| `3b96e22` | Export V4 memory foundation from package entry point + sync README status/eval commands |
 
 ## Activation status (exact, no overclaiming)
 
@@ -47,7 +48,7 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 40 passed (40); Tests 631 passed (631)
+npx vitest run tests/ test/  -> Test Files 41 passed (41); Tests 633 passed (633)
 npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.6875 vs global_baseline 0.8100); report written to eval/results/memory_latest.json
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
@@ -316,6 +317,16 @@ Honest interpretation:
 - Verified with `test/observedMemoryEval.test.ts` (4 tests): chronological split,
   stable holdout hash, observed/unobserved accounting, unverified tasks excluded
   from the verified rate, deterministic order independence, SQLite round-trip.
+
+## Public API exports
+
+`src/index.ts` now exports the V4 memory foundation: canonical candidate identity,
+versioned learning events and validation, episode records/stores, durable memory
+factory/`GatewayMemory`, task signatures, progressive retrieval/evidence aggregation,
+the memory challenger and capability projection, deterministic gateway verifiers, and the
+synthetic/observed evaluation helpers + rollout gates. Verified by
+`test/v4PublicApi.test.ts` (including a record -> verify -> retrieve -> evidence ->
+challenger round trip through the package entry point).
 
 ## Known remaining risks / gaps
 
