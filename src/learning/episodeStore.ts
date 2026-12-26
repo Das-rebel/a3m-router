@@ -107,6 +107,8 @@ export interface AttemptRecord {
   requestId: string;
   /** 1-based order in the fallback chain. */
   attemptIndex: number;
+  /** Number of transport retries performed inside this attempt (0 = none). */
+  retryCount?: number;
   /** Canonical candidate identity. */
   candidateId: string;
   provider: string;
@@ -246,6 +248,11 @@ export function validateAttemptRecord(a: unknown): string[] {
   if (!isNonEmptyString(o.requestId)) errors.push('requestId');
   if (typeof o.attemptIndex !== 'number' || !Number.isInteger(o.attemptIndex) || o.attemptIndex < 1) {
     errors.push('attemptIndex');
+  }
+  if (o.retryCount != null) {
+    if (typeof o.retryCount !== 'number' || !Number.isInteger(o.retryCount) || o.retryCount < 0) {
+      errors.push('retryCount');
+    }
   }
   if (!isIsoTimestamp(o.timestamp)) errors.push('timestamp');
   if (o.completedAt != null && !isIsoTimestamp(o.completedAt)) errors.push('completedAt');

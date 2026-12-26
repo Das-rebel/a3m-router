@@ -11,7 +11,7 @@
  * - end-to-end: callWithFallback emits durable request + attempt facts
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -532,6 +532,76 @@ describe('callWithFallback durable instrumentation', () => {
     const reopened = getGatewayMemory()!;
     expect(JSON.stringify(reopened.getEpisode('req-e2e-2'))).toBe(expected);
     expect(reopened.events().length).toBe(eventsBefore);
+  });
+
+  it('records how many transport retries happened inside one attempt', async () => {
+    const dir = tmpDir();
+    setEnv({ A3M_MEMORY_ENABLED: '1', A3M_MEMORY_DIR: dir, A3M_MEMORY_BACKEND: 'sqlite' });
+    const health = new ProviderHealthManager();
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: any) => {
+        if (String(url) !== ALPHA_URL) return new Response('{}', { status: 500 });
+        calls++;
+        if (calls === 1) return new Response('{"error":{"message":"temporary"}}', { status: 500 });
+        return okResponse('recovered', 'model-a');
+      })
+    );
+
+    const { result } = await callWithFallback(
+      'model-a',
+      [{ role: 'user', content: 'hi' }],
+      {},
+      'hi',
+      { health, retry: fastRetry(), requestId: 'req-retry-1' }
+    );
+    expect(result.content).toBe('recovered');
+    expect(calls).toBe(2);
+
+    const mem = getGatewayMemory()!;
+    const ep = mem.getEpisode('req-retry-1')!;
+    expect(ep.attempts).toHaveLength(1);
+    expect(ep.attempts[0]).toMatchObject({ attemptIndex: 1, transportOutcome: 'success', retryCount: 1 });
+    const finished = mem.events().find((e) => e.type === 'attempt_finished')!;
+    expect(finished.retryCount).toBe(1);
+  });
+
+  it('degrades safely when the durable memory directory is unusable', () => {
+    const parent = tmpDir();
+    const filePath = join(parent, 'not-a-directory');
+    writeFileSync(filePath, 'x');
+    setEnv({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: join(filePath, 'memory'),
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+    expect(getGatewayMemory()).toBeNull();
+  });
+
+  it('records a privacy-safe request even when no provider is available', async () => {
+    const dir = tmpDir();
+    setEnv({ A3M_MEMORY_ENABLED: '1', A3M_MEMORY_DIR: dir, A3M_MEMORY_BACKEND: 'sqlite' });
+    const original = mocks.providers;
+    mocks.providers = {};
+    try {
+      await expect(
+        callWithFallback('model-a', [{ role: 'user', content: 'hi' }], {}, 'hi', {
+          health: new ProviderHealthManager(),
+          retry: fastRetry(),
+          requestId: 'req-noprov',
+        })
+      ).rejects.toThrow(/No provider available/);
+    } finally {
+      mocks.providers = original;
+    }
+    const mem = getGatewayMemory()!;
+    const ep = mem.getEpisode('req-noprov')!;
+    expect(ep.request.candidateSet).toEqual([]);
+    expect(ep.request.selectedCandidate).toBeNull();
+    expect(ep.attempts).toEqual([]);
+    expect(mem.events().map((e) => e.type)).toEqual(['request_created']);
+    expect(mem.events().every((e) => validateLearningEvent(e).length === 0)).toBe(true);
   });
 
   it('does not record when no requestId is passed (library calls outside the gateway)', async () => {

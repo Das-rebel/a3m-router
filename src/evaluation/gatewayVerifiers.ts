@@ -23,6 +23,32 @@ export const GATEWAY_CONTRACT_VERIFIER_ID = 'gateway-contract-verifier';
 export const GATEWAY_CONTRACT_VERIFIER_VERSION = '1';
 export const GATEWAY_CONTRACT_VERIFIER_RELIABILITY = 0.9;
 
+/**
+ * Maximum number of characters assembled from a stream for deterministic
+ * verification. Beyond this the stream keeps flowing to the client untouched,
+ * but verification is skipped and recorded as explicitly `unverified` (never a
+ * false success and never a failure of the provider response).
+ */
+export const MAX_GATEWAY_VERIFICATION_CHARS = 1_000_000;
+
+/**
+ * Explicit "unverified because…" verification result. Used when a stream exceeds
+ * the verification buffer limit: the provider response is still delivered,
+ * but no correctness claim is made.
+ */
+export function unverifiedGatewayVerification(reason: string): AttemptVerification {
+  return {
+    outcome: 'unverified',
+    verifierId: GATEWAY_CONTRACT_VERIFIER_ID,
+    verifierVersion: GATEWAY_CONTRACT_VERIFIER_VERSION,
+    verifierKind: 'schema',
+    verifierReliability: GATEWAY_CONTRACT_VERIFIER_RELIABILITY,
+    evidenceStatus: 'observed',
+    evidenceProvenance: `gateway://contract/skipped:${reason}`,
+    evidenceReferences: [`skipped:${reason}`],
+  };
+}
+
 export type GatewayContractName = 'tool_call' | 'finish_reason' | 'json';
 
 export interface GatewayVerificationInput {

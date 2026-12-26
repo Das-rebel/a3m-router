@@ -12,9 +12,11 @@ import {
   GATEWAY_CONTRACT_VERIFIER_ID,
   GATEWAY_CONTRACT_VERIFIER_RELIABILITY,
   GATEWAY_CONTRACT_VERIFIER_VERSION,
+  MAX_GATEWAY_VERIFICATION_CHARS,
   evaluateGatewayContracts,
   extractRequestedToolNames,
   gatewayContractVerifier,
+  unverifiedGatewayVerification,
   verifyGatewayResponse,
 } from '../src/evaluation/gatewayVerifiers';
 import { validateLearningEvent, LEARNING_EVENT_SCHEMA_VERSION } from '../src/learning/eventLedger';
@@ -122,6 +124,21 @@ describe('deterministic gateway contracts', () => {
       verified: false,
       confidence: 0,
     });
+  });
+
+  it('exposes an explicit bounded-buffer policy and an unverified result helper', () => {
+    expect(MAX_GATEWAY_VERIFICATION_CHARS).toBe(1_000_000);
+    const v = unverifiedGatewayVerification('size_limit');
+    expect(v).toMatchObject({
+      outcome: 'unverified',
+      verifierId: GATEWAY_CONTRACT_VERIFIER_ID,
+      verifierVersion: GATEWAY_CONTRACT_VERIFIER_VERSION,
+      verifierKind: 'schema',
+      evidenceStatus: 'observed',
+      evidenceProvenance: 'gateway://contract/skipped:size_limit',
+      evidenceReferences: ['skipped:size_limit'],
+    });
+    expect(v.verifierScore).toBeUndefined();
   });
 
   it('produces learning-compatible verification fields', () => {

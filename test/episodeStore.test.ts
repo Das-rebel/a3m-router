@@ -137,6 +137,13 @@ describe('record validation', () => {
     );
   });
 
+  it('rejects an invalid retryCount', () => {
+    const store = new InMemoryEpisodeStore();
+    expect(() => store.appendAttempt(attemptRecord({ retryCount: -1 }))).toThrow(InvalidEpisodeError);
+    expect(() => store.appendAttempt(attemptRecord({ retryCount: 1.5 }))).toThrow(InvalidEpisodeError);
+    expect(store.appendAttempt(attemptRecord({ retryCount: 2 }))).toBe(true);
+  });
+
   it('rejects an uncanonical candidate id and a selected candidate outside the set', () => {
     const store = new InMemoryEpisodeStore();
     expect(() => store.appendRequest(requestRecord({ candidateSet: ['not-a-canonical-id'] }))).toThrow(

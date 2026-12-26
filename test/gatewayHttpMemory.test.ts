@@ -533,6 +533,49 @@ describe('HTTP gateway -> durable memory', () => {
     expect(JSON.stringify(mem.episodes())).not.toContain('Pune');
   });
 
+  it('bounds streamed verification assembly: overflow keeps the response intact and records unverified', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
+    tempDirs.push(dir);
+    // > MAX_GATEWAY_VERIFICATION_CHARS (1,000,000) of JSON content.
+    const huge = 'a'.repeat(600_000);
+    vi.stubGlobal('fetch', vi.fn(async () => sseChunks(['{"x":"', huge, huge, '"}'])));
+    const port = await startServer({
+      A3M_MEMORY_ENABLED: '1',
+      A3M_MEMORY_DIR: dir,
+      A3M_MEMORY_BACKEND: 'sqlite',
+    });
+
+    const res = await request(
+      port,
+      JSON.stringify({
+        model: `${TEST_PROVIDER_ID}/mem-model`,
+        messages: [{ role: 'user', content: 'give me a huge json' }],
+        stream: true,
+      })
+    );
+    expect(res.status).toBe(200);
+    // The provider response was NOT truncated or interrupted by the verification cap.
+    expect(res.body).toContain('aaaaaaaaaa');
+    expect(res.body).toContain('[DONE]');
+    expect(res.body.length).toBeGreaterThan(1_200_000);
+
+    const mem = getGatewayMemory()!;
+    const att = mem.episodes()[0].attempts[0];
+    expect(att.transportOutcome).toBe('success');
+    expect(att.responseUsability).toBe('usable');
+    expect(att.verification).toMatchObject({
+      outcome: 'unverified',
+      verifierId: 'gateway-contract-verifier',
+      evidenceStatus: 'observed',
+      evidenceProvenance: 'gateway://contract/skipped:size_limit',
+    });
+    const verEvent = mem.events().find((e) => e.type === 'verification_completed');
+    expect(verEvent?.taskOutcome).toBe('unverified');
+    expect(mem.events().every((e) => validateLearningEvent(e).length === 0)).toBe(true);
+    // Content is never persisted.
+    expect(JSON.stringify(mem.episodes())).not.toContain('aaaaaaaaaa');
+  }, 30000);
+
   it('a streamed HTTP request records the stream terminal state', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'a3m-http-mem-'));
     tempDirs.push(dir);

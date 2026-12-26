@@ -174,6 +174,8 @@ export interface LearningEvent {
   selectedCandidate?: string;
   /** 1-based position of this attempt in the fallback chain. */
   attemptIndex?: number;
+  /** Number of transport retries performed inside this attempt (0 = none). */
+  retryCount?: number;
 
   predictedQuality?: number;
   posteriorUncertainty?: number;
@@ -569,6 +571,11 @@ export function validateLearningEvent(e: unknown, opts: EventValidationOptions =
   if (o.attemptIndex != null) {
     if (typeof o.attemptIndex !== 'number' || !Number.isInteger(o.attemptIndex) || o.attemptIndex < 1) {
       errors.push('attemptIndex');
+    }
+  }
+  if (o.retryCount != null) {
+    if (typeof o.retryCount !== 'number' || !Number.isInteger(o.retryCount) || o.retryCount < 0) {
+      errors.push('retryCount');
     }
   }
 

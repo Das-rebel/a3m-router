@@ -578,6 +578,8 @@ export interface AttemptInput {
   taskNiche: Record<string, number>;
   featureSchemaVersion: string;
   executionMode: 'stream' | 'non_stream';
+  /** Transport retries performed inside this attempt (0 = none). */
+  retryCount?: number;
   startedAt?: string;
 }
 
@@ -782,6 +784,7 @@ export class GatewayMemory {
         attemptId: input.attemptId,
         requestId: input.requestId,
         attemptIndex: input.attemptIndex,
+        retryCount: input.retryCount ?? 0,
         candidateId: input.candidateId,
         provider: input.provider,
         model: input.model,
@@ -813,6 +816,7 @@ export class GatewayMemory {
           modelVersion: input.modelVersion,
           fallbackUsed: input.fallbackUsed,
           attemptIndex: input.attemptIndex,
+          retryCount: input.retryCount ?? 0,
           transportOutcome: input.transportOutcome,
           responseUsability: input.responseUsability,
           latencyMs: input.latencyMs,

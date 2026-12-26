@@ -29,7 +29,7 @@ import { getGatewayMemory, type AttemptInput } from '../learning/durableMemory';
 import type { RequestRecord } from '../learning/episodeStore';
 import { calculateCost, findRatesForModel } from '../utils/costCalc';
 import type { TransportOutcome } from '../learning/eventLedger';
-import { extractRequestedToolNames, verifyGatewayResponse } from '../evaluation/gatewayVerifiers';
+import { extractRequestedToolNames, verifyGatewayResponse, MAX_GATEWAY_VERIFICATION_CHARS, unverifiedGatewayVerification } from '../evaluation/gatewayVerifiers';
 import { handleChatCompletions } from './handlers/chatHandler';
 import { handleCompletions } from './handlers/completionsHandler';
 import { handleModels } from './handlers/modelsHandler';
@@ -568,6 +568,11 @@ interface StreamAttemptResult {
   finishReason?: string;
   /** Assembled tool calls, used ONLY for deterministic verification. */
   toolCalls?: any[];
+  /**
+   * True when the assembled stream exceeded the verification buffer limit.
+   * The response was still delivered; verification is explicitly unverified.
+   */
+  verificationOverflow?: boolean;
 }
 
 /**
@@ -585,7 +590,8 @@ async function streamFromProvider(
   mapping: ModelMapping,
   messages: ChatMessage[],
   options: ProviderCallOptions,
-  requestId: string
+  requestId: string,
+  maxVerificationChars: number = MAX_GATEWAY_VERIFICATION_CHARS
 ): Promise<StreamAttemptResult> {
   const { model, baseUrl, apiKey, type, providerId } = mapping;
   const maxTokens = options.max_tokens || 1024;
@@ -736,8 +742,24 @@ async function streamFromProvider(
     let buffer = "";
     // Assembled ONLY for deterministic verification; never stored or logged.
     let assembledContent = "";
+    let assembledChars = 0;
+    let verificationOverflow = false;
     let finishReason: string | undefined;
     const toolCallParts = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
+
+    /** Append to a verification buffer only while under the cap. */
+    const appendBounded = (current: string, piece: string): string => {
+      if (!piece) return current;
+      const remaining = maxVerificationChars - assembledChars;
+      if (remaining <= 0) {
+        verificationOverflow = true;
+        return current;
+      }
+      const slice = piece.length > remaining ? piece.slice(0, remaining) : piece;
+      assembledChars += slice.length;
+      if (slice.length < piece.length) verificationOverflow = true;
+      return current + slice;
+    };
 
     while (true) {
       const { done, value } = await reader.read();
@@ -827,8 +849,12 @@ async function streamFromProvider(
 
             // Accumulate assembled content / tool calls / finish reason for
             // deterministic verification only (never persisted or logged).
+            // The buffer is bounded: exceeding the limit never interrupts the
+            // stream and results in an explicit unverified outcome.
             for (const ch of normalizedChunk.choices || []) {
-              if (typeof ch?.delta?.content === "string") assembledContent += ch.delta.content;
+              if (typeof ch?.delta?.content === "string") {
+                assembledContent = appendBounded(assembledContent, ch.delta.content);
+              }
               if (ch?.finish_reason) finishReason = ch.finish_reason;
             }
             const deltaToolCalls = parsed.choices?.[0]?.delta?.tool_calls;
@@ -838,8 +864,12 @@ async function streamFromProvider(
                 const cur = toolCallParts.get(idx) ?? { name: "", arguments: "" };
                 if (tc.id) cur.id = tc.id;
                 if (tc.type) cur.type = tc.type;
-                if (typeof tc.function?.name === "string") cur.name += tc.function.name;
-                if (typeof tc.function?.arguments === "string") cur.arguments += tc.function.arguments;
+                if (typeof tc.function?.name === "string") {
+                  cur.name = appendBounded(cur.name, tc.function.name);
+                }
+                if (typeof tc.function?.arguments === "string") {
+                  cur.arguments = appendBounded(cur.arguments, tc.function.arguments);
+                }
                 toolCallParts.set(idx, cur);
               }
             }
@@ -879,6 +909,7 @@ async function streamFromProvider(
       content: assembledContent,
       finishReason,
       toolCalls: assembledToolCalls,
+      verificationOverflow,
     };
   } catch (err: any) {
     if (res.headersSent) {
@@ -982,17 +1013,30 @@ export async function streamProviderResponse(
     // Retry policy for the connection phase (pre-commit): only transient
     // failures are retried, bounded by the shared deadline.
     let attempt: StreamAttemptResult | undefined;
+    let attemptRetries = 0;
     try {
       await retry.executeWithRetry(
         candidate.providerId,
         async () => {
-          attempt = await streamFromProvider(res, candidate, messages, options, requestId);
+          attempt = await streamFromProvider(
+            res,
+            candidate,
+            messages,
+            options,
+            requestId,
+            execOpts?.maxVerificationChars ?? MAX_GATEWAY_VERIFICATION_CHARS
+          );
           if (!attempt.ok && !attempt.committed) {
             throw attempt.error;
           }
           return true;
         },
-        { deadline }
+        {
+          deadline,
+          onRetry: () => {
+            attemptRetries++;
+          },
+        }
       );
     } catch (err: any) {
       // Pre-commit failure after retries (or permanent): record and try the
@@ -1002,6 +1046,7 @@ export async function streamProviderResponse(
         const classified = classifyTransportError(err);
         memory.recordAttemptFinish({
           ...memoryAttemptBase,
+          retryCount: attemptRetries,
           transportOutcome: classified.outcome,
           latencyMs: Date.now() - startedAt,
           failureClassification: classified.failureClassification,
@@ -1024,14 +1069,19 @@ export async function streamProviderResponse(
       if (memory && memoryAttemptBase) {
         // Deterministic verification over the ASSEMBLED streamed content
         // (JSON / tool-call schema / truncation); plain text stays unverified.
-        const verification = verifyGatewayResponse({
-          content: attempt.content ?? '',
-          toolCalls: attempt.toolCalls,
-          finishReason: attempt.finishReason,
-          requestedToolNames: extractRequestedToolNames(options.tools),
-        });
+        // If the bounded verification buffer overflowed, the response is
+        // delivered but explicitly recorded as unverified.
+        const verification = attempt.verificationOverflow
+          ? unverifiedGatewayVerification('size_limit')
+          : verifyGatewayResponse({
+              content: attempt.content ?? '',
+              toolCalls: attempt.toolCalls,
+              finishReason: attempt.finishReason,
+              requestedToolNames: extractRequestedToolNames(options.tools),
+            });
         memory.recordAttemptFinish({
           ...memoryAttemptBase,
+          retryCount: attemptRetries,
           transportOutcome: 'success',
           responseUsability: 'usable',
           latencyMs,
@@ -1059,6 +1109,7 @@ export async function streamProviderResponse(
         const classified = classifyTransportError(attempt.error);
         memory.recordAttemptFinish({
           ...memoryAttemptBase,
+          retryCount: attemptRetries,
           transportOutcome: classified.outcome,
           latencyMs: Date.now() - startedAt,
           failureClassification: classified.failureClassification,
@@ -1124,6 +1175,8 @@ export interface FallbackExecOptions {
   requestId?: string;
   /** HTTP endpoint label for memory records (default '/v1/chat/completions'). */
   endpoint?: string;
+  /** Cap on streamed characters assembled for verification (default 1,000,000). */
+  maxVerificationChars?: number;
 }
 
 /** Canonical candidate identity for a gateway mapping (`provider/model@version`, `unknown` when not configured). */
@@ -1308,6 +1361,19 @@ export async function callWithFallback(
 
   const chain = buildFallbackChain(model, prompt, health);
   if (chain.length === 0) {
+    const emptyMem = execOpts?.requestId ? getGatewayMemory() : null;
+    if (emptyMem && execOpts?.requestId) {
+      emptyMem.recordRequest({
+        requestId: execOpts.requestId,
+        prompt,
+        candidateSet: [],
+        selectedCandidate: null,
+        endpoint: execOpts.endpoint ?? '/v1/chat/completions',
+        streaming: false,
+        requestedModel: model,
+        decisionProvenance: { policy: 'legacy', candidates: 0 },
+      });
+    }
     throw new Error(`No provider available for model "${model}". Check your API keys and provider configuration.`);
   }
 
@@ -1379,11 +1445,17 @@ export async function callWithFallback(
         );
       }
     }
+    let attemptRetries = 0;
     try {
       const result = await retry.executeWithRetry(
         mapping.providerId,
         () => callProvider(mapping, messages, options),
-        { deadline }
+        {
+          deadline,
+          onRetry: () => {
+            attemptRetries++;
+          },
+        }
       );
       const latencyMs = Date.now() - startedAt;
       if (isUsableResult(result)) {
@@ -1399,6 +1471,7 @@ export async function callWithFallback(
           });
           memory.recordAttemptFinish({
             ...memoryAttemptBase,
+            retryCount: attemptRetries,
             transportOutcome: 'success',
             responseUsability: 'usable',
             latencyMs,
@@ -1418,6 +1491,7 @@ export async function callWithFallback(
       if (memory && memoryAttemptBase) {
         memory.recordAttemptFinish({
           ...memoryAttemptBase,
+          retryCount: attemptRetries,
           transportOutcome: 'success',
           responseUsability: 'empty',
           latencyMs,
@@ -1437,6 +1511,7 @@ export async function callWithFallback(
         const classified = classifyTransportError(attemptError);
         memory.recordAttemptFinish({
           ...memoryAttemptBase,
+          retryCount: attemptRetries,
           transportOutcome: classified.outcome,
           latencyMs: Date.now() - startedAt,
           failureClassification: classified.failureClassification,
