@@ -1050,3 +1050,249 @@ export function formatMemoryBenchmarkReport(suite: MemoryBenchmarkSuiteResult): 
   lines.push(`Rollback: ${suite.gates.rollbackPlan}`);
   return lines.join('\n');
 }
+
+// ============================================================
+// WALK-FORWARD EVALUATION OVER REAL DURABLE MEMORY EPISODES
+// ============================================================
+
+export const OBSERVED_MEMORY_EVAL_SCHEMA_VERSION = 'observed-memory-eval-v1';
+
+export interface ObservedMemoryEvaluationOptions {
+  holdoutFraction?: number;
+  constraints?: ChallengerConstraints;
+  nowMs?: number;
+  maxAgeMs?: number;
+}
+
+export interface ObservedPolicyMetrics {
+  policy: 'structured_memory' | 'hybrid_memory';
+  tasks: number;
+  /** Policy selected the same candidate that was actually recorded (or backed off to legacy). */
+  observedSelections: number;
+  /** Policy selected a different candidate than recorded: outcome is UNKNOWN, not failure. */
+  unobservedSelections: number;
+  backoffCount: number;
+  /** Tasks that had a verifier verdict (success or failure). */
+  verifiedTasks: number;
+  verifiedSuccesses: number;
+  verifiedSuccessRate: number | null;
+  observedCoverage: number;
+  selectionCounts: Record<string, number>;
+}
+
+export interface ObservedMemoryEvaluation {
+  schemaVersion: typeof OBSERVED_MEMORY_EVAL_SCHEMA_VERSION;
+  source: 'durable_episodes';
+  /**
+   * Real recorded episodes only contain outcomes for the candidate that was
+   * actually selected (selection bias). Unselected candidates' outcomes are
+   * unknown and are never treated as failures.
+   */
+  counterfactualAvailable: false;
+  totalEpisodes: number;
+  trainEpisodes: number;
+  holdoutEpisodes: number;
+  holdoutIds: string[];
+  holdoutHash: string;
+  recordedBaseline: {
+    tasks: number;
+    verifiedTasks: number;
+    verifiedSuccesses: number;
+    verifiedSuccessRate: number | null;
+  };
+  policies: ObservedPolicyMetrics[];
+  byPolicy: Record<'structured_memory' | 'hybrid_memory', ObservedPolicyMetrics>;
+  notes: string[];
+}
+
+function recordedCandidateOf(ep: Episode): string | null {
+  return ep.request.selectedCandidate ?? ep.attempts[0]?.candidateId ?? null;
+}
+
+/** A task's verified outcome from its recorded attempts, or null if none was verified. */
+function recordedVerifiedOutcome(ep: Episode): boolean | null {
+  const verifiedAttempts = ep.attempts.filter(
+    (a) => a.verification && a.verification.outcome !== 'unverified'
+  );
+  if (verifiedAttempts.length === 0) return null;
+  const last = verifiedAttempts[verifiedAttempts.length - 1];
+  return last.verification!.outcome === 'success';
+}
+
+/**
+ * Chronological walk-forward evaluation over durable episodes:
+ * - train = earlier episodes, holdout = latest `holdoutFraction` (locked hash);
+ * - memory policies are evaluated on holdout signatures using ONLY training memory;
+ * - a policy selection equal to the recorded candidate (or a backoff to legacy)
+ *   inherits the recorded verified outcome;
+ * - a selection of a DIFFERENT candidate is reported as `unobservedSelections`
+ *   because its outcome was never observed. It is never counted as a failure.
+ *
+ * This validates integration and measures observed coverage/quality; it cannot
+ * establish counterfactual quality.
+ */
+export function evaluateObservedMemoryEpisodes(
+  episodes: Episode[],
+  opts: ObservedMemoryEvaluationOptions = {}
+): ObservedMemoryEvaluation {
+  const sorted = [...episodes].sort(
+    (a, b) =>
+      a.request.timestamp.localeCompare(b.request.timestamp) ||
+      a.request.requestId.localeCompare(b.request.requestId)
+  );
+  const holdoutFraction = opts.holdoutFraction ?? 0.4;
+  const holdoutCount =
+    sorted.length === 0 ? 0 : Math.max(1, Math.ceil(sorted.length * holdoutFraction));
+  const train = sorted.slice(0, sorted.length - holdoutCount);
+  const holdout = sorted.slice(sorted.length - holdoutCount);
+  const holdoutIds = holdout.map((e) => e.request.requestId);
+  const holdoutHash = createHash('sha256').update([...holdoutIds].sort().join('\n')).digest('hex');
+
+  // Recorded baseline (the actual policy that produced the episodes, legacy today).
+  const baselineOutcomes = holdout.map((e) => recordedVerifiedOutcome(e));
+  const baselineVerified = baselineOutcomes.filter((o): o is boolean => o !== null);
+
+  const policyNames: Array<'structured_memory' | 'hybrid_memory'> = [
+    'structured_memory',
+    'hybrid_memory',
+  ];
+  const policies: ObservedPolicyMetrics[] = [];
+
+  for (const policy of policyNames) {
+    let observed = 0;
+    let unobserved = 0;
+    let backoff = 0;
+    let verifiedTasks = 0;
+    let verifiedSuccesses = 0;
+    const selectionCounts: Record<string, number> = {};
+
+    for (const ep of holdout) {
+      const recordedCandidate = recordedCandidateOf(ep);
+      const recordedOutcome = recordedVerifiedOutcome(ep);
+      const signature = ep.request.taskSignature;
+      const eligible = ep.request.candidateSet;
+
+      // Build challenger candidates from the recorded candidate set. We do not
+      // know catalog costs here, so cost comes from recorded episodes only.
+      const candidates: MemoryChallengerCandidate[] = eligible.map((id) => {
+        const parsed = parseCandidateIdentity(id);
+        return {
+          candidateId: id,
+          provider: parsed?.provider ?? 'unknown',
+          model: parsed?.model ?? id,
+          modelVersion: parsed?.modelVersion ?? 'unknown',
+          available: true,
+          supportsTools: true,
+          supportsMultimodal: signature.modality !== 'text',
+          supportsStreaming: true,
+        };
+      });
+
+      const decision = selectWithMemoryChallenger({
+        taskSignature: signature,
+        candidates,
+        episodes: train,
+        constraints: {
+          ...(opts.constraints ?? {}),
+          ...(policy === 'structured_memory' ? STRUCTURED_ONLY_THRESHOLDS : {}),
+        },
+        nowMs: opts.nowMs ?? NOW_MS,
+      });
+
+      const chosen = decision.selectedCandidate;
+      let inheritedOutcome: boolean | null;
+      if (chosen == null) {
+        // Backoff to legacy: the recorded outcome IS the outcome.
+        backoff++;
+        inheritedOutcome = recordedOutcome;
+        observed++;
+      } else if (chosen === recordedCandidate) {
+        inheritedOutcome = recordedOutcome;
+        observed++;
+        selectionCounts[chosen] = (selectionCounts[chosen] ?? 0) + 1;
+      } else {
+        // Different candidate was never tried on this task: outcome unknown.
+        unobserved++;
+        inheritedOutcome = null;
+        selectionCounts[chosen] = (selectionCounts[chosen] ?? 0) + 1;
+      }
+
+      if (inheritedOutcome !== null) {
+        verifiedTasks++;
+        if (inheritedOutcome) verifiedSuccesses++;
+      }
+    }
+
+    policies.push({
+      policy,
+      tasks: holdout.length,
+      observedSelections: observed,
+      unobservedSelections: unobserved,
+      backoffCount: backoff,
+      verifiedTasks,
+      verifiedSuccesses,
+      verifiedSuccessRate: verifiedTasks > 0 ? verifiedSuccesses / verifiedTasks : null,
+      observedCoverage: holdout.length > 0 ? observed / holdout.length : 0,
+      selectionCounts,
+    });
+  }
+
+  const byPolicy = {
+    structured_memory: policies.find((p) => p.policy === 'structured_memory')!,
+    hybrid_memory: policies.find((p) => p.policy === 'hybrid_memory')!,
+  };
+
+  return {
+    schemaVersion: OBSERVED_MEMORY_EVAL_SCHEMA_VERSION,
+    source: 'durable_episodes',
+    counterfactualAvailable: false,
+    totalEpisodes: sorted.length,
+    trainEpisodes: train.length,
+    holdoutEpisodes: holdout.length,
+    holdoutIds,
+    holdoutHash,
+    recordedBaseline: {
+      tasks: holdout.length,
+      verifiedTasks: baselineVerified.length,
+      verifiedSuccesses: baselineVerified.filter(Boolean).length,
+      verifiedSuccessRate:
+        baselineVerified.length > 0
+          ? baselineVerified.filter(Boolean).length / baselineVerified.length
+          : null,
+    },
+    policies,
+    byPolicy,
+    notes: [
+      'Real episodes only contain outcomes for the candidate that was actually selected.',
+      'Unobserved counterfactual selections are reported separately and never counted as failures.',
+      'This cannot establish counterfactual model quality; use all-candidate offline evaluation or a controlled canary with propensity logging.',
+    ],
+  };
+}
+
+/** Human-readable summary of a real-memory observed evaluation. */
+export function formatObservedMemoryReport(evalResult: ObservedMemoryEvaluation): string {
+  const lines: string[] = [];
+  lines.push(`A3M V4 observed-memory evaluation (${evalResult.schemaVersion})`);
+  lines.push(
+    `Episodes: ${evalResult.totalEpisodes} (train ${evalResult.trainEpisodes}, holdout ${evalResult.holdoutEpisodes}, hash ${evalResult.holdoutHash.slice(0, 16)}…)`
+  );
+  lines.push('counterfactualAvailable: false (selection bias is reported, not hidden)');
+  lines.push(
+    `recorded baseline: verifiedSuccessRate=${fmtNullable(evalResult.recordedBaseline.verifiedSuccessRate)} (${evalResult.recordedBaseline.verifiedSuccesses}/${evalResult.recordedBaseline.verifiedTasks})`
+  );
+  lines.push('');
+  lines.push('policy              coverage  observed  unobserved  backoff  verifiedSuccessRate');
+  for (const p of evalResult.policies) {
+    lines.push(
+      `${p.policy.padEnd(19)} ${fmtNullable(p.observedCoverage)}    ${p.observedSelections}         ${p.unobservedSelections}           ${p.backoffCount}       ${fmtNullable(p.verifiedSuccessRate)}`
+    );
+  }
+  lines.push('');
+  for (const n of evalResult.notes) lines.push(`- ${n}`);
+  return lines.join('\n');
+}
+
+function fmtNullable(n: number | null): string {
+  return n == null ? 'n/a' : n.toFixed(4);
+}
