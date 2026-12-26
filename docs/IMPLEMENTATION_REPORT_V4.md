@@ -1,371 +1,308 @@
 # A3M Router V4 Engineering Report
 
-Repository: `Das-rebel/a3m-router`
-Branch: `implementation/router-memory-phase-0-1` (based on `main` at `4fca54b`)
-Architecture reference: PR #67, branch `architecture/router-memory-direction`
-(not merged).
+- Repository: `Das-rebel/a3m-router`
+- Branch: `implementation/router-memory-phase-0-1`
+- Architecture: `docs/ROUTER_MEMORY_ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN_V4.md`, `docs/decisions/ADR-001-experience-driven-router.md` (imported from PR #67, which is **not merged**)
+- Last validation executed: **2026-12-26 UTC**
+- Latest code commit validated: `3c5a9c584bb0c1fe22cf0cfc1e8bde519263aa6e` (this report and later docs-only commits sit on top of it)
+- CI run on that commit: **https://github.com/Das-rebel/a3m-router/actions/runs/51994668158** — conclusion **success** (all 11 jobs green)
+- Diagnostics: `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`
+- Storage decision: `docs/DURABLE_MEMORY_STORAGE.md`
+- Rollout gates: `docs/MEMORY_EVALUATION_GATES.md`
+- Phase 0 audit: `docs/IMPLEMENTATION_AUDIT_V4.md`
 
-## Commit history on this branch
+## 1. Exact production activation state
+
+- **Production routing remains the legacy heuristic router.** `A3M_DECISION_ENGINE`
+  defaults to `legacy`; `routeQuery` returns the legacy decision untouched in every
+  mode (`shadow`, `memory`, `canary`, `adaptive` are logging-only or reserved).
+- **Memory-driven selection is NOT live and was NOT changed to be live.** Every
+  `MemoryChallengerDecision` carries `activated: false`. No canary is running.
+- **Durable request/attempt memory IS wired into the HTTP gateway** (`proxyServer.ts`,
+  chat/completions handlers). It records memory but never changes selection; enabled by
+  default outside `NODE_ENV=test`; configurable via `A3M_MEMORY_ENABLED`, `A3M_MEMORY_DIR`,
+  `A3M_MEMORY_BACKEND`, `A3M_MEMORY_RETENTION_DAYS`, `A3M_MEMORY_PRUNE_INTERVAL_MS`.
+- **Deterministic verification is wired** for non-streaming and streaming responses when a
+  deterministic contract applies (JSON, tool-call structure, truncation).
+- **Offline gates verdict: `fail`** on the synthetic world; `canaryAllowed=false`,
+  `activationAllowed=false`.
+- **Integrated implementation PR:** see §10.
+
+## 2. Task 1 — SQLite multi-process CI failure: root cause and fix
+
+**Root cause.** CI runs Node 22.x. On Node 22.5–23.x, importing `node:sqlite` writes to stderr:
+
+```
+(node:2575) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+```
+
+`test/multiProcessStore.test.ts` previously asserted that child-process stderr was exactly
+empty (`for (const r of runs) expect(r.stderr).toBe('')`). On Node 24 (local, v24.24.0) the
+warning is no longer emitted, which is why it passed locally. CI failure log confirmed the
+warning was the only stderr content; the store assertions themselves were not failing.
+
+**Fix (`test/multiProcessStore.test.ts`, commit `814c808`).**
+- Added `unexpectedStderr()` which filters **only** `ExperimentalWarning: SQLite is an
+  experimental feature...` and the immediately-following Node line
+  ``(Use `node --trace-warnings ...` to show where the warning was created)``.
+- Every other stderr line still fails the test (explicitly tested: `Error: database is locked`,
+  an unrelated `Warning: ...`, and a stray trace hint are all rejected).
+- Child processes are **not** launched with `--no-warnings`.
+- Exit-code-zero assertions and all persistence assertions are preserved:
+  one unique logical request, exactly 45 unique attempts (`mp-1:a1`..`mp-1:a45`, no loss or
+  duplication), one unique ledger event — for both SQLite and JSONL.
+- Verified independently first: `npx vitest run test/multiProcessStore.test.ts` → 3 passed.
+
+## 3. Task 2 — Full regression validation (executed 2026-12-26 UTC)
+
+Commands and actual results:
+
+```
+npm ci
+  -> added 51 packages, NPM_CI_EXIT=0
+
+npm run build
+  -> tsc -p tsconfig.build.json; BUILD_EXIT=0
+
+npx vitest run tests/
+  -> Test Files 19 passed (19); Tests 356 passed (356); TESTS_EXIT=0
+
+npx vitest run test/
+  -> Test Files 24 passed (24); Tests 292 passed (292); TEST_EXIT=0
+
+npm run eval:golden
+  -> Golden route check PASSED (16 cases); GOLDEN_EXIT=0
+
+git diff --check
+  -> DIFF_CHECK_EXIT=0
+```
+
+CI workflow `.github/workflows/ci.yml` now runs **both** Vitest trees:
+- `vitest-tests` job: `npx vitest run tests/` **and** `npx vitest run test/`
+- `tests/ci/ciContract.test.ts` asserts both commands are present in the `vitest-tests` job.
+
+Other CI jobs: `build`, `core-tests` (`node test.js`), `python-tests` (3.11/3.12),
+`structure-tests`, `integration-tests`, `edge-case-tests`, `performance-tests`,
+`agent-council-eval`, `all-tests-pass`. All were green in run `51994668158`.
+
+### Node runtime compatibility (public contract unchanged: `engines.node >= 18`)
+
+| Runtime | `node:sqlite` | Backend |
+|---|---|---|
+| Node 18 – 22.4 | unavailable | `JsonlMemoryStore` (lock-protected JSONL, fsync per append, cross-process idempotent) |
+| Node 22.5 – 23.x | available, prints SQLite `ExperimentalWarning` | `SqliteMemoryStore` (WAL, ACID, PK idempotency) |
+| Node >= 24 (verified v24.24.0) | available, no warning | `SqliteMemoryStore` (durable default) |
+| Explicit | — | `A3M_MEMORY_BACKEND=sqlite\|jsonl\|memory` |
+
+## 4. Task 3 — Durable memory and gateway lifecycle audit
+
+### Request path verified
+`handleChatCompletions` / `handleCompletions` → `resolveModel` → `routeQuery` (legacy
+authoritative) → `callWithFallback` or `streamProviderResponse` → `callProvider` (with
+`ProviderRetryHandler.executeWithRetry`) → response. Memory recording happens in
+`callWithFallback` and `streamProviderResponse` when the handler passes the logical
+`requestId`.
+
+### Confirmed defects found and fixed
+
+1. **Unbounded streamed verification assembly** (`src/server/proxyServer.ts`,
+   commit `814c808`). The streaming loop appended every delta to `assembledContent` with no
+   limit. Now:
+   - `MAX_GATEWAY_VERIFICATION_CHARS = 1_000_000`; `appendBounded()` caps content and
+     tool-call argument assembly.
+   - Exceeding the cap does **not** interrupt, truncate or modify the provider stream/response;
+     the attempt is recorded with an explicit `unverified` verification
+     (`outcome: 'unverified'`, `evidenceProvenance:
+     'gateway://contract/skipped:size_limit'`), and a `verification_completed` event with
+     `taskOutcome: 'unverified'` (which the updater ignores).
+   - Regression test: `test/gatewayHttpMemory.test.ts` streams >1.2 MB, asserts the client
+     received the full stream and `[DONE]`, the attempt stayed `transportOutcome: 'success'`
+     and `responseUsability: 'usable'`, the verification is `unverified`, and content is not
+     persisted.
+2. **Internal retry attempts were invisible.** `ProviderRetryHandler` retries inside one
+   candidate attempt were not recorded. Now `onRetry` counts them and `AttemptRecord.retryCount`
+   (+ `attempt_finished` event `retryCount`) records how many retries happened inside the
+   attempt. Regression test: transient 500 then 200 → one attempt record, `retryCount: 1`.
+3. **No request event when no provider was available.** `callWithFallback` threw before any
+   memory write. Now it records `request_created` with `candidateSet: []`,
+   `selectedCandidate: null` before throwing. Regression test added.
+4. **JSONL cross-process event idempotency was incomplete.** `JsonlFileLedger` loaded ids only
+   once; two processes could append the same event. It now re-reads new lines under
+   `withFileLock` before appending, fsyncs the write, and supports
+   `deleteByRequestId`. Shared lock moved to `src/utils/fileLock.ts`.
+5. **Deletion did not remove linked ledger events.** `deleteRequest` now removes the request's
+   attempts, request row and ledger events in SQLite and JSONL; verified by parity tests.
+
+### Verified intact
+- Logical request vs attempt separation: `RequestRecord` (`requestId`, idempotency key,
+  privacy-safe task signature, candidate set, selected candidate, policy/router versions,
+  execution context, retention) and per-provider `AttemptRecord` (`attemptId`, parent
+  `requestId`, `attemptIndex`, `parentAttemptId`, `fallbackUsed`, transport/usability/
+  verification, latency, cost, failure classification, timestamps).
+- Duplicate/missing attempts: attempt ids are deterministic `${requestId}:a${index}`; retries
+  are counted in `retryCount`; fallbacks are separate attempts linked by `parentAttemptId`.
+- Streaming terminal states: `commitStreamSuccess` / `stream_completed` / `stream_aborted`,
+  plus `attempt_finished`.
+- Privacy: only derived features and a SHA-256 `taskFingerprint` are stored; `assertPrivacySafeValue`
+  rejects prompts, messages, content, keys, tokens, headers and passwords before any write.
+- Backend parity: `test/backendParity.test.ts` verifies SQLite and JSONL produce identical
+  request/attempt projections, idempotency, ordering, expiry and deletion (including events).
+  Known difference: SQLite enforces the attempts→requests foreign key; JSONL does not, but
+  the gateway always writes the request before its attempts.
+- Shutdown/restart: SQLite writes are synchronous with WAL; tests close and reopen stores and
+  the HTTP gateway memory tests reconstruct identical request/attempt/event state after a
+  simulated restart.
+
+### Remaining lifecycle limits (honest)
+- A process crash between `attempt_started` and `attempt_finished` leaves the
+  `attempt_started` event without an `AttemptRecord`; it is not counted as evidence.
+- Streaming verification assembles the stream in memory up to the 1 MB cap (content is
+  discarded after verification).
+- No production verifier exists for free-form answer correctness (see Task 6).
+
+## 5. Task 4 — Memory evaluation failure: diagnostics
+
+Executed `npm run eval:memory` and `npm run eval:memory:diagnose` on 2026-12-26 UTC.
+The locked holdout was preserved (160 of 400 tasks, hash
+`f19bdc00effe5e211d10a92de4895d1f6c986c82b05a6a2e88473d9b68f53aaf`); no thresholds or world
+parameters were tuned.
+
+Summary of conclusions (full report in `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`):
+- **Candidate-quality headroom is ~0** in this synthetic world: oracle expected success
+  0.8073 vs global baseline 0.8070 (difference 0.0003). One candidate (`bench-3/model-3@1`)
+  dominates every niche, so per-task learned routing cannot beat the best single model.
+  This is the dominant reason hybrid memory loses to the global baseline.
+- Hybrid memory expected success 0.7051 vs legacy 0.6352 vs global baseline 0.8070.
+  Realized 10-repeat averages: legacy 0.6200, global 0.8100, structured 0.6287,
+  hybrid 0.6875, oracle 0.8112.
+- Hybrid backed off on **442/1600** holdout decisions (27.6%). Top candidate exclusion
+  reasons: `below_min_verified_quality` 1646, `below_min_usability` 490,
+  `below_min_transport_reliability` 368.
+- Hybrid's expected gap to oracle (0.1022) decomposes into **backoff loss 0.0493/task**
+  (442 backoffs) and **mis-selection loss 0.0529/task** (538 tasks where hybrid chose a
+  non-oracle candidate).
+- Retrieval relevance: mean matches 189.6, selected 44.1, near-duplicates 144.1 per task;
+  **mean same-family share of selected episodes is only 0.1063**.
+- Signature coarseness: 400 tasks → 55 distinct term sets (21 structural keys, 400
+  fingerprints), max term-set share 5.5%, mean 11.085 terms/task. Signature buckets (intent,
+  language, modality, output contract, mode, risk, complexity, context size, tools, niche)
+  are too coarse to separate many tasks.
+- Uncertainty: Beta(1,1) + 90% lower bound is conservative instead of miscalibrated. Point
+  vs realized success per candidate: 0.6931 vs 0.6700; 0.5711 vs 0.5306; 0.5940 vs 0.5669;
+  0.8240 vs 0.8100. Realized ≥ lower bound in 80–100% of repeats. With 5/5 successes the
+  transport lower bound is ~0.694; one failure in 5 drops it to ~0.513.
+- **Diagnostic-tool bug fixed (commit `6f86163`):** diagnostics had re-trained memory outside
+  the benchmark's `withBenchProviders` context, producing different training episodes from
+  `runMemoryBenchmark`. `runMemoryBenchmark` now optionally returns the exact
+  `hybridEpisodes` used (`includeEpisodes`), and diagnostics consumes those.
+
+## 6. Task 5 — Actual stored gateway episodes
+
+**Not available on this machine.** Checked on 2026-12-26:
+- `~/.a3m-router/memory` does not exist; no `memory.sqlite`, `episodes.jsonl` or
+  `events.jsonl` from A3M exists under the home directory outside `node_modules`/`Library`.
+- No A3M gateway process is running; no `A3M_MEMORY_*` environment variables are set.
+- Therefore no walk-forward evaluation on real traffic was run, and **no synthetic data is
+  substituted for real evidence**.
+- What is missing: real gateway traffic recorded into durable memory (requests, attempts,
+  verification verdicts) is needed. The CLI is ready:
+  `npm run eval:memory -- --memory-dir ~/.a3m-router/memory` (observed mode; unobserved
+  counterfactual selections are reported separately and never counted as failures).
+
+## 7. Task 6 — Verifier and model-version coverage
+
+### Model versions
+- Provider config inspected: `~/.config/a3m-router/providers.json` contains 19 providers;
+  **0 of 19 declare `modelVersions`**, so all gateway records currently use the explicit
+  `provider/model@unknown` placeholder. No version was invented.
+- Code supports `ProviderDefinition.modelVersions[model]` → `ModelMapping.modelVersion` →
+  `ModelProfile.modelVersion` → canonical identity `provider/model@version` (tested in
+  `test/gatewayHttpMemory.test.ts`).
+- Version isolation is preserved in: canonical parsing (`tests/identity/candidateIdentity.test.ts`),
+  posterior keys and updater (`test/routerMemoryFoundation.test.ts`), scoped evidence and
+  retrieval (`test/retrieval.test.ts`), memory challenger (`test/memoryChallenger.test.ts`,
+  A@1 evidence cannot satisfy A@2), and evaluation candidate identities.
+
+### Verification coverage
+- **Deterministically verified (non-streaming and streaming):** JSON-looking content;
+  `response_format` JSON when supplied; tool calls (name must be offered, arguments must be
+  valid JSON object/string); truncated responses (`finish_reason` `length`/`max_tokens`);
+  streamed OpenAI `tool_calls` deltas; Anthropic `tool_use`/`input_json_delta` and full-body
+  `tool_use` blocks; Google/full-body fallback content and tool calls.
+- **Explicitly unverified (no correctness claim):** free-form prose, translations,
+  summaries, code correctness, factual accuracy, user satisfaction; streamed output whose
+  assembled size exceeds 1,000,000 characters (recorded as `unverified` with
+  `gateway://contract/skipped:size_limit`).
+- No generic LLM judge was added; no model judgement is labelled ground truth. `verifierRegistry`
+  still caps model evaluators as non-authoritative.
+
+## 8. Task 7 — Discipline check
+
+- Episodes + typed evidence are authoritative; capability projections are rebuildable
+  (`buildCapabilityProjection`).
+- Similarity is used as relevance only; near-duplicates are collapsed and similarity-based
+  matches never count as proof.
+- Unknown is not failure (`unknown` transport → `not_learnable`; unobserved benchmark
+  selections are not failures).
+- Transport, usability and verification are stored/scored separately.
+- Candidate identity always includes provider, model and version.
+- Hard eligibility constraints run before ranking in `selectWithMemoryChallenger`.
+- Selection bias is explicit in observed-memory evaluation (`unobservedSelections`,
+  `counterfactualAvailable: false`).
+- The legacy router remains the production decision-maker.
+- No semantic embeddings, Thompson sampling, EXP3, pheromone-based production selection or
+  ensembles were added.
+
+## 9. Known bugs and unresolved risks
+
+- Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.
+- No provider declares `modelVersions`; identities use `unknown`.
+- No real durable memory directory exists yet; the real-data policy comparison has not been
+  run.
+- Synthetic benchmark world has ~zero candidate-quality headroom; its gate currently fails.
+- `test-council/3-performance-tests.test.ts` contains pre-existing wall-clock benchmarks that
+  can fail under load and are not part of CI.
+- SQLite requires Node >= 22.5 for the durable default; older runtimes use the JSONL fallback.
+- PostgreSQL adapter for multi-instance deployments is not implemented.
+- PR #67 is unmerged and the implementation PR may be blocked by local `gh` token permissions.
+- Pre-existing type diagnostics in `advancedRouter.ts` under the non-build tsconfig remain
+  untouched (`npm run build` passes).
+
+## 10. Task 9 — Integrated implementation PR
+
+Checked before creating: no PR exists for
+`implementation/router-memory-phase-0-1` (`gh pr list --head implementation/router-memory-phase-0-1`
+returned none). PR #67 is the architecture documentation draft (still open, not merged).
+PR creation result is reported in the final engineering response; if the local token cannot
+create PRs, the branch is pushed and ready:
+`implementation/router-memory-phase-0-1` → `main`.
+
+## 11. History of implemented phases (commits on top of `main` `4fca54b`)
 
 | SHA | Summary |
 |---|---|
-| `65be8e9` | V4 Phase 0–1: audit, canonical candidate identity, versioned event schema/validation, request/attempt lifecycle separation, verifier reliability/provenance, evidence status handling, CI covers `tests/` and `test/` |
-| `99e704e` | V4 Phase 2: durable episodic memory (SQLite via built-in `node:sqlite`, WAL, JSONL fallback), task signature, gateway lifecycle instrumentation, retention/deletion, multi-process tests |
-| `85a5a09` | V4 Phase 3: progressive retrieval (exact/structured/lexical/fuzzy), temporal filtering, diversity-aware dedup, scoped evidence aggregation, contradiction/staleness/supersession handling |
-| `0b8c277` | V4 Phase 4: memory-driven routing challenger (constraints, separate dimensional estimates, cost per verified success objective, capability projection, shadow-only `A3M_DECISION_ENGINE=memory`) |
-| `bc184b1` | V4 Phase 5: offline memory benchmark, locked holdouts, repeated runs, rollout gates and rollback plan |
-| `27be3dd` | Deterministic gateway contract verifier (`verification_completed` evidence), provider model-version metadata, deletion/retention hardening, propensity field |
-| `c60bf85` | Streamed response assembly for deterministic verification (streamed JSON / tool calls / truncation) |
+| `65be8e9` | Phase 0–1: audit, canonical candidate identity, versioned event schema/validation, request/attempt lifecycle separation, verifier reliability/provenance, evidence status handling, CI covers `tests/` and `test/` |
+| `99e704e` | Phase 2: durable episodic memory (SQLite via built-in `node:sqlite`, WAL, JSONL fallback), task signature, gateway lifecycle instrumentation, retention/deletion, multi-process tests |
+| `47bb7cb` | docs: Phase 0–2 report |
+| `85a5a09` | Phase 3: progressive retrieval (exact/structured/lexical/fuzzy), temporal filtering, diversity-aware dedup, scoped evidence aggregation, contradiction/staleness/supersession handling |
+| `3f09f4b` | docs: Phase 3 |
+| `0b8c277` | Phase 4: memory-driven routing challenger (constraints, separate dimensional estimates, cost per verified success objective, capability projection, shadow-only `A3M_DECISION_ENGINE=memory`) |
+| `33fe943` | docs: Phase 4 |
+| `bc184b1` | Phase 5: offline memory benchmark, locked holdouts, repeated runs, rollout gates and rollback plan |
+| `93bcd78` | docs: Phase 5 |
+| `27be3dd` | Deterministic gateway verifier, provider model-version metadata, deletion/retention hardening, propensity field, shared file lock |
+| `952ca95` | docs: verification/identity/retention hardening |
+| `c60bf85` | Streamed response assembly for deterministic verification |
+| `1b499b5` | docs: streamed verification |
 | `aa7fb5c` | Walk-forward evaluation over real durable memory episodes (selection bias explicit, unobserved != failure) |
+| `4d95e87` | docs: walk-forward evaluation |
 | `358b1da` | Import V4 architecture direction docs from PR #67 branch (docs only; PR #67 not merged) |
-| `3b96e22` | Export V4 memory foundation from package entry point + sync README status/eval commands |
+| `208f488` | docs: note imported architecture docs |
+| `3b96e22` | Export V4 memory foundation from package entry point; README status sync |
+| `31db629` | docs: public API export |
 | `17fb297` | Complete stream assembly return paths; add streamed JSON / truncation / tool-call verification tests |
-| `47bb7cb` | docs: Phase 0-2 report |
-| `3f09f4b` | docs: Phase 3 retrieval/evidence |
-| `33fe943` | docs: Phase 4 memory challenger |
-| `93bcd78` | docs: Phase 5 offline evaluation/gates/rollback |
-| `952ca95` | docs: deterministic verifier, model versions, retention |
-| `1b499b5` | docs: streamed deterministic verification |
-| `4d95e87` | docs: walk-forward evaluation over durable memory |
-| `208f488` | docs: note imported V4 architecture docs |
-| `7509ea2` | docs: record streamed verification tests and fix |
-
-## Activation status (exact, no overclaiming)
-
-- **Production routing remains the legacy heuristic router.** `A3M_DECISION_ENGINE`
-  defaults to `legacy`; `routeQuery` returns the legacy decision untouched.
-- **Memory-driven selection is NOT live.** The Phase 4 challenger
-  (`selectWithMemoryChallenger`) exists and is tested, but it is only reachable
-  through the logging-only `A3M_DECISION_ENGINE=memory` mode, which records its
-  recommendation and still returns the legacy decision. `activated: false` is
-  part of every challenger decision.
-- **Durable request/attempt recording IS now wired into the HTTP gateway**
-  (`proxyServer.ts` + chat/completions handlers). It records memory but never changes
-  selection. It is enabled by default outside `NODE_ENV=test`, configurable via
-  `A3M_MEMORY_ENABLED` / `A3M_MEMORY_DIR` / `A3M_MEMORY_BACKEND` /
-  `A3M_MEMORY_RETENTION_DAYS`.
-- **Retrieval and evidence aggregation (Phase 3) IS implemented as a library**
-  (`src/learning/retrieval.ts`) with tests; it is **not** wired into production
-  selection.
-- **Offline evaluation gates (Phase 5) ARE implemented** (`src/benchmark/memoryBenchmark.ts`,
-  `npm run eval:memory`). The harness is synthetic and explicitly labeled so; its
-  gate verdict does not activate routing. `activationAllowed` is always `false`;
-  a passing gate only allows starting a controlled canary.
-
-## Verified test commands and results
-
-Run on 2026-12-21 in `~/a3m-router`:
-
-```
-npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 41 passed (41); Tests 636 passed (636)
-npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.6875 vs global_baseline 0.8100); report written to eval/results/memory_latest.json
-npm run eval:golden          -> Golden route check PASSED (16 cases)
-git diff --check             -> clean
-```
-
-`tests/` = 18 files, `test/` = 10 files (plus new Phase 1/2 test files: `tests/identity`,
-`test/routerMemoryFoundation`, `test/episodeStore`, `test/gatewayMemory`,
-`test/gatewayHttpMemory`, `test/multiProcessStore`). CI now runs both `tests/` and `test/`.
-
-## What Phase 1 established
-
-- One canonical candidate identity: `src/identity/candidateIdentity.ts`
-  (`provider/model@modelVersion`, schema `candidate-identity-v1`), used by
-  posterior store/updater, replay, feedback attribution, ecology keys, shadow
-  decision and event validation.
-- Versioned memory events: `learning-event-v0` (legacy, still replayable) and
-  `learning-event-v1` (current). Full validation; future versions rejected.
-- Request vs attempt lifecycle separation: `eventScope` classification,
-  `attemptId` required for v1 attempt events, forbidden on request events,
-  `parentAttemptId` for retries/fallbacks.
-- Verifier provenance: `verifierId`, `verifierVersion`, `verifierKind`,
-  `verifierReliability`, `verifierReliabilityReason`, `evidenceType`,
-  `evidenceStatus`, `evidenceProvenance`, `evidenceReferences`.
-- Evidence handling: `unknown` transport is not learnable (never counted as
-  failure); `stale`/`superseded`/`contested` evidence is retained but withheld
-  from posterior updates; verifier reliability weights posterior updates.
-- CI runs both `tests/` and `test/`.
-
-## What Phase 2 established
-
-- Storage trade-offs documented in `docs/DURABLE_MEMORY_STORAGE.md`:
-  JSONL vs SQLite (`node:sqlite`) vs PostgreSQL. Chosen: SQLite via built-in
-  `node:sqlite` (WAL, ACID, cross-process safe, zero npm dependency), with a
-  lock-protected JSONL fallback for runtimes without `node:sqlite`.
-- Authoritative records:
-  - `RequestRecord`: requestId, idempotencyKey, privacy-safe multidimensional
-    `taskSignature` (SHA-256 fingerprint, no prompt), candidateSet, selectedCandidate,
-    decisionPolicyVersion, routerVersion, decisionProvenance, executionContext,
-    retentionClass, expiresAt, timestamp.
-  - `AttemptRecord`: attemptId, requestId, attemptIndex, canonical candidateId,
-    provider/model/modelVersion, parentAttemptId, fallbackUsed, transportOutcome,
-    responseUsability, verification (outcome/verifier/reliability/evidence),
-    latencyMs, actualCost, failureClassification, timestamps.
-- Gateway wiring: `callWithFallback` and `streamProviderResponse` record requests,
-  attempts, fallbacks and stream terminal state for real gateway requests; handlers
-  pass the logical `requestId`.
-- Idempotent ingestion and durability:
-  - SQLite PRIMARY KEYs + `INSERT OR IGNORE`;
-  - JSONL lock file + re-read + fsync;
-  - verified with real OS child processes (4 processes writing overlapping data to
-    the same store; exactly 1 request, 45 unique attempts, 1 event).
-- Safe degradation: memory failures are logged once and never fail a request
-  (`GatewayMemory.degrade`, `degradedWrites`).
-- Retention: `expiresAt` on request records; `deleteExpired` at startup and
-  callable; `deleteRequest` cascades to attempts.
-
-## Files added / changed in Phase 2
-
-- Added `docs/DURABLE_MEMORY_STORAGE.md`
-- Added `src/learning/taskSignature.ts`
-- Added `src/learning/episodeStore.ts`
-- Added `src/learning/durableMemory.ts`
-- Added `test/episodeStore.test.ts`
-- Added `test/gatewayMemory.test.ts`
-- Added `test/gatewayHttpMemory.test.ts`
-- Added `test/multiProcessStore.test.ts`
-- Modified `src/learning/eventLedger.ts` (decision provenance fields:
-  `candidateSet`, `selectedCandidate`, `attemptIndex`, `failureClassification`;
-  exported `assertPrivacySafeValue`)
-- Modified `src/server/proxyServer.ts` (gateway memory instrumentation,
-  `FallbackExecOptions.requestId` / `.endpoint`)
-- Modified `src/server/handlers/chatHandler.ts` and `completionsHandler.ts`
-  (pass logical requestId + endpoint to the execution path)
-- Modified `docs/CONFIGURATION.md` (durable memory env vars)
-- Modified `CHANGELOG.md`
-
-## What Phase 3 established
-
-`src/learning/retrieval.ts`, built progressively:
-
-1. **Structured exact-match**: SHA-256 task fingerprint (identical prompt class), then
-   structural key (intent, language, modality, output contract, execution mode, risk class,
-   tools).
-2. **Lexical/full-text**: Jaccard overlap over derived `TaskSignature` terms
-   (`intent:*`, `lang:*`, `modality:*`, `contract:*`, `mode:*`, `risk:*`, `complexity:*`,
-   `ctx:*`, `tool:*`, `niche:*`).
-3. **Fuzzy**: character trigram Jaccard over the term bags.
-4. **Semantic**: explicitly `semanticRetrieval: 'not_implemented'` — no embedding model is
-   justified yet; this is reported, never silently faked.
-5. **Temporal/current-state**: `maxAgeMs` excludes stale episodes from selection/evidence.
-6. **Diversity-aware selection**: near-duplicates (same fingerprint, or same structural key and
-   similarity >= threshold) are collapsed to one representative and reported as duplicates.
-   Duplicates never count as independent evidence.
-7. **Scoped evidence aggregation** (`aggregateScopedEvidence` / `evidenceForTask`): per canonical
-   candidate (version-isolated), with **separate** dimensions:
-   - transport: attempts, success/failure/timeout/rate-limited/cancelled/unknown, success rate,
-     latency samples/mean/p50/p95;
-   - usability: usable/empty/malformed/tool_call/unrated + rate;
-   - verification: verdicts, success/partial/failure/unverified, meanScore,
-     weightedMeanScore, verifierIds;
-   - cost: samples, totalUsd, meanUsd;
-   - withheld evidence counts for stale/superseded/contested;
-   - contradictions: conflicting verdicts with success/failure counts;
-   - provenance: requestIds, verifierIds, evidenceStatuses.
-   There is deliberately **no single aggregate utility score**.
-8. **Contradiction / staleness / supersession**: explicit handling; withheld evidence is retained
-   with provenance but excluded from current estimates.
-
-`TaskSignature` now includes deterministic `intent` and `language` buckets.
-
-## Files added / changed in Phase 3
-
-- Added `src/learning/retrieval.ts`
-- Added `test/retrieval.test.ts`
-- Modified `src/learning/taskSignature.ts` (intent/language detection)
-- Modified `src/learning/episodeStore.ts` (validate optional intent/language)
-- Modified `CHANGELOG.md`, `docs/IMPLEMENTATION_REPORT_V4.md`
-
-## What Phase 4 established
-
-`src/learning/memoryChallenger.ts` + `src/routing/memoryChallengerShadow.ts`:
-
-- **Hard eligibility / safety constraints**: candidate identity validity,
-  availability, required tool support, multimodal support, context window,
-  high-risk unresolved contradictions, budget ceiling, optional known-cost
-  requirement.
-- **Derive task signature** and **retrieve episodes + evidence** through Phase 3
-  (`evidenceForTask`).
-- **Separate dimensional estimates** with uncertainty (Beta(1,1) prior,
-  approximate 90% bounds via `betaEstimate`):
-  - verified quality (weighted by verifier reliability),
-  - transport reliability,
-  - response usability,
-  - cost (observed mean or catalog estimate from per-1k pricing,
-    otherwise explicitly unknown),
-  - latency (samples, mean, p50, p95).
-- **Selection objective**: lowest expected
-  `cost per independently verified successful task` =
-  `expectedCostUsd / (transportPoint * usabilityPoint * qualityPoint)`,
-  subject to the hard constraints. Deterministic tie-break on lower-bound
-  quality, transport reliability and candidate id.
-- **Decision explanation**: plain-language reasons per candidate, exclusion
-  reasons, fallback order, `semantic retrieval: not_implemented`,
-  `production activation: false`.
-- **Backoff**: when no candidate is eligible (including empty memory), returns
-  `selectedCandidate: null`, `backoff.shouldUseLegacy: true`.
-- **Derived capability projection** (`buildCapabilityProjection`): rebuildable
-  from episodes, deterministic regardless of episode order, includes provenance.
-- **Shadow-only rollout**: `A3M_DECISION_ENGINE=memory` computes the challenger
-  and records it via `recordMemoryChallengerShadow` (in-memory or
-  `A3M_CHALLENGER_LOG` JSONL) while `routeQuery` returns the legacy decision
-  unchanged. Unknown mode values still fail safe to `legacy`.
-
-## Files added / changed in Phase 4
-
-- Added `src/learning/memoryChallenger.ts`
-- Added `src/routing/memoryChallengerShadow.ts`
-- Added `test/memoryChallenger.test.ts`
-- Added `test/memoryChallengerShadow.test.ts`
-- Modified `src/routing/shadowDecision.ts` (`memory` engine mode,
-  `shadowCandidateModel` export, optional cost fields)
-- Modified `src/routing/advancedRouter.ts` (memory-mode shadow branch; legacy
-  decision always returned)
-- Modified `src/learning/retrieval.ts` (verification weight/score sums for the
-  challenger's uncertainty estimates; sorted provenance for determinism)
-- Modified `docs/CONFIGURATION.md`, `CHANGELOG.md`, this report
-
-## What Phase 5 established
-
-`src/benchmark/memoryBenchmark.ts` + `eval/run_memory_eval.js` +
-`docs/MEMORY_EVALUATION_GATES.md`:
-
-- Synthetic deterministic world (`synthetic: true`) with 4 canonical candidates
-  and 400 tasks across intents/niches/tool sets/context lengths; every task goes
-  through the real `deriveTaskSignature`.
-- Latent outcomes drawn separately for transport, usability and verification;
-  only a verifier `outcome === 'success'` counts as a verified success.
-- Locked holdout (160 of 400 tasks, SHA-256 `holdoutHash`); training memories
-  are built only from the training split; holdout outcomes never leak into memory.
-- Ten repeated runs over the same holdout with fresh outcome seeds, reporting
-  mean and 95% CI.
-- Policies compared: `legacy` (real `routeQuery` constrained to the benchmark
-  pool), `global_baseline`, `structured_memory` (exact/structured only),
-  `hybrid_memory` (full retrieval), `oracle` (reference).
-- Separate metrics (verified success, verified score, transport success,
-  usability, cost, cost per verified success, oracle gap, backoff, selection
-  counts); no single aggregate utility score.
-- Explicit gates (`DEFAULT_ROLLOUT_GATES`) and verdicts
-  `pass`/`fail`/`insufficient_evidence`. `canaryAllowed` only on `pass`;
-  `activationAllowed` is always `false`. Rollback = `A3M_DECISION_ENGINE=legacy`
-  (+ `A3M_MEMORY_ENABLED=0`), no state migration required.
-
-### Measured result (`npm run eval:memory`, 10 repeats, 400 tasks)
-
-| Policy | Verified success rate (95% CI) | Cost / verified success | Backoff |
-|---|---|---|---|
-| legacy | 0.6200 [0.6040, 0.6360] | 0.0266 | 0 |
-| global_baseline | 0.8100 [0.7882, 0.8318] | 0.0417 | 0 |
-| structured_memory | 0.6287 [0.6154, 0.6421] | 0.0253 | 160.0 |
-| hybrid_memory | 0.6875 [0.6246, 0.7504] | 0.0279 | 44.2 |
-| oracle (reference) | 0.8112 [0.7888, 0.8337] | 0.0414 | 0 |
-
-Gate verdict: **`fail`** (`lift_over_global_baseline` = -0.1225 < 0.0).
-All other criteria pass (holdout size 160, success rate 0.6875 >= 0.5, lift over legacy
-+0.0675 >= 0.05, cost ratio 1.0523 <= 1.25, oracle gap 0.1238 <= 0.35).
-
-Honest interpretation:
-- This is a **synthetic** world, not evidence about real models.
-- The memory challenger beats the legacy router on average, but a single global model
-  wins in this world's quality distribution; so the gate correctly refuses activation.
-- `structured_memory` backed off on all holdout tasks (too little repeated
-  exact-structure evidence); `hybrid_memory` backed off on 44.2/160 tasks on average and
-  its 95% CI is wide (0.6246-0.7504) because whether training evidence clears the
-  strict Beta lower bounds varies by repeat seed.
-- Shadow mode remains logging-only and does not establish counterfactual quality.
-
-## Gateway verification, model versions and retention hardening (commit `27be3dd`)
-
-- **Deterministic gateway verifier** (`src/evaluation/gatewayVerifiers.ts`): runs after a
-  usable non-streaming response and emits `verification_completed` +
-  `AttemptRecord.verification` when a deterministic contract applies:
-  - `finish_reason` in `length`/`max_tokens` → failure (truncated), score 0.2;
-  - `tool_calls` must name an offered tool and carry valid JSON arguments → success/failure;
-  - JSON-looking content or `response_format` `json_object`/`json_schema` must parse as JSON.
-  - Plain free-form text with a normal finish yields **no** verification evidence (never
-    a fake “verified success”). Evidence stores contract ids only, never response text.
-  - **Streaming**: `streamFromProvider` assembles streamed text, terminal `finish_reason` and
-    tool calls (OpenAI-style deltas, Anthropic `tool_use`/`input_json_delta`, full-body
-    fallback) strictly for verification, and `streamProviderResponse` runs the same checks.
-    Truncated streams (`finish_reason=length`) and invalid JSON/tool-call payloads become
-    verification failures; plain streamed text stays unverified; nothing is persisted.
-    Covered by `test/gatewayHttpMemory.test.ts`: streamed JSON verification, streamed
-    truncation failure and streamed tool-call delta verification.
-  - Verifier identity: `gateway-contract-verifier@1`, kind `schema`, reliability prior 0.9,
-    evidence status `validated`.
-- **Model-version metadata**: `ProviderDefinition.modelVersions?: Record<string, string>`
-  flows into `ModelMapping.modelVersion`, `ModelProfile.modelVersion` and the canonical
-  candidate identity (`provider/model@version`). When not configured, the explicit
-  `unknown` placeholder is used (no invented version, no cross-version reputation transfer).
-- **Deletion / retention**: `deleteRequest` now also deletes linked ledger events in
-  SQLite and JSONL stores; retention pruning runs on an `unref`’d timer
-  (`A3M_MEMORY_PRUNE_INTERVAL_MS`, default 1 hour, `0` disables) in addition to startup;
-  `JsonlFileLedger` re-reads before append (cross-process `eventId` idempotency) and fsyncs.
-- **Propensity logging field**: optional `propensity` (0–1) on `RequestRecord` and
-  `LearningEvent` (validated, forwarded to `request_created`) for future controlled
-  randomized traffic. Not used by legacy selection.
-- **Shared cross-process file lock**: `src/utils/fileLock.ts` used by both JSONL stores.
-- **Tests**: `test/gatewayVerifiers.test.ts` (8 tests), plus additions in
-  `test/gatewayHttpMemory.test.ts` (non-streaming and streamed JSON verification,
-  streamed and non-streamed truncation, model version identity), `test/gatewayMemory.test.ts`,
-  `test/episodeStore.test.ts` (propensity, request deletion, init-time pruning).
-
-## Walk-forward evaluation over real durable memory (commit `aa7fb5c`)
-
-- `evaluateObservedMemoryEpisodes` in `src/benchmark/memoryBenchmark.ts`:
-  chronological train/holdout split of durable episodes with a locked holdout hash.
-  Memory policies are evaluated using only training episodes; the holdout is never
-  used to build memory.
-- **Selection bias is explicit**: if a policy selects a candidate different from
-  the recorded candidate, the outcome is unknown and is reported as
-  `unobservedSelections` — never counted as a failure. If the policy backs off to
-  legacy, the recorded outcome is inherited. `counterfactualAvailable` is always
-  `false`.
-- `npm run eval:memory -- --memory-dir <dir>` (or `A3M_MEMORY_EVAL_DIR`) runs
-  this mode against a durable memory directory and writes
-  `eval/results/memory_observed_latest.json`; the default remains the synthetic
-  controlled comparison.
-- Verified with `test/observedMemoryEval.test.ts` (4 tests): chronological split,
-  stable holdout hash, observed/unobserved accounting, unverified tasks excluded
-  from the verified rate, deterministic order independence, SQLite round-trip.
-
-## Public API exports
-
-`src/index.ts` now exports the V4 memory foundation: canonical candidate identity,
-versioned learning events and validation, episode records/stores, durable memory
-factory/`GatewayMemory`, task signatures, progressive retrieval/evidence aggregation,
-the memory challenger and capability projection, deterministic gateway verifiers, and the
-synthetic/observed evaluation helpers + rollout gates. Verified by
-`test/v4PublicApi.test.ts` (including a record -> verify -> retrieve -> evidence ->
-challenger round trip through the package entry point).
-
-## Known remaining risks / gaps
-
-1. Real-world verification is still limited: deterministic contracts (JSON/tool-call
-   structure/truncation) are verified (non-streaming and streaming); free-form
-   correctness needs an independent verifier (not yet wired).
-2. Model version metadata is supported via `provider.modelVersions` but none of the default
-   provider registrations configure it yet, so records still show `unknown` unless set.
-3. The offline benchmark world is synthetic; it is not evidence about real model quality.
-   The synthetic gate currently fails (`lift_over_global_baseline`).
-4. Selection bias in production remains unmeasured until a controlled randomized canary with
-   propensity logging is run; no canary exists.
-5. JSONL fallback is for single-writer performance; SQLite is the production default.
-   No PostgreSQL adapter yet for multiple gateway instances.
-6. `node:sqlite` requires Node >= 22.5; on older runtimes the factory degrades to JSONL.
-7. PR #67 remains unmerged; the implementation branch is pushed but the local `gh` token
-   cannot open the draft PR.
-
-## Next smallest steps
-
-1. Run the memory benchmark against real gateway episodes (now that production
-   requests record attempts and deterministic verification) and re-evaluate the gates.
-2. Add an independent (non-model-only) verifier for free-form answers, and stream
-   response verification by assembling the final streamed text.
-3. Configure `modelVersions` in provider registrations (or derive it from provider
-   model ids) so identities leave the `unknown` placeholder.
-4. Add a PostgreSQL memory adapter for multiple gateway instances; keep SQLite for single
-   node.
-5. Only after offline gates pass on real evidence: a controlled low-risk canary with
-   propensity logging, rollback verification and an explicit acceptance decision.
+| `7509ea2` | docs: streamed verification tests |
+| `e9965e7` | docs: finalize V4 engineering report commit table |
+| `814c808` | Stabilisation: allow only Node SQLite ExperimentalWarning in multi-process test; bound streamed verification buffer; record retry counts; empty-chain request event; backend parity tests |
+| `6f86163` | Diagnostics: explain memory evaluation gap without tuning holdout |
+| `3c5a9c5` | Extract Anthropic non-stream `tool_use` blocks in no-body fallback |

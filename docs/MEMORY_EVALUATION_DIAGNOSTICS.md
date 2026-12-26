@@ -1,12 +1,13 @@
 # V4 Memory Evaluation Diagnostics
 
-Date: 2026-12-21
+Date: 2026-12-26 (UTC)
 Command: `npm run eval:memory:diagnose` (`eval/run_memory_diagnostics.js`, deterministic)
 Code: `src/benchmark/memoryDiagnostics.ts`
 Reproduce: `npm run eval:memory:diagnose`
 Config: worldSeed=7, candidateCount=4, taskCount=400, holdoutFraction=0.4, repeats=10,
 repeatSeedBase=1000, splitSeed=13, explorationRate=0.5, default challenger constraints.
-**Locked holdout preserved** (`f19bdc00effe5e211d10a92de4895d1f6c986c82b05a6a2e88473d9b68f53aaf`);
+**Locked holdout preserved** (160 tasks, hash
+`f19bdc00effe5e211d10a92de4895d1f6c986c82b05a6a2e88473d9b68f53aaf`, same as `eval:memory`);
 no thresholds or world settings were tuned.
 
 ## Answers to the required diagnostic questions

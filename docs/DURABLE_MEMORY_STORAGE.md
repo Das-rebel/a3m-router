@@ -30,7 +30,7 @@ trade-offs before implementation."**
 | Multi-process safety | Yes — SQLite locks writers itself; `busy_timeout` handles contention; `PRIMARY KEY` constraints give cross-process idempotency |
 | Idempotency | `INSERT OR IGNORE` on `request_id` / `attempt_id` / `event_id` |
 | Queries / retention | Indexed lookups; `DELETE ... WHERE expires_at <= ?` |
-| Availability | Requires Node >= 22.5. `package.json` declares `engines.node >= 18`, so older runtimes need a fallback |
+| Availability | Requires Node >= 22.5 (`node:sqlite` is built in). `package.json` still declares `engines.node >= 18` (public support contract unchanged); older runtimes use the JSONL fallback |
 | Verdict | **Chosen durable implementation.** Zero new dependency on supported Node, cross-process safe, crash-safe. |
 
 ### C. PostgreSQL
@@ -65,6 +65,30 @@ trade-offs before implementation."**
   records; `deleteExpired()` runs at startup and periodically. `A3M_MEMORY_DIR` sets the
   storage directory (default `~/.a3m-router/memory`); `A3M_MEMORY_ENABLED=0` disables
   recording; tests default to disabled via `NODE_ENV=test` unless explicitly enabled.
+
+## Runtime compatibility matrix
+
+`package.json` advertises `engines.node >= 18` and this is unchanged.
+
+| Runtime | `node:sqlite` | Backend chosen by `createMemoryStore` / `A3M_MEMORY_BACKEND=auto` |
+|---|---|---|
+| Node 18 – 22.4 | Not available | `JsonlMemoryStore` — lock-protected JSONL (`episodes.jsonl` + `events.jsonl`), fsync per append, cross-process idempotent via `withFileLock` |
+| Node 22.5 – 23.x | Available, emits `ExperimentalWarning: SQLite is an experimental feature and might change at any time` on stderr | `SqliteMemoryStore` — WAL, ACID, cross-process safe (`memory.sqlite`) |
+| Node >= 24 (verified v24.24.0) | Available, no ExperimentalWarning | `SqliteMemoryStore` (default durable backend) |
+| Explicit override | — | `A3M_MEMORY_BACKEND=sqlite\|jsonl\|memory` forces a backend; `sqlite` throws if unavailable, `auto` falls back |
+
+The Node SQLite ExperimentalWarning is emitted by the runtime on Node 22.5–23.x and is
+expected. The test suite's multi-process test allows **only** that exact warning (and its
+`--trace-warnings` hint) in child stderr; any other stderr line still fails the test. Child
+processes are never launched with `--no-warnings`.
+
+## Provider model versions
+
+`ProviderDefinition.modelVersions?: Record<string, string>` maps a model name to an explicit
+version, used by the canonical identity (`provider/model@version`). As of 2026-12-26, none of
+the 19 providers in `~/.config/a3m-router/providers.json` declare `modelVersions`, so all
+gateway records use the honest `unknown` placeholder (`provider/model@unknown`). No version is
+inferred or invented.
 
 ## Schema (episodes-v1)
 
