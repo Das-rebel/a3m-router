@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Fixed (V4 stabilisation & validation)
+- CI: `test/multiProcessStore.test.ts` now allows only Node's known
+  `ExperimentalWarning: SQLite is an experimental feature ...` (plus its
+  `--trace-warnings` hint) in child-process stderr; any other stderr still
+  fails. No `--no-warnings`; exit-code and persistence assertions preserved.
+- Bounded streamed verification assembly (`MAX_GATEWAY_VERIFICATION_CHARS =
+  1,000,000`): exceeding the cap never interrupts or alters the provider
+  response and records an explicit `unverified` outcome
+  (`gateway://contract/skipped:size_limit`).
+- Transport retries inside one attempt are recorded (`retryCount` on
+  `AttemptRecord` and `attempt_finished` events).
+- A `request_created` event is recorded even when no provider is available.
+- JSONL ledger re-reads before append (cross-process eventId idempotency),
+  fsyncs writes and supports `deleteByRequestId`; shared lock in
+  `src/utils/fileLock.ts`.
+
+### Added (V4 diagnostics)
+- `src/benchmark/memoryDiagnostics.ts`, `npm run eval:memory:diagnose` and
+  `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`: diagnosis of the memory evaluation
+  gap on the locked holdout (family contributions, retrieval relevance, backoff
+  reasons, signature coarseness, uncertainty calibration, gap decomposition).
+  No thresholds or world parameters were tuned.
+- Anthropic non-streaming `tool_use` extraction in the no-body fallback.
+
+
 ### Added (V4 Phase 5b: walk-forward evaluation over real durable memory)
 - `evaluateObservedMemoryEpisodes` / `formatObservedMemoryReport` in
   `src/benchmark/memoryBenchmark.ts`: chronological train/holdout split of
