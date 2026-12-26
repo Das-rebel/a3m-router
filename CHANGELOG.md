@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added (A3M Router V4, Phase 3: evidence and retrieval)
+- `src/learning/retrieval.ts`: progressive retrieval over durable episodes:
+  1) structured exact match on task fingerprint, then on structural task
+  fields; 2) lexical/full-text similarity over derived signature terms;
+  3) fuzzy character-trigram similarity; 4) semantic retrieval explicitly
+  `not_implemented` (reported, never faked); 5) temporal/current-state
+  filtering (`maxAgeMs`); 6) diversity-aware episode selection that collapses
+  near-duplicate episodes so they never count as independent evidence;
+  7) scoped evidence aggregation per canonical candidate (version isolated)
+  with separate transport, usability, verified-quality, cost and latency
+  dimensions — no single aggregate utility score; 8) contradiction,
+  staleness and supersession handling (`stale`/`superseded`/`contested`
+  withheld from current estimates but retained with provenance).
+- `TaskSignature` now carries deterministic `intent` and `language` buckets
+  (privacy-safe derivations, no prompt text).
+- `test/retrieval.test.ts`: 16 tests covering each retrieval stage,
+  deduplication, version isolation, dimensional separation, contradictions,
+  staleness/supersession and end-to-end `evidenceForTask`.
+
 ### Added (A3M Router V4, Phase 2: durable episodic memory + lifecycle instrumentation)
 - `docs/DURABLE_MEMORY_STORAGE.md`: comparison of JSONL, SQLite and PostgreSQL
   and the chosen design.

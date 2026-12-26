@@ -11,6 +11,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 |---|---|
 | `65be8e9` | V4 Phase 0–1: audit, canonical candidate identity, versioned event schema/validation, request/attempt lifecycle separation, verifier reliability/provenance, evidence status handling, CI covers `tests/` and `test/` |
 | `99e704e` | V4 Phase 2: durable episodic memory (SQLite via built-in `node:sqlite`, WAL, JSONL fallback), task signature, gateway lifecycle instrumentation, retention/deletion, multi-process tests |
+| `85a5a09` | V4 Phase 3: progressive retrieval (exact/structured/lexical/fuzzy), temporal filtering, diversity-aware dedup, scoped evidence aggregation, contradiction/staleness/supersession handling |
 
 ## Activation status (exact, no overclaiming)
 
@@ -23,8 +24,10 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
   selection. It is enabled by default outside `NODE_ENV=test`, configurable via
   `A3M_MEMORY_ENABLED` / `A3M_MEMORY_DIR` / `A3M_MEMORY_BACKEND` /
   `A3M_MEMORY_RETENTION_DAYS`.
-- **Retrieval (Phase 3), memory-driven challenger (Phase 4), offline evaluation gates
-  (Phase 5) are NOT implemented.**
+- **Retrieval and evidence aggregation (Phase 3) IS implemented as a library**
+  (`src/learning/retrieval.ts`) with tests; it is **not** wired into production
+  selection. Memory-driven challenger (Phase 4) and offline evaluation gates
+  (Phase 5) are NOT implemented.
 
 ## Verified test commands and results
 
@@ -32,8 +35,8 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 34 passed (34); Tests 569 passed (569)
-npx vitest run                -> Test Files 40 passed (40); Tests 778 passed | 2 skipped (780)
+npx vitest run tests/ test/  -> Test Files 35 passed (35); Tests 585 passed (585)
+npx vitest run                -> Test Files 41 passed (41); Tests 794 passed | 2 skipped (796)
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
 ```
@@ -108,6 +111,48 @@ git diff --check             -> clean
   (pass logical requestId + endpoint to the execution path)
 - Modified `docs/CONFIGURATION.md` (durable memory env vars)
 - Modified `CHANGELOG.md`
+
+## What Phase 3 established
+
+`src/learning/retrieval.ts`, built progressively:
+
+1. **Structured exact-match**: SHA-256 task fingerprint (identical prompt class), then
+   structural key (intent, language, modality, output contract, execution mode, risk class,
+   tools).
+2. **Lexical/full-text**: Jaccard overlap over derived `TaskSignature` terms
+   (`intent:*`, `lang:*`, `modality:*`, `contract:*`, `mode:*`, `risk:*`, `complexity:*`,
+   `ctx:*`, `tool:*`, `niche:*`).
+3. **Fuzzy**: character trigram Jaccard over the term bags.
+4. **Semantic**: explicitly `semanticRetrieval: 'not_implemented'` — no embedding model is
+   justified yet; this is reported, never silently faked.
+5. **Temporal/current-state**: `maxAgeMs` excludes stale episodes from selection/evidence.
+6. **Diversity-aware selection**: near-duplicates (same fingerprint, or same structural key and
+   similarity >= threshold) are collapsed to one representative and reported as duplicates.
+   Duplicates never count as independent evidence.
+7. **Scoped evidence aggregation** (`aggregateScopedEvidence` / `evidenceForTask`): per canonical
+   candidate (version-isolated), with **separate** dimensions:
+   - transport: attempts, success/failure/timeout/rate-limited/cancelled/unknown, success rate,
+     latency samples/mean/p50/p95;
+   - usability: usable/empty/malformed/tool_call/unrated + rate;
+   - verification: verdicts, success/partial/failure/unverified, meanScore,
+     weightedMeanScore, verifierIds;
+   - cost: samples, totalUsd, meanUsd;
+   - withheld evidence counts for stale/superseded/contested;
+   - contradictions: conflicting verdicts with success/failure counts;
+   - provenance: requestIds, verifierIds, evidenceStatuses.
+   There is deliberately **no single aggregate utility score**.
+8. **Contradiction / staleness / supersession**: explicit handling; withheld evidence is retained
+   with provenance but excluded from current estimates.
+
+`TaskSignature` now includes deterministic `intent` and `language` buckets.
+
+## Files added / changed in Phase 3
+
+- Added `src/learning/retrieval.ts`
+- Added `test/retrieval.test.ts`
+- Modified `src/learning/taskSignature.ts` (intent/language detection)
+- Modified `src/learning/episodeStore.ts` (validate optional intent/language)
+- Modified `CHANGELOG.md`, `docs/IMPLEMENTATION_REPORT_V4.md`
 
 ## Known remaining risks / gaps
 
