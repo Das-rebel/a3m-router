@@ -125,7 +125,7 @@ export async function handleChatCompletions(
       // structured JSON error response before the SSE headers).
       const usedMapping = await streamProviderResponse(res, mapping, request.messages,
         { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice },
-        requestId);
+        requestId, { requestId, endpoint: '/v1/chat/completions' });
       const latencyMs = Date.now() - startTime;
       if (usedMapping) {
         recordRequest({ endpoint: '/v1/chat/completions', provider: usedMapping.providerId, status: 'success', durationMs: latencyMs, model });
@@ -150,7 +150,8 @@ export async function handleChatCompletions(
     const { result, mapping: usedMapping } = await callWithFallback(
       model, request.messages,
       { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice },
-      promptForRouting
+      promptForRouting,
+      { requestId, endpoint: '/v1/chat/completions' }
     );
 
     const latencyMs = Date.now() - startTime;

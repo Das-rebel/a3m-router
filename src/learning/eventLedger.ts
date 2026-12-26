@@ -157,6 +157,13 @@ export interface LearningEvent {
   modelVersion?: string;
   executionMode?: string;
 
+  /** Eligible candidate set (canonical identities) at decision time. */
+  candidateSet?: string[];
+  /** Selected candidate (canonical identity). */
+  selectedCandidate?: string;
+  /** 1-based position of this attempt in the fallback chain. */
+  attemptIndex?: number;
+
   predictedQuality?: number;
   posteriorUncertainty?: number;
   predictedCost?: number;
@@ -166,6 +173,7 @@ export interface LearningEvent {
   transportOutcome?: TransportOutcome;
   responseUsability?: ResponseUsability;
   taskOutcome?: TaskOutcome;
+  failureClassification?: string;
 
   /** Verifier identity (explicit: who judged, and which version). */
   verifierId?: string;
@@ -201,18 +209,23 @@ const FORBIDDEN_KEYS = new Set([
   'password',
 ]);
 
-/** Throws if an event carries user content or credentials. */
-export function assertPrivacySafe(event: LearningEvent): void {
+/** Throws if a value carries user content or credentials. */
+export function assertPrivacySafeValue(value: unknown): void {
   const walk = (v: unknown, path: string): void => {
     if (v == null || typeof v !== 'object') return;
     for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
       if (FORBIDDEN_KEYS.has(k.toLowerCase())) {
-        throw new Error(`LearningEvent contains a private field at ${path}${k}`);
+        throw new Error(`record contains a private field at ${path}${k}`);
       }
       walk(child, `${path}${k}.`);
     }
   };
-  walk(event, '');
+  walk(value, '');
+}
+
+/** Throws if an event carries user content or credentials. */
+export function assertPrivacySafe(event: LearningEvent): void {
+  assertPrivacySafeValue(event);
 }
 
 export interface LedgerStore {
@@ -464,6 +477,24 @@ export function validateLearningEvent(e: unknown, opts: EventValidationOptions =
   }
   if (o.taskOutcome != null && !(TASK_OUTCOMES as readonly unknown[]).includes(o.taskOutcome)) {
     errors.push('taskOutcome');
+  }
+
+  // Decision provenance fields.
+  if (o.candidateSet != null) {
+    if (
+      !Array.isArray(o.candidateSet) ||
+      o.candidateSet.some((c) => typeof c !== 'string' || c.trim().length === 0)
+    ) {
+      errors.push('candidateSet');
+    }
+  }
+  if (o.selectedCandidate != null && (typeof o.selectedCandidate !== 'string' || !o.selectedCandidate.trim())) {
+    errors.push('selectedCandidate');
+  }
+  if (o.attemptIndex != null) {
+    if (typeof o.attemptIndex !== 'number' || !Number.isInteger(o.attemptIndex) || o.attemptIndex < 1) {
+      errors.push('attemptIndex');
+    }
   }
 
   // Verifier provenance.

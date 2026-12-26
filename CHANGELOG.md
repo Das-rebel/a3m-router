@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added (A3M Router V4, Phase 2: durable episodic memory + lifecycle instrumentation)
+- `docs/DURABLE_MEMORY_STORAGE.md`: comparison of JSONL, SQLite and PostgreSQL
+  and the chosen design.
+- `src/learning/episodeStore.ts`: authoritative RequestRecord / AttemptRecord
+  contracts with validation (canonical identity consistency, enum/range checks,
+  privacy rejection), `InMemoryEpisodeStore`, lock-protected `JsonlEpisodeStore`
+  and the `EpisodeStore` interface.
+- `src/learning/durableMemory.ts`: `SqliteMemoryStore` (built-in `node:sqlite`,
+  WAL, PRIMARY KEY idempotency, transactions) as the durable default,
+  `JsonlMemoryStore` fallback, `createMemoryStore` factory, env config, and the
+  `GatewayMemory` lifecycle recorder.
+- `src/learning/taskSignature.ts`: privacy-safe multidimensional task signature
+  (niche, complexity, risk, context size, tools, output contract, execution
+  mode, SHA-256 fingerprint) — never the prompt itself.
+- Gateway instrumentation in `proxyServer.ts` and the chat/completions handlers:
+  real requests record `request_created`, `routing_decision`, `attempt_started`,
+  `attempt_finished`, `fallback_selected`, `response_received` and
+  `stream_completed`/`stream_aborted`, plus durable request/attempt records.
+  Recording never affects selection and degrades safely if storage fails.
+- Retention (`A3M_MEMORY_RETENTION_DAYS`, default 30) and deletion
+  (`deleteExpired`, `deleteRequest`).
+
 ### Added (A3M Router V4, Phase 0–1: correctness foundations)
 - `docs/IMPLEMENTATION_AUDIT_V4.md`: Phase 0 audit of the production request
   path, event lifecycle map, V3 component classification, defects and the

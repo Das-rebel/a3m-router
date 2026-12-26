@@ -24,6 +24,11 @@ import { registerRoute, createRequestHandler } from './router';
 import { globalHealthManager, ProviderHealthManager } from '../routing/providerHealth';
 import { getDefaultRetryHandler, ProviderHttpError, ProviderRetryHandler } from '../routing/providerRetry';
 import { routeQuery } from '../routing/advancedRouter';
+import { UNKNOWN_MODEL_VERSION, candidateIdentity } from '../identity/candidateIdentity';
+import { getGatewayMemory, type AttemptInput } from '../learning/durableMemory';
+import type { RequestRecord } from '../learning/episodeStore';
+import { calculateCost, findRatesForModel } from '../utils/costCalc';
+import type { TransportOutcome } from '../learning/eventLedger';
 import { handleChatCompletions } from './handlers/chatHandler';
 import { handleCompletions } from './handlers/completionsHandler';
 import { handleModels } from './handlers/modelsHandler';
@@ -841,9 +846,65 @@ export async function streamProviderResponse(
   let timeoutError: Error | null = null;
   let lastError: any = null;
 
+  // Durable memory (Phase 2): record the logical request + each stream attempt.
+  // Recording is optional and never affects selection.
+  const memory = getGatewayMemory();
+  let memoryRequest: RequestRecord | null = null;
+  if (memory) {
+    const selectedId = canonicalCandidateIdOf(mapping);
+    const candidateIds = chain.map(canonicalCandidateIdOf);
+    if (!candidateIds.includes(selectedId)) candidateIds.unshift(selectedId);
+    memoryRequest = memory.recordRequest({
+      requestId,
+      prompt: messages.map((m) => m.content).join(' '),
+      candidateSet: candidateIds,
+      selectedCandidate: selectedId,
+      endpoint: execOpts?.endpoint ?? '/v1/chat/completions',
+      streaming: true,
+      requestedModel: mapping.model,
+      decisionProvenance: { policy: 'legacy', candidates: chain.length, streaming: true },
+    });
+  }
+  const memorySignature = memoryRequest?.taskSignature;
+  let memoryAttemptIndex = 0;
+  let previousAttemptId: string | undefined;
+
   for (const candidate of chain) {
     const key = providerHealthKey(candidate);
     const startedAt = Date.now();
+
+    memoryAttemptIndex++;
+    const memoryAttemptId = memory ? `${requestId}:a${memoryAttemptIndex}` : undefined;
+    const memoryAttemptBase: AttemptInput | null =
+      memory && memorySignature && memoryAttemptId
+        ? {
+            requestId,
+            attemptId: memoryAttemptId,
+            attemptIndex: memoryAttemptIndex,
+            candidateId: canonicalCandidateIdOf(candidate),
+            provider: candidate.providerId,
+            model: candidate.model,
+            modelVersion: UNKNOWN_MODEL_VERSION,
+            parentAttemptId: previousAttemptId,
+            fallbackUsed: memoryAttemptIndex > 1,
+            taskNiche: memorySignature.taskNiche,
+            featureSchemaVersion: memorySignature.featureSchemaVersion,
+            executionMode: 'stream',
+            startedAt: new Date(startedAt).toISOString(),
+          }
+        : null;
+    if (memory && memoryAttemptBase) {
+      memory.recordAttemptStart(memoryAttemptBase);
+      if (memoryAttemptIndex > 1) {
+        memory.recordFallback(
+          requestId,
+          memoryAttemptBase.attemptId,
+          memoryAttemptBase.candidateId,
+          memoryAttemptIndex,
+          previousAttemptId
+        );
+      }
+    }
 
     // Retry policy for the connection phase (pre-commit): only transient
     // failures are retried, bounded by the shared deadline.
@@ -864,6 +925,17 @@ export async function streamProviderResponse(
       // Pre-commit failure after retries (or permanent): record and try the
       // next candidate.
       health.recordFailure(key, String(err?.message || err));
+      if (memory && memoryAttemptBase) {
+        const classified = classifyTransportError(err);
+        memory.recordAttemptFinish({
+          ...memoryAttemptBase,
+          transportOutcome: classified.outcome,
+          latencyMs: Date.now() - startedAt,
+          failureClassification: classified.failureClassification,
+          completedAt: new Date().toISOString(),
+        });
+      }
+      previousAttemptId = memoryAttemptId;
       if (isTimeoutError(err) && !timeoutError) timeoutError = err;
       lastError = err;
       console.error(`[a3m-router] ${requestId} stream provider ${key} failed: ${err?.message || err}`);
@@ -876,6 +948,24 @@ export async function streamProviderResponse(
     if (attempt && attempt.ok) {
       const latencyMs = Date.now() - startedAt;
       health.recordSuccess(key, latencyMs, 0);
+      if (memory && memoryAttemptBase) {
+        memory.recordAttemptFinish({
+          ...memoryAttemptBase,
+          transportOutcome: 'success',
+          responseUsability: 'usable',
+          latencyMs,
+          completedAt: new Date().toISOString(),
+        });
+        memory.recordStreamTerminal({
+          requestId,
+          attemptId: memoryAttemptBase.attemptId,
+          candidateIdentityId: memoryAttemptBase.candidateId,
+          type: 'stream_completed',
+          taskNiche: memoryAttemptBase.taskNiche,
+          featureSchemaVersion: memoryAttemptBase.featureSchemaVersion,
+          latencyMs,
+        });
+      }
       console.log(`[a3m-router] ${requestId} stream provider=${candidate.providerId}/${candidate.model} latency=${latencyMs}ms`);
       return candidate;
     }
@@ -883,6 +973,25 @@ export async function streamProviderResponse(
     // attempt committed but reported not-ok: SSE error event already sent.
     if (attempt && attempt.committed) {
       health.recordFailure(key, String(attempt.error?.message || 'stream failed'));
+      if (memory && memoryAttemptBase) {
+        const classified = classifyTransportError(attempt.error);
+        memory.recordAttemptFinish({
+          ...memoryAttemptBase,
+          transportOutcome: classified.outcome,
+          latencyMs: Date.now() - startedAt,
+          failureClassification: classified.failureClassification,
+          completedAt: new Date().toISOString(),
+        });
+        memory.recordStreamTerminal({
+          requestId,
+          attemptId: memoryAttemptBase.attemptId,
+          candidateIdentityId: memoryAttemptBase.candidateId,
+          type: 'stream_aborted',
+          taskNiche: memoryAttemptBase.taskNiche,
+          featureSchemaVersion: memoryAttemptBase.featureSchemaVersion,
+          latencyMs: Date.now() - startedAt,
+        });
+      }
       return null;
     }
   }
@@ -929,6 +1038,61 @@ export interface FallbackExecOptions {
   retry?: ProviderRetryHandler;
   /** Overall deadline for the WHOLE chain, in ms from now. */
   deadlineMs?: number;
+  /** Logical request id. When set (and durable memory is enabled) the request and every attempt are recorded. */
+  requestId?: string;
+  /** HTTP endpoint label for memory records (default '/v1/chat/completions'). */
+  endpoint?: string;
+}
+
+/** Canonical candidate identity for a gateway mapping (`provider/model@unknown` until versions are exposed). */
+function canonicalCandidateIdOf(mapping: ModelMapping): string {
+  try {
+    return candidateIdentity(mapping.providerId, mapping.model, UNKNOWN_MODEL_VERSION);
+  } catch {
+    return `${mapping.providerId}/${mapping.model}@${UNKNOWN_MODEL_VERSION}`;
+  }
+}
+
+/** Classify a provider error into an explicit transport outcome + failure class. */
+function classifyTransportError(err: unknown): { outcome: TransportOutcome; failureClassification: string } {
+  if (isTimeoutError(err)) return { outcome: 'timeout', failureClassification: 'timeout' };
+  if (isClientDisconnectError(err)) return { outcome: 'cancelled', failureClassification: 'client_disconnect' };
+  const msg = String((err as Error)?.message ?? err).toLowerCase();
+  if (msg.includes('429') || msg.includes('rate limit') || msg.includes('too many requests')) {
+    return { outcome: 'rate_limited', failureClassification: 'rate_limited' };
+  }
+  if (
+    msg.includes('401') ||
+    msg.includes('403') ||
+    msg.includes('unauthorized') ||
+    msg.includes('forbidden') ||
+    msg.includes('invalid api key') ||
+    msg.includes('authentication')
+  ) {
+    return { outcome: 'provider_error', failureClassification: 'auth' };
+  }
+  if (msg.includes('quota') || msg.includes('credit') || msg.includes('billing')) {
+    return { outcome: 'provider_error', failureClassification: 'quota' };
+  }
+  if (msg.includes('abort') || msg.includes('cancel')) {
+    return { outcome: 'cancelled', failureClassification: 'cancelled' };
+  }
+  return { outcome: 'provider_error', failureClassification: 'provider_error' };
+}
+
+/** Estimated actual cost for an attempt, only when pricing is known (never guessed). */
+function attemptCostUsd(
+  mapping: ModelMapping,
+  usage: { prompt_tokens?: number; completion_tokens?: number } | undefined
+): number | undefined {
+  if (!usage) return undefined;
+  const rates = findRatesForModel(mapping.providerId, mapping.model);
+  if (!rates) return undefined;
+  const cost = calculateCost(
+    { inputTokens: usage.prompt_tokens ?? 0, outputTokens: usage.completion_tokens ?? 0 },
+    rates
+  );
+  return cost.known ? cost.total : undefined;
 }
 
 /** Health-manager key for a concrete provider/model pair. */
@@ -1066,6 +1230,28 @@ export async function callWithFallback(
 
   const primaryKey = providerHealthKey(chain[0]);
 
+  // Durable memory (Phase 2): record the logical request and each provider
+  // attempt separately. Recording is optional and never affects selection.
+  const memoryRequestId = execOpts?.requestId;
+  const memory = memoryRequestId ? getGatewayMemory() : null;
+  let memoryRequest: RequestRecord | null = null;
+  if (memory && memoryRequestId) {
+    const candidateIds = chain.map(canonicalCandidateIdOf);
+    memoryRequest = memory.recordRequest({
+      requestId: memoryRequestId,
+      prompt,
+      candidateSet: candidateIds,
+      selectedCandidate: candidateIds[0] ?? null,
+      endpoint: execOpts?.endpoint ?? '/v1/chat/completions',
+      streaming: false,
+      requestedModel: model,
+      decisionProvenance: { policy: 'legacy', candidates: chain.length },
+    });
+  }
+  const memorySignature = memoryRequest?.taskSignature;
+  let memoryAttemptIndex = 0;
+  let previousAttemptId: string | undefined;
+
   // Empty 200s (dead key returning blank content) count as failures so the
   // caller falls through to a working provider.
   let lastEmpty: { result: ProviderCallResult; mapping: ModelMapping } | null = null;
@@ -1077,6 +1263,39 @@ export async function callWithFallback(
   for (const mapping of chain) {
     const key = providerHealthKey(mapping);
     const startedAt = Date.now();
+    memoryAttemptIndex++;
+    const memoryAttemptId =
+      memory && memoryRequestId ? `${memoryRequestId}:a${memoryAttemptIndex}` : undefined;
+    const memoryAttemptBase: AttemptInput | null =
+      memory && memoryRequestId && memorySignature && memoryAttemptId
+        ? {
+            requestId: memoryRequestId,
+            attemptId: memoryAttemptId,
+            attemptIndex: memoryAttemptIndex,
+            candidateId: canonicalCandidateIdOf(mapping),
+            provider: mapping.providerId,
+            model: mapping.model,
+            modelVersion: UNKNOWN_MODEL_VERSION,
+            parentAttemptId: previousAttemptId,
+            fallbackUsed: memoryAttemptIndex > 1,
+            taskNiche: memorySignature.taskNiche,
+            featureSchemaVersion: memorySignature.featureSchemaVersion,
+            executionMode: 'non_stream',
+            startedAt: new Date(startedAt).toISOString(),
+          }
+        : null;
+    if (memory && memoryRequestId && memoryAttemptBase) {
+      memory.recordAttemptStart(memoryAttemptBase);
+      if (memoryAttemptIndex > 1) {
+        memory.recordFallback(
+          memoryRequestId,
+          memoryAttemptBase.attemptId,
+          memoryAttemptBase.candidateId,
+          memoryAttemptIndex,
+          previousAttemptId
+        );
+      }
+    }
     try {
       const result = await retry.executeWithRetry(
         mapping.providerId,
@@ -1086,6 +1305,16 @@ export async function callWithFallback(
       const latencyMs = Date.now() - startedAt;
       if (isUsableResult(result)) {
         health.recordSuccess(key, latencyMs, result.usage.total_tokens);
+        if (memory && memoryAttemptBase) {
+          memory.recordAttemptFinish({
+            ...memoryAttemptBase,
+            transportOutcome: 'success',
+            responseUsability: 'usable',
+            latencyMs,
+            actualCost: attemptCostUsd(mapping, result.usage),
+            completedAt: new Date().toISOString(),
+          });
+        }
         const isFallback = key !== primaryKey;
         console.log(
           `[a3m-proxy] provider=${mapping.providerId}/${mapping.model} latency=${latencyMs}ms` +
@@ -1094,6 +1323,17 @@ export async function callWithFallback(
         return { result, mapping };
       }
       health.recordFailure(key, "empty_response");
+      if (memory && memoryAttemptBase) {
+        memory.recordAttemptFinish({
+          ...memoryAttemptBase,
+          transportOutcome: 'success',
+          responseUsability: 'empty',
+          latencyMs,
+          failureClassification: 'empty_response',
+          completedAt: new Date().toISOString(),
+        });
+      }
+      previousAttemptId = memoryAttemptId;
       lastEmpty = { result, mapping };
       console.error(`[a3m-proxy] provider ${key} returned empty content — trying next candidate`);
     } catch (attemptError: any) {
@@ -1101,6 +1341,17 @@ export async function callWithFallback(
       // un-retried; transient failures arrive only after the retry policy
       // gave up. Either way: record, log, move to the next candidate.
       health.recordFailure(key, String(attemptError?.message || attemptError));
+      if (memory && memoryAttemptBase) {
+        const classified = classifyTransportError(attemptError);
+        memory.recordAttemptFinish({
+          ...memoryAttemptBase,
+          transportOutcome: classified.outcome,
+          latencyMs: Date.now() - startedAt,
+          failureClassification: classified.failureClassification,
+          completedAt: new Date().toISOString(),
+        });
+      }
+      previousAttemptId = memoryAttemptId;
       if (isTimeoutError(attemptError) && !timeoutError) timeoutError = attemptError;
       lastError = attemptError;
       console.error(`[a3m-proxy] provider ${key} failed: ${attemptError?.message || attemptError}`);

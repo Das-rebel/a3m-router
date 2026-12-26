@@ -97,6 +97,22 @@ Entries with a `providers` key override or add provider definitions:
 | `A3M_DECISION_ENGINE` | `legacy` | Rollout mode: `legacy` \| `shadow` \| `canary` \| `adaptive`. Unknown values fail safe to `legacy`. In `shadow`, the adaptive policy is recorded but the legacy selection is returned unchanged (`src/routing/shadowDecision.ts`) |
 | `A3M_SHADOW_LOG` | unset | File path for shadow-decision JSONL records. Unset keeps them in memory only |
 
+## Durable memory (V4 Phase 2)
+
+The gateway records a logical request and every provider attempt (retry/fallback) in durable
+memory without changing routing. Selection stays on the legacy policy. Records contain derived
+features and a SHA-256 task fingerprint only — never the raw prompt or completion.
+See `docs/DURABLE_MEMORY_STORAGE.md` for the storage trade-offs.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `A3M_MEMORY_ENABLED` | enabled in production, disabled when `NODE_ENV=test` | `0`/`false` disables durable memory recording; `1` forces it on |
+| `A3M_MEMORY_DIR` | `~/.a3m-router/memory` | Directory for `memory.sqlite` (or `episodes.jsonl` + `events.jsonl`) |
+| `A3M_MEMORY_BACKEND` | `auto` | `auto` \| `sqlite` \| `jsonl` \| `memory`. `auto` uses built-in `node:sqlite` (Node >= 22.5, WAL) and falls back to lock-protected JSONL |
+| `A3M_MEMORY_RETENTION_DAYS` | `30` | Request record expiry in days (`0` = no automatic expiry). Expired records are pruned at startup |
+| `A3M_ROUTER_VERSION` | `2.18.0` | Router version stored in request records (override) |
+| `A3M_DECISION_POLICY_VERSION` | `legacy-policy-v1` | Decision policy label stored in request records and events |
+
 ## Starting the server
 
 ```bash

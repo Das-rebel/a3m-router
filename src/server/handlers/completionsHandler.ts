@@ -83,7 +83,7 @@ export async function handleCompletions(
       const { streamProviderResponse } = await import('../proxyServer');
       const usedMapping = await streamProviderResponse(res, mapping, messages,
         { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop },
-        requestId);
+        requestId, { requestId, endpoint: '/v1/completions' });
       const latencyMs = Date.now() - startTime;
       // streamProviderResponse returns the mapping that ACTUALLY served the
       // request (null when the stream failed). Record the real provider and
@@ -109,7 +109,8 @@ export async function handleCompletions(
     const { result, mapping: usedMapping } = await callWithFallback(
       model, messages,
       { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop },
-      promptForRouting
+      promptForRouting,
+      { requestId, endpoint: '/v1/completions' }
     );
 
     const latencyMs = Date.now() - startTime;
