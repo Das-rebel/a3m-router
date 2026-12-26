@@ -110,9 +110,17 @@ See `docs/DURABLE_MEMORY_STORAGE.md` for the storage trade-offs.
 | `A3M_MEMORY_ENABLED` | enabled in production, disabled when `NODE_ENV=test` | `0`/`false` disables durable memory recording; `1` forces it on |
 | `A3M_MEMORY_DIR` | `~/.a3m-router/memory` | Directory for `memory.sqlite` (or `episodes.jsonl` + `events.jsonl`) |
 | `A3M_MEMORY_BACKEND` | `auto` | `auto` \| `sqlite` \| `jsonl` \| `memory`. `auto` uses built-in `node:sqlite` (Node >= 22.5, WAL) and falls back to lock-protected JSONL |
-| `A3M_MEMORY_RETENTION_DAYS` | `30` | Request record expiry in days (`0` = no automatic expiry). Expired records are pruned at startup |
+| `A3M_MEMORY_RETENTION_DAYS` | `30` | Request record expiry in days (`0` = no automatic expiry). Expired records are pruned at startup and periodically |
+| `A3M_MEMORY_PRUNE_INTERVAL_MS` | `3600000` (1h) | Interval between retention pruning runs (`0` disables the timer; startup pruning still runs) |
 | `A3M_ROUTER_VERSION` | `2.18.0` | Router version stored in request records (override) |
 | `A3M_DECISION_POLICY_VERSION` | `legacy-policy-v1` | Decision policy label stored in request records and events |
+
+Providers may declare `modelVersions` (model name -> version) in their provider configuration.
+The gateway uses that value in the canonical candidate identity (`provider/model@version`); when
+absent it records the explicit `unknown` placeholder. Deterministic response verification
+(JSON / tool-call structure / truncation) runs on usable non-streaming responses and records
+`verification_completed` events with verifier identity `gateway-contract-verifier@1`; free-form
+text yields no verification evidence rather than a fake success.
 
 ## Starting the server
 

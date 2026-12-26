@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added (V4 Phase 2c: deterministic gateway verification + identity/retention hardening)
+- `src/evaluation/gatewayVerifiers.ts`: deterministic contract verification
+  for gateway responses — `finish_reason` length/max_tokens = truncated
+  failure; tool calls must name an offered tool and carry valid JSON
+  arguments; JSON-looking or `response_format` JSON must parse. Plain
+  free-form text yields no verification evidence (never a fake verified
+  success). Evidence stores only contract ids, never response text.
+- `callWithFallback` now attaches verification to the attempt record and emits
+  `verification_completed` when a deterministic contract applies.
+- `ProviderDefinition.modelVersions` -> `ModelMapping.modelVersion` /
+  `ModelProfile.modelVersion` -> canonical candidate identity
+  `provider/model@version` (explicit `unknown` placeholder when absent).
+- Deletion/retention: `deleteRequest` also removes linked ledger events (SQLite
+  and JSONL); periodic unref'd retention pruning via
+  `A3M_MEMORY_PRUNE_INTERVAL_MS` (default 1h); `JsonlFileLedger` re-reads
+  before append (cross-process `eventId` idempotency) and fsyncs.
+- Shared cross-process file lock at `src/utils/fileLock.ts`.
+- Optional validated `propensity` field (0–1) on request records and events for
+  future controlled randomized traffic logging (not used by legacy selection).
+- Tests for gateway verifiers, JSON verification events, truncation, model
+  version identity, deletion, propensity and init-time retention pruning.
+
 ### Added (A3M Router V4, Phase 5: offline evaluation and rollout gates)
 - `src/benchmark/memoryBenchmark.ts`: deterministic synthetic benchmark world
   (tasks pass through the real `TaskSignature`), independent latent

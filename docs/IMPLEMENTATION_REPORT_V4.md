@@ -14,6 +14,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `85a5a09` | V4 Phase 3: progressive retrieval (exact/structured/lexical/fuzzy), temporal filtering, diversity-aware dedup, scoped evidence aggregation, contradiction/staleness/supersession handling |
 | `0b8c277` | V4 Phase 4: memory-driven routing challenger (constraints, separate dimensional estimates, cost per verified success objective, capability projection, shadow-only `A3M_DECISION_ENGINE=memory`) |
 | `bc184b1` | V4 Phase 5: offline memory benchmark, locked holdouts, repeated runs, rollout gates and rollback plan |
+| `27be3dd` | Deterministic gateway contract verifier (`verification_completed` evidence), provider model-version metadata, deletion/retention hardening, propensity field |
 
 ## Activation status (exact, no overclaiming)
 
@@ -43,8 +44,8 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 38 passed (38); Tests 612 passed (612)
-npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.7564 vs global_baseline 0.8044); report written to eval/results/memory_latest.json
+npx vitest run tests/ test/  -> Test Files 39 passed (39); Tests 627 passed (627)
+npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.6875 vs global_baseline 0.8100); report written to eval/results/memory_latest.json
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
 ```
@@ -240,45 +241,81 @@ git diff --check             -> clean
 
 | Policy | Verified success rate (95% CI) | Cost / verified success | Backoff |
 |---|---|---|---|
-| legacy | 0.6213 [0.6116, 0.6310] | 0.01034 | 0 |
-| global_baseline | 0.8044 [0.7981, 0.8107] | 0.00843 | 0 |
-| structured_memory | 0.6213 [0.6116, 0.6310] | 0.01034 | 160.0 |
-| hybrid_memory | 0.7564 [0.7495, 0.7633] | 0.01215 | 7.7 |
-| oracle (reference) | 0.8522 [0.8427, 0.8617] | 0.00761 | 0 |
+| legacy | 0.6200 [0.6040, 0.6360] | 0.0266 | 0 |
+| global_baseline | 0.8100 [0.7882, 0.8318] | 0.0417 | 0 |
+| structured_memory | 0.6287 [0.6154, 0.6421] | 0.0253 | 160.0 |
+| hybrid_memory | 0.6875 [0.6246, 0.7504] | 0.0279 | 44.2 |
+| oracle (reference) | 0.8112 [0.7888, 0.8337] | 0.0414 | 0 |
 
-Gate verdict: **`fail`** (`lift_over_global_baseline` = -0.048 < 0.0).
-All other criteria pass (holdout size, success rate, lift over legacy +0.1351, cost ratio
-1.1747 <= 1.25, oracle gap 0.0958 <= 0.35).
+Gate verdict: **`fail`** (`lift_over_global_baseline` = -0.1225 < 0.0).
+All other criteria pass (holdout size 160, success rate 0.6875 >= 0.5, lift over legacy
++0.0675 >= 0.05, cost ratio 1.0523 <= 1.25, oracle gap 0.1238 <= 0.35).
 
 Honest interpretation:
 - This is a **synthetic** world, not evidence about real models.
-- The memory challenger beats the legacy router, but a single global model wins in
-  this world's quality distribution; so the gate correctly refuses activation.
+- The memory challenger beats the legacy router on average, but a single global model
+  wins in this world's quality distribution; so the gate correctly refuses activation.
 - `structured_memory` backed off on all holdout tasks (too little repeated
-  exact-structure evidence), while `hybrid_memory` could select on 152/160 tasks.
+  exact-structure evidence); `hybrid_memory` backed off on 44.2/160 tasks on average and
+  its 95% CI is wide (0.6246-0.7504) because whether training evidence clears the
+  strict Beta lower bounds varies by repeat seed.
 - Shadow mode remains logging-only and does not establish counterfactual quality.
+
+## Gateway verification, model versions and retention hardening (commit `27be3dd`)
+
+- **Deterministic gateway verifier** (`src/evaluation/gatewayVerifiers.ts`): runs after a
+  usable non-streaming response and emits `verification_completed` +
+  `AttemptRecord.verification` when a deterministic contract applies:
+  - `finish_reason` in `length`/`max_tokens` → failure (truncated), score 0.2;
+  - `tool_calls` must name an offered tool and carry valid JSON arguments → success/failure;
+  - JSON-looking content or `response_format` `json_object`/`json_schema` must parse as JSON.
+  - Plain free-form text with a normal finish yields **no** verification evidence (never
+    a fake “verified success”). Evidence stores contract ids only, never response text.
+  - Verifier identity: `gateway-contract-verifier@1`, kind `schema`, reliability prior 0.9,
+    evidence status `validated`.
+- **Model-version metadata**: `ProviderDefinition.modelVersions?: Record<string, string>`
+  flows into `ModelMapping.modelVersion`, `ModelProfile.modelVersion` and the canonical
+  candidate identity (`provider/model@version`). When not configured, the explicit
+  `unknown` placeholder is used (no invented version, no cross-version reputation transfer).
+- **Deletion / retention**: `deleteRequest` now also deletes linked ledger events in
+  SQLite and JSONL stores; retention pruning runs on an `unref`’d timer
+  (`A3M_MEMORY_PRUNE_INTERVAL_MS`, default 1 hour, `0` disables) in addition to startup;
+  `JsonlFileLedger` re-reads before append (cross-process `eventId` idempotency) and fsyncs.
+- **Propensity logging field**: optional `propensity` (0–1) on `RequestRecord` and
+  `LearningEvent` (validated, forwarded to `request_created`) for future controlled
+  randomized traffic. Not used by legacy selection.
+- **Shared cross-process file lock**: `src/utils/fileLock.ts` used by both JSONL stores.
+- **Tests**: `test/gatewayVerifiers.test.ts` (8 tests), plus additions in
+  `test/gatewayHttpMemory.test.ts`, `test/gatewayMemory.test.ts`,
+  `test/episodeStore.test.ts` (JSON verification events, truncation, model version
+  identity, propensity, request deletion, init-time pruning).
 
 ## Known remaining risks / gaps
 
-1. Model version metadata is not exposed by the gateway yet: attempts record
-   `modelVersion: 'unknown'` explicitly.
-2. No production verifier is wired: `verification_completed` events are supported
-   and validated, but the gateway only emits transport/usability observations.
-3. Selection bias and evaluation gates (Phase 5) are not built; no memory-driven
-   selection exists.
-4. JSONL fallback is for single-writer performance; SQLite is the production default.
-5. `node:sqlite` requires Node >= 22.5; on older runtimes the factory degrades to JSONL.
+1. Real-world verification is still limited: deterministic contracts (JSON/tool-call
+   structure/truncation) are verified; free-form correctness needs an independent verifier
+   (not yet wired). Streaming responses are not verified yet (no assembled content).
+2. Model version metadata is supported via `provider.modelVersions` but none of the default
+   provider registrations configure it yet, so records still show `unknown` unless set.
+3. The offline benchmark world is synthetic; it is not evidence about real model quality.
+   The synthetic gate currently fails (`lift_over_global_baseline`).
+4. Selection bias in production remains unmeasured until a controlled randomized canary with
+   propensity logging is run; no canary exists.
+5. JSONL fallback is for single-writer performance; SQLite is the production default.
+   No PostgreSQL adapter yet for multiple gateway instances.
+6. `node:sqlite` requires Node >= 22.5; on older runtimes the factory degrades to JSONL.
+7. PR #67 remains unmerged; the implementation branch is pushed but the local `gh` token
+   cannot open the draft PR.
 
 ## Next smallest steps
 
-1. Replace the synthetic benchmark world with real observed episodes (from gateway
-   memory) and rerun the same gates before any canary.
-2. Wire a deterministic production verifier into the gateway path so real attempts
-   produce `verification_completed` evidence, not only transport/usability.
-3. Expose real model-version metadata in provider profiles so candidate identities
-   stop using the explicit `unknown` placeholder.
-4. Add retention pruning on a periodic schedule (currently startup + explicit calls)
-   and a PostgreSQL memory adapter when multiple gateway instances are deployed.
-5. If a canary is ever started: controlled low-risk randomized traffic with
-   propensity logging, rollback verification, and an explicit canary acceptance
-   decision before any adaptive selection.
+1. Run the memory benchmark against real gateway episodes (now that production
+   requests record attempts and deterministic verification) and re-evaluate the gates.
+2. Add an independent (non-model-only) verifier for free-form answers, and stream
+   response verification by assembling the final streamed text.
+3. Configure `modelVersions` in provider registrations (or derive it from provider
+   model ids) so identities leave the `unknown` placeholder.
+4. Add a PostgreSQL memory adapter for multiple gateway instances; keep SQLite for single
+   node.
+5. Only after offline gates pass on real evidence: a controlled low-risk canary with
+   propensity logging, rollback verification and an explicit acceptance decision.
