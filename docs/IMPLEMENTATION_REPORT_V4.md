@@ -19,6 +19,7 @@ Architecture reference: PR #67, branch `architecture/router-memory-direction`
 | `aa7fb5c` | Walk-forward evaluation over real durable memory episodes (selection bias explicit, unobserved != failure) |
 | `358b1da` | Import V4 architecture direction docs from PR #67 branch (docs only; PR #67 not merged) |
 | `3b96e22` | Export V4 memory foundation from package entry point + sync README status/eval commands |
+| `17fb297` | Complete stream assembly return paths; add streamed JSON / truncation / tool-call verification tests |
 
 ## Activation status (exact, no overclaiming)
 
@@ -48,7 +49,7 @@ Run on 2026-12-21 in `~/a3m-router`:
 
 ```
 npm run build                 -> BUILD_EXIT=0
-npx vitest run tests/ test/  -> Test Files 41 passed (41); Tests 633 passed (633)
+npx vitest run tests/ test/  -> Test Files 41 passed (41); Tests 636 passed (636)
 npm run eval:memory          -> exit 1: synthetic gate verdict 'fail' (hybrid_memory 0.6875 vs global_baseline 0.8100); report written to eval/results/memory_latest.json
 npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check             -> clean
@@ -280,6 +281,8 @@ Honest interpretation:
     fallback) strictly for verification, and `streamProviderResponse` runs the same checks.
     Truncated streams (`finish_reason=length`) and invalid JSON/tool-call payloads become
     verification failures; plain streamed text stays unverified; nothing is persisted.
+    Covered by `test/gatewayHttpMemory.test.ts`: streamed JSON verification, streamed
+    truncation failure and streamed tool-call delta verification.
   - Verifier identity: `gateway-contract-verifier@1`, kind `schema`, reliability prior 0.9,
     evidence status `validated`.
 - **Model-version metadata**: `ProviderDefinition.modelVersions?: Record<string, string>`
