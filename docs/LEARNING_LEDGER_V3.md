@@ -1,3 +1,5 @@
+> **Transitional V3 ledger schema.** This JSONL ledger is a foundation, not the complete V4 memory system. V4 requires durable request/attempt episodes, typed evidence, retention/deletion and safe multi-process storage. See [Router Memory Architecture](ROUTER_MEMORY_ARCHITECTURE.md).
+
 # A3M Router V3 Learning Ledger
 
 Schema: `learning-ledger-v1`.

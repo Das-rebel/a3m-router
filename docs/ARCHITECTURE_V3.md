@@ -1,3 +1,5 @@
+> **Historical/experimental V3 design.** This document describes the V3 decision engine, not the accepted target architecture. The V4 target is [Router Memory](ROUTER_MEMORY_ARCHITECTURE.md); use [ADR-001](decisions/ADR-001-experience-driven-router.md) and [ENGINEERING_SPEC.md](ENGINEERING_SPEC.md) as canonical direction. V3 modules remain experimental and are not wired into production routing.
+
 # A3M Router V3 Architecture
 
 Status: decision/learning core implemented; harness and production wiring not yet.

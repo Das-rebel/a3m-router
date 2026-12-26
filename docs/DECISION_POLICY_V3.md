@@ -1,3 +1,5 @@
+> **Experimental V3 policy, not the target policy.** V4 makes durable experience memory and typed evidence authoritative; this Monte Carlo/posterior policy remains an optional challenger. See [Router Memory Architecture](ROUTER_MEMORY_ARCHITECTURE.md) and [ADR-001](decisions/ADR-001-experience-driven-router.md).
+
 # A3M Router V3 Decision Policy
 
 Policy version: `mc-v1` (Monte Carlo), `posterior-v1` (state schema).

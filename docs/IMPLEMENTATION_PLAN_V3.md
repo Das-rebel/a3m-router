@@ -1,3 +1,5 @@
+> **Historical V3 implementation plan.** This plan records the V3 build sequence and is retained for traceability. The accepted V4 delivery sequence is [IMPLEMENTATION_PLAN_V4.md](IMPLEMENTATION_PLAN_V4.md); the target architecture is [ROUTER_MEMORY_ARCHITECTURE.md](ROUTER_MEMORY_ARCHITECTURE.md).
+
 # A3M Router V3 Implementation Plan
 
 Rollback for every stage: revert the stage commit. The V3 decision engine is not on the
