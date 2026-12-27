@@ -68,6 +68,11 @@ export type RetentionClass = 'ephemeral' | 'default' | 'permanent';
 export interface RequestRecord {
   schemaVersion: typeof REQUEST_RECORD_SCHEMA_VERSION;
   requestId: string;
+  /**
+   * Optional link grouping many model requests into one logical agent task
+   * (e.g. one Pi session / workflow). One model request = one RequestRecord.
+   */
+  workflowId?: string;
   idempotencyKey: string;
   taskSignature: TaskSignature;
   /** Eligible candidates, canonical identities (`provider/model@version`). */
@@ -176,6 +181,7 @@ export function validateRequestRecord(r: unknown): string[] {
 
   if (o.schemaVersion !== REQUEST_RECORD_SCHEMA_VERSION) errors.push('schemaVersion');
   if (!isNonEmptyString(o.requestId)) errors.push('requestId');
+  if (o.workflowId != null && !isNonEmptyString(o.workflowId)) errors.push('workflowId');
   if (!isNonEmptyString(o.idempotencyKey)) errors.push('idempotencyKey');
   if (!isNonEmptyString(o.decisionPolicyVersion)) errors.push('decisionPolicyVersion');
   if (!isNonEmptyString(o.routerVersion)) errors.push('routerVersion');

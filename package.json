@@ -33,7 +33,8 @@
     "eval:memory": "node eval/run_memory_eval.js",
     "eval:memory:diagnose": "node eval/run_memory_diagnostics.js",
     "pi:inventory": "node scripts/pi_session_inventory.mjs",
-    "pi:taxonomy": "node scripts/pi_workload_taxonomy.mjs"
+    "pi:taxonomy": "node scripts/pi_workload_taxonomy.mjs",
+    "pi:adapter": "node scripts/pi_history_adapter.mjs"
   },
   "keywords": [
     "llm-router",

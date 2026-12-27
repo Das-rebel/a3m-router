@@ -151,6 +151,8 @@ export const VERIFIER_KINDS: readonly VerifierKind[] = [
 export interface LearningEvent {
   eventId: string;
   requestId: string;
+  /** Optional link grouping many requests into one logical agent workflow. */
+  workflowId?: string;
   attemptId?: string;
   /** Retry/fallback parent: the attempt this one retried or fell back from. */
   parentAttemptId?: string;
@@ -465,6 +467,9 @@ export function validateLearningEvent(e: unknown, opts: EventValidationOptions =
 
   for (const k of REQUIRED_EVENT_FIELDS) {
     if (o[k] == null || o[k] === '') errors.push(k);
+  }
+  if (o.workflowId != null && (typeof o.workflowId !== 'string' || !o.workflowId.trim())) {
+    errors.push('workflowId');
   }
 
   // taskNiche: weights map of finite numbers.

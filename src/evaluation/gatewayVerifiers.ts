@@ -59,6 +59,11 @@ export interface GatewayVerificationInput {
   requestedToolNames?: string[];
   /** OpenAI-style response_format if the caller requested one */
   responseFormat?: { type?: string; [k: string]: unknown } | null;
+  /**
+   * Scheme used in evidenceProvenance (default 'gateway'). The Pi history
+   * adapter uses 'pi-session' so provenance never mislabels its origin.
+   */
+  provenancePrefix?: string;
 }
 
 export interface GatewayVerificationOutcome {
@@ -180,7 +185,7 @@ export function verifyGatewayResponse(input: GatewayVerificationInput): AttemptV
     verifierScore: outcome.score,
     verifierReliability: GATEWAY_CONTRACT_VERIFIER_RELIABILITY,
     evidenceStatus: 'validated',
-    evidenceProvenance: `gateway://contract/${outcome.contract}`,
+    evidenceProvenance: `${input.provenancePrefix ?? 'gateway'}://contract/${outcome.contract}`,
     evidenceReferences: [
       `contract:${outcome.contract}`,
       ...(outcome.failureReason ? [`failure:${outcome.failureReason}`] : []),

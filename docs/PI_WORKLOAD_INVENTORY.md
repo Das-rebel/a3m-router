@@ -140,3 +140,67 @@ Top models per family (full detail in the JSON output):
 - Raw session files were read locally only.
 - Any future replay corpus must be local, access-controlled, and require explicit approval
   before actual prompts/repository contents are used.
+
+---
+
+## Privacy-safe Pi history adapter (`scripts/pi_history_adapter.mjs`, `npm run pi:adapter`)
+
+PWE-1 deliverable 2. Standalone local tool (the gateway does not import it).
+
+```
+node scripts/pi_history_adapter.mjs \
+  [--dir <sessions-dir>] [--out <observations.jsonl>] \
+  [--memory-dir <a3m-memory-dir>] [--backend auto|sqlite|jsonl] \
+  [--limit-sessions N] [--limit-turns N] [--summary <file.json>] [--pretty]
+```
+
+It reads only the active branch of each Pi session and maps:
+
+- **one `workflowId` per Pi session** (`pi-<sha256(relative path)[0:16]>`) linking many
+  model requests to one logical agent task;
+- **one A3M `RequestRecord` + one `AttemptRecord` per assistant turn** (the natural unit
+  for A3M routing): canonical candidate identity `provider/model@unknown`, task signature
+  derived from the latest substantive user message, execution context with turn index,
+  stop reason, tool call count, tool error count, token usage and
+  `taskCompletion: "unverified"`;
+- **deterministic verification** when a contract applies (JSON / tool-call envelope /
+  truncation) with provenance `pi-session://contract/<name>`;
+- **versioned `learning-event-v1` events** (`request_created`, `attempt_started`,
+  `attempt_finished`, `response_received`, `verification_completed`) written to an A3M
+  durable memory directory when `--memory-dir` is given (idempotent on re-run);
+- optional privacy-safe **observations JSONL** (`pi-history-adapter-v1`) with derived
+  features, hashes and aggregate counts only.
+
+### What is never stored or printed
+
+Prompts, model responses, hidden `thinking` blocks, tool arguments, tool results, shell
+output, provider error messages, credentials. A test with sentinel secrets asserts none of
+them appear in stdout, summary, observations or the memory database.
+
+### Honest limits
+
+- A completed model turn is **not** a completed engineering task: the adapter reports
+  `workflowOutcome: "unverified"` and never infers workflow success.
+- Deterministic verification checks structure only (e.g. a valid tool-call envelope), not
+  whether the code changed by the tool was correct.
+- Latency is approximate (delta from the previous Pi message timestamp, including tool time).
+- `modelVersion` is `unknown` unless Pi recorded a version; none is invented.
+- Storage size measured on a 60-session slice: 1,437 turns -> 1,437 requests, 1,437
+  attempts, 6,755 events, 10.4 MB SQLite. A full-history import will be large; use
+  `--limit-sessions` / `--limit-turns` or only `--out` observations if size matters.
+
+### Validation on a 60-session real slice (temp dirs only, 2026-12-27)
+
+```
+sessionsScanned: 60
+workflows: 60
+turns: 1437
+turnsWithVerification: 1164 (success 1163, failure 1)
+transportOutcomes: { success: 1280, provider_error: 135, cancelled: 22 }
+usability: { usable: 1279, empty: 1 }
+toolCallsTotal: 1174, toolErrorsTotal: 204
+inputTokens: 30735991, outputTokens: 437584, cacheReadTokens: 64117977, reportedCost: $0.149
+observations JSONL: 1437 rows, 0 forbidden fields
+durable SQLite: 1437 requests, 1437 attempts, 6755 events, 0 invalid events
+replay(events): applied 2601, skipped 4154, duplicates 0, 32 quality keys, 46 transport keys
+```
