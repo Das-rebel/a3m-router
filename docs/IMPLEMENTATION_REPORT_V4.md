@@ -253,6 +253,26 @@ Summary of conclusions (full report in `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`):
 - No semantic embeddings, Thompson sampling, EXP3, pheromone-based production selection or
   ensembles were added.
 
+## 8b. Pi Historical Workload Evaluation (PWE-1)
+
+PWE-1 deliverables implemented on this branch:
+- `scripts/pi_session_inventory.mjs` (`npm run pi:inventory`) and `scripts/pi_workload_taxonomy.mjs`
+  (`npm run pi:taxonomy`) — read-only, privacy-safe inventory and Experiment A taxonomy.
+- `scripts/pi_history_adapter.mjs` (`npm run pi:adapter`) — converts active-branch Pi turns into
+  A3M request/attempt observations with `workflowId` and optional durable memory output; never stores
+  prompts, responses, thinking, tool arguments/results or shell output.
+- `scripts/pi_replay_corpus.mjs` (`npm run pi:corpus`) — reproducible replay corpus linked to repo
+  commits: 7,548 tasks, 306 reproducible, 1,959 partially reproducible, 5,283 observational;
+  2,169 with repo commit, 402 with acceptance signal (complete metrics in
+  `docs/PI_WORKLOAD_INVENTORY.md`).
+- `src/benchmark/modelTournament.ts` — all-candidate tournament planner/runner and gates
+  (executor injected; no live model calls; holdout locked; unverified is not failure;
+  `activationAllowed` always false).
+- `docs/PI_WORKLOAD_INVENTORY.md` — measured aggregates, limitations and usage.
+
+Running an actual all-candidate model tournament still requires a live executor and explicit approval
+for prompt/repository replay; none was run here.
+
 ## 9. Known bugs and unresolved risks
 
 - Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.

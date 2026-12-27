@@ -312,3 +312,26 @@ export type {
   RolloutGateResult,
   ObservedMemoryEvaluation,
 } from './benchmark/memoryBenchmark';
+
+export {
+  TOURNAMENT_PLAN_SCHEMA_VERSION,
+  TOURNAMENT_RESULT_SCHEMA_VERSION,
+  TOURNAMENT_POLICIES,
+  DEFAULT_TOURNAMENT_GATES,
+  planModelTournament,
+  splitTournamentHoldout,
+  runModelTournament,
+  evaluateTournamentGates,
+  observationOutcome,
+  formatTournamentReport,
+} from './benchmark/modelTournament';
+export type {
+  TournamentCandidate,
+  TournamentTask,
+  TournamentObservation,
+  TournamentExecutor,
+  TournamentPlan,
+  TournamentPolicyMetrics,
+  TournamentGateResult,
+  ModelTournamentResult,
+} from './benchmark/modelTournament';

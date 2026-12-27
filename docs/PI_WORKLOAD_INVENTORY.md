@@ -265,3 +265,37 @@ Caveats:
   `eslint`, …); it does not prove the suite actually passed or that the task succeeded.
 - The corpus records a task fingerprint, not the prompt; a replay runner must request explicit
   approval before retrieving prompt text and repository contents.
+
+---
+
+## All-candidate model tournament (`src/benchmark/modelTournament.ts`)
+
+PWE-1 deliverables 5–6: offline outcome-table evaluation over a common candidate pool.
+
+API:
+- `planModelTournament({tasks, candidates, repeats, holdoutFraction?, splitSeed?})` — plan only (never executes),
+  returns matrix size, frozen holdout manifest/hash, candidate manifest and an estimated cost when candidate pricing is known
+  (reports unknown pricing instead of guessing).
+- `runModelTournament({tasks, candidates, repeats, executor, legacySelector?, constraints?, gates?})` — executes the full
+  task × candidate × repeat matrix through the injected `TournamentExecutor` (no provider calls in this module), builds
+  training memory ONLY from training episodes (one episode per task×repeat carrying an attempt for every candidate so no
+  candidate loses evidence to deduplication), and evaluates:
+  - `historical_model` (model that originally did the task, when recorded),
+  - `global_baseline` (best single candidate on training only),
+  - `legacy_a3m` (optional legacy selector),
+  - `structured_memory` and `hybrid_memory` (Phase 4 challenger with structured-only vs full retrieval),
+  - `oracle` (best observed candidate per task; upper-bound reference only, never deployable).
+- `evaluateTournamentGates(result, gates)` with defaults: ≥20 holdout tasks, memory verified success ≥ 0.5,
+  lift over global baseline ≥ 0, lift over historical model ≥ 0, cost per verified success ≤ 1.25× global baseline,
+  oracle gap ≤ 0.35. Verdicts: `pass` / `fail` / `insufficient_evidence`; `canaryAllowed` only on pass,
+  `activationAllowed` is **always false**.
+
+Honest semantics:
+- transport failure = observed failure; unverified transport success = **unobserved**, never failure;
+- every compared policy uses the same per-task candidate pool;
+- best-single and memory memory use training split only; oracle is reference only;
+- the executor is injected: this module contains no live model calls and production routing is untouched.
+
+Validation: `test/modelTournament.test.ts` (12 tests) — plan/cost/manifest, outcome truth table, full matrix execution,
+determinism, executor-error handling, unverified handling, unavailable historical baseline, gate pass/fail/insufficient
+and report formatting.

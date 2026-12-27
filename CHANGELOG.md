@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added (PWE-1 deliverables 5-6: all-candidate model tournament)
+- `src/benchmark/modelTournament.ts` + `test/modelTournament.test.ts` (12 tests):
+  - `planModelTournament`: matrix size, frozen holdout manifest/hash, candidate manifest, cost estimate
+    (or explicit unknown pricing), never executes.
+  - `runModelTournament`: executes every task x candidate x repeat through an injected executor (no
+    provider calls in the module), builds training memory from training episodes only (one episode per
+    task x repeat with attempts for every candidate), and evaluates historical model, global baseline,
+    optional legacy A3M selector, structured-memory and hybrid-memory challengers, and an oracle reference.
+  - Explicit outcome semantics: transport failure = observed failure; unverified transport success =
+    unobserved, never failure.
+  - `evaluateTournamentGates` with `pass` / `fail` / `insufficient_evidence`; `canaryAllowed` only on
+    pass; `activationAllowed` always false; documented rollback plan.
+  - Exported from `src/index.ts`; documented in `docs/PI_WORKLOAD_INVENTORY.md`.
+
+
 ### Fixed (V4 stabilisation & validation)
 - Routing: replaced the polynomial multimodal-detection regex
   (`generate.*picture|generate.*image`) with the linear, behaviour-equivalent
