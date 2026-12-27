@@ -1,0 +1,362 @@
+
+# A3M Benchmark Strategy V1: Ranking the Router, Not the Model
+
+Status: proposed evaluation programme for the V4 implementation branch.
+Date: 2026-12-27.
+
+## 1. What this programme must prove
+
+A3M is an LLM router and an evidence-memory system. The benchmark must evaluate whether
+A3M's routing policy improves outcomes against simple and competing policies, not whether
+one model is good at answering prompts.
+
+The programme has three distinct layers:
+
+1. Router selection: does A3M choose a better eligible model for each request?
+2. Agent-work completion: when a fixed agent harness uses A3M for every model call, does
+   the complete workflow finish more often, more cheaply or faster?
+3. Operational resilience: does routing remain useful under price changes, model/version
+   drift, provider failure, rate limits, latency spikes, prompt perturbations and OOD tasks?
+
+Do not collapse these into one score. Publish a benchmark scorecard and cost/quality Pareto
+frontier. An optional composite rank is allowed only when its formula and weights are
+pre-registered and the component metrics remain visible.
+
+## 2. Recommended public benchmark portfolio
+
+### P0: direct router comparison
+
+#### 2.1 RouterArena — external router leaderboard
+
+Repository: https://github.com/RouteWorks/RouterArena
+
+Use the full track and the robustness track. RouterArena describes a dataset spanning 9
+domains, 44 categories and easy/medium/hard difficulty, with five router-critical metrics:
+accuracy, cost, optimality, robustness and latency. It offers an automated evaluation
+framework and a live leaderboard.
+
+Important compliance constraint: RouterArena explicitly labels its dataset evaluation-only.
+Do not train, fit, calibrate, tune or construct router data from its prompts, labels, templates
+or evaluation configuration. A3M may build an adapter and submit the frozen router, but must
+not learn from benchmark rows.
+
+Fairness checks before submission:
+- Use the same eligible candidate fleet and provider/model versions for every router where the
+  benchmark allows it.
+- Record per-prompt candidate availability and coverage.
+- Preserve official splits and templates.
+- Verify price source/date, output cache policy and latency measurement method.
+- Report any unsupported model or missing result; never silently change the denominator.
+
+Source: https://github.com/RouteWorks/RouterArena
+
+#### 2.2 LLMRouterBench — broad standardized router comparison
+
+Repository: https://github.com/ynulihao/LLMRouterBench
+
+This is the broadest primary routing research suite in the selected set. Its December 2026
+repository describes 33 models, 21+ datasets, 10 routing algorithms, 400K+ instances and
+roughly 1.8B tokens. It has performance-only and performance-cost settings, standardized
+per-instance outputs (including raw predictions, ground truth, scores, token counts and cost),
+and in-domain/out-of-domain evaluation support. Its listed baselines include RouteLLM,
+FrugalGPT, RouterDC, EmbedLLM, GraphRouter, MODEL-SAT and others.
+
+Run performance and performance-cost settings where the supported model pool and budget
+make this practical. Begin with the smaller supported track, validate the adapter, then scale.
+Report:
+- average accuracy / task score;
+- gain over random;
+- gain over best-single-model;
+- gap to per-instance oracle;
+- cost and cost per successful task;
+- model-pool coverage and missing outputs;
+- in-domain vs OOD performance.
+
+Do not claim the benchmark's full 400K rows are a required first run. Use staged slices and
+document the exact benchmark commit, dataset version and candidate subset.
+
+Fairness note: LLMRouterBench's README raises concerns about inconsistent model pools and
+missing per-prompt/per-model data in some competing router evaluations. Treat this as a
+methodological warning to audit independently, not as settled proof against another project.
+A3M's own comparisons must use a common candidate set and transparent per-prompt coverage.
+
+Sources:
+- https://github.com/ynulihao/LLMRouterBench
+- https://github.com/ynulihao/LLMRouterBench/blob/main/README.md
+
+#### 2.3 AutoBench Router Benchmark — anti-fake-savings audit
+
+Reports: https://www.autobench.org/reports
+
+Use the pre-registered cost-aware evaluation on long, open-ended prompts as an independent
+sanity audit. Its October 23, 2026 report describes 17 router configurations tested on 252
+questions at billed prices, with 10,000 resamples. It reports that none of those tested
+configurations beat the best low-cost fixed model on both quality and cost; early AutoBench
+Beta Router results were promising but still awaiting independent validation at publication.
+
+This is especially relevant to A3M: it tests whether routing actually pays for itself rather
+than merely changing models or reporting estimated savings.
+
+Protocol:
+- Use the published frozen task/protocol and permitted artifacts when available.
+- Record actual billed input/output/cache cost, not only catalogue estimates.
+- Compare every router with best fixed-model, cheapest eligible and random baselines.
+- Use paired bootstrap/resampling and publish confidence intervals.
+- Report routing concentration: percentage of requests sent to the most-used model and
+  effective number of models selected.
+- Do not tune on the audit tasks if the benchmark terms prohibit it.
+
+Source: https://www.autobench.org/reports
+
+### P1: end-to-end agent-work benchmarks
+
+These evaluate complete workflows, not just one completion. Keep the same agent scaffold,
+system prompt, tool schemas, context/window policy, turn/action budget, sandbox and verifier
+while changing only the routing policy.
+
+#### 2.4 Terminal-Bench 3.0 — terminal and engineering-agent work
+
+Official page: https://www.tbench.ai/news/terminal-bench-3-0
+
+Use this as the main agentic coding/terminal benchmark. The July 2026 release describes 74
+tasks across 7 domains, a continuously versioned benchmark, independent agent and verifier
+containers, and review involving frontier, oracle and cheating-agent runs. It is useful for
+longer terminal work and non-coding tasks as well as source-code changes.
+
+Measure verified task pass rate, cost per solved task, elapsed time, tokens, tool/terminal
+actions, retries, and regression failures. Pin Terminal-Bench and Harbor versions.
+
+#### 2.5 SWE-Bench Pro V2 — long-horizon software engineering
+
+Leaderboard and protocol:
+https://labs.scale.com/leaderboard/swe_bench_pro_public_v2
+
+Use the refreshed V2 public split, not the original Pro V1 figures. The September 22, 2026
+release describes 642 tasks across 11 repositories, removal of 89 invalid tasks, correction
+of 69 instruction/test contradictions, pristine-image re-grading, and a locked evaluation
+protocol. Its authors disclose residual verifier risks, including code executed by the
+verifier. Preserve these caveats in every report.
+
+Do not use SWE-bench Verified as the headline benchmark. OpenAI's February 23, 2026 note
+reported contamination and recommended SWE-Bench Pro instead:
+https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/
+
+For A3M, route every model invocation inside the same SWE agent/harness and compare against
+fixed-model policies. Do not compare a router plus one agent scaffold to another vendor's
+full proprietary agent product.
+
+#### 2.6 BFCL V4 — function calling and tool use
+
+Leaderboard: https://gorilla.cs.berkeley.edu/leaderboard
+
+Use BFCL V4 to evaluate function/tool-call selection and execution, including single-turn,
+multi-turn and holistic agentic categories. Its methodology includes AST-based comparison
+and real-world contributed functions; the leaderboard also displays estimated cost and
+latency. Pin the official code/data commit and evaluator package version in the run manifest.
+
+For A3M, distinguish:
+- well-formed tool-call envelope;
+- correct function selection;
+- correct arguments;
+- successful tool execution;
+- correct final task postcondition.
+
+A successful JSON parse is not a successful tool task.
+
+#### 2.7 tau-bench 2.0 — policy-following, multi-turn workflows
+
+Repository: https://github.com/sierra-research/tau2-bench
+
+Start with frozen English text tasks across airline, retail and telecom. Expand to the
+multi-language text/voice tracks only after the text harness is deterministic. The current
+README describes six languages and released frozen task sets, plus voice and post-hoc
+quality judges. Keep the task reward separate from post-hoc naturalness or style scores.
+
+Measure end-to-end task reward, policy violations, tool errors, turn count, cost and latency.
+
+### Supplementary coding breadth
+
+SWE-bench Multilingual (300 tasks across 42 repositories and 9 programming languages):
+https://www.swebench.com/multilingual
+
+Use as a language coverage slice, not as a replacement for the larger coding/terminal
+benchmarks.
+
+## 3. Baselines every router comparison must include
+
+At minimum:
+1. Random eligible candidate.
+2. Cheapest eligible candidate.
+3. Best single global model (selected on training/validation only).
+4. A3M current legacy heuristic.
+5. A3M memory challenger.
+6. Published router baselines supported by that benchmark (e.g. RouteLLM, FrugalGPT,
+   RouterDC, EmbedLLM or other official adapters).
+7. Per-prompt oracle, where all candidate outcomes exist; this is an upper bound only and
+   must never be presented as deployable.
+
+Add other external routers (e.g. OpenRouter, LiteLLM, Portkey) only when a reproducible
+adapter and comparable candidate pool are available. Record versions/configuration and
+avoid unsupported claims about their internal policies.
+
+## 4. Required experimental controls
+
+### 4.1 Common model pool
+
+- Every compared router sees the same eligible candidate set for each prompt.
+- Store exact provider/model/version identities. Unknown versions remain unknown.
+- Keep a per-prompt availability matrix; report missing candidate outputs.
+- Do not compute best-single or oracle from the test split.
+- If the common pool cannot be achieved, publish separate cohorts rather than a misleading
+  head-to-head ranking.
+
+### 4.2 Two complementary evaluation modes
+
+Offline outcome-table evaluation:
+- For each task, obtain or use standardized outcomes for every candidate model.
+- Apply the router's decision to that per-task outcome table.
+- Use only training/validation outcomes to build router memory.
+- Evaluate decisions against held-out outcomes.
+- This enables counterfactual comparison only where all candidate outputs/outcomes truly
+  exist; never invent unobserved outcomes.
+
+Live end-to-end execution:
+- Send each task through a fixed agent harness, with all model calls routed by the policy.
+- Measure actual billed cost and wall-clock latency.
+- Use isolated worktrees/containers and reset environments between runs.
+- Repeat stochastic tasks and preserve raw private artifacts separately from A3M's
+  privacy-safe evidence store.
+
+Offline and live numbers must be reported separately.
+
+### 4.3 Splits and leakage
+
+- Follow each benchmark's official split and submission rules.
+- Add task-family, repository/source and temporal holdouts for A3M-owned evaluation data.
+- Keep RouterArena evaluation-only; never use it for training or tuning.
+- Freeze the holdout manifest and its hash before experiments.
+- Keep all policy selection and hyperparameter tuning on training/validation.
+- Report OOD and cold-start results separately.
+- Avoid testing on tasks already used in agent prompt engineering or router policy tuning.
+
+### 4.4 Reproducibility manifest
+
+Every experiment must record:
+- A3M commit SHA, router/policy version and adapter version;
+- benchmark name, release, source commit and dataset split/hash;
+- provider/model/version candidate manifest;
+- price source, currency, retrieval date and actual billed cost where available;
+- system prompt, task harness, tool definitions and context limits;
+- runtime, region, concurrency, timeout, retries and cache policy;
+- seed, repeat count, timestamps and environment image;
+- verifier version, verifier result and evidence provenance.
+
+## 5. Ranking metrics and reporting
+
+Primary outcome and efficiency metrics:
+- Independently verified task success rate.
+- Cost per independently verified successful task = total billed workload cost / number of
+  independently verified successful tasks.
+- Success rate at fixed spend budgets.
+- Cost at fixed verified-success targets.
+- Wall-clock time to verified completion (median and p95).
+
+Router-specific metrics:
+- Official benchmark metrics, preserved exactly.
+- Gain over random and best-single-model baselines.
+- Gap/regret to per-prompt oracle, only on fully observed candidate outcomes.
+- Candidate coverage and fallback/backoff rate.
+- Routing concentration and effective number of selected candidates.
+- Quality/cost Pareto frontier; do not hide trade-offs in one scalar.
+
+Operational and learning metrics:
+- p50/p95 router decision overhead, provider latency and end-to-end latency separately.
+- Transport success, response usability and verified task quality separately.
+- Retry count, fallback count, tool error/recovery rate and budget overruns.
+- Calibration (Brier score/reliability curves), uncertainty coverage and evidence freshness.
+- Cold-start performance and learning curves by number of verified episodes.
+- Adaptation after controlled model-version/price/provider drift.
+- Robustness under benign paraphrase, formatting changes and candidate availability changes.
+
+Use paired bootstrap confidence intervals (at least 10,000 resamples for leaderboard-scale
+claims where compute permits). Report per-domain and per-difficulty results. Do not declare
+wins from a small aggregate delta without uncertainty intervals.
+
+## 6. A3M-specific workload track
+
+The Pi Historical Workload Evaluation (PWE) is an internal, customer-owned track, not a
+public benchmark and not a substitute for the public leaderboards.
+
+- Separate Pi session, logical task/workflow and individual model invocation identities.
+- Build a local opt-in replay corpus only for tasks with explicit approval, reproducible
+  repository snapshots and objective acceptance criteria.
+- Keep raw prompts/tool outputs/repository content out of default A3M durable memory.
+- Classify outcomes as verified, failed, unverified or unknown; never treat a successful
+  assistant turn as a completed workflow.
+- Use Git state, test/build outcomes and reviewer acceptance where available.
+- Exclude incomplete/ambiguous records from success-rate labels; retain them for descriptive
+  usage analysis.
+- Compare fixed model, A3M legacy and A3M memory policies on the same reproducible tasks.
+
+## 7. Existing A3M evaluation assets: what they do and do not prove
+
+Existing commands:
+- npm run eval:golden: deterministic route snapshot regression, not answer quality.
+- npm run eval:routing: current prompt-feature/classifier checks; not a live multi-model
+  output-quality tournament.
+- npm run eval:shadow: existing legacy-vs-budget-adjusted heuristic comparison; it is
+  not a memory-challenger quality benchmark.
+- npm run eval:memory: synthetic locked-holdout memory benchmark by default; it currently
+  fails the gate and must remain visible as a negative result.
+- npm run eval:memory -- --memory-dir <dir>: observed chronological diagnostics on
+  durable episodes; missing counterfactual outcomes remain unobserved.
+- npm run pi:inventory, npm run pi:taxonomy, npm run pi:adapter: local Pi inventory,
+  taxonomy and privacy-safe import tools; they do not themselves replay tasks or prove
+  workflow success.
+
+The following are planned commands, not yet implemented:
+- npm run eval:routerarena
+- npm run eval:llmrouterbench
+- npm run eval:autobench
+- npm run eval:agents -- --benchmark terminal-bench-3
+- npm run eval:agents -- --benchmark swe-bench-pro-v2
+- npm run eval:agents -- --benchmark bfcl-v4
+- npm run eval:agents -- --benchmark tau-bench-2
+- npm run eval:report:rank
+
+Build thin adapters and manifests; do not duplicate upstream benchmark evaluators unless
+A3M needs a documented extension. The first milestone is reproducible ingestion and one
+small official slice, not downloading/running every dataset at once.
+
+## 8. Delivery order and exit gates
+
+1. Audit current eval harness, licenses, API compatibility and upstream setup requirements.
+2. Define A3MBenchmarkRun, CandidatePoolManifest, TaskOutcome and
+   BenchmarkSourceManifest schemas.
+3. Implement one common baseline and A3M adapter interface.
+4. Integrate RouterArena full/robustness evaluation-only tracks.
+5. Integrate LLMRouterBench using one supported performance-cost dataset slice and identical
+   candidate coverage.
+6. Reproduce AutoBench cost/quality comparison, or document access/licensing blockers.
+7. Add BFCL V4 and Terminal-Bench 3.0 live workflow adapters.
+8. Add SWE-Bench Pro V2 and tau-bench 2.0 after the isolated execution harness is stable.
+9. Add PWE reproducible tasks as a separate private track.
+10. Run controlled comparisons, pre-register acceptance gates and publish the full scorecard.
+
+No benchmark result activates memory routing by itself. Production activation still requires
+representative evidence, calibrated uncertainty, safe canary/propensity logging, rollback
+verification and explicit rollout approval.
+
+## 9. Research sources
+
+- RouterArena: https://github.com/RouteWorks/RouterArena
+- LLMRouterBench (Findings of ACL 2026; leaderboard submissions opened December 2026):
+  https://github.com/ynulihao/LLMRouterBench
+- AutoBench router report (October 23, 2026): https://www.autobench.org/reports
+- Terminal-Bench 3.0 (July 30, 2026): https://www.tbench.ai/news/terminal-bench-3-0
+- SWE-Bench Pro V2 (September 22, 2026): https://labs.scale.com/leaderboard/swe_bench_pro_public_v2
+- OpenAI note on SWE-bench Verified contamination (February 23, 2026):
+  https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/
+- BFCL V4: https://gorilla.cs.berkeley.edu/leaderboard
+- tau-bench 2.0: https://github.com/sierra-research/tau2-bench
+- SWE-bench Multilingual: https://www.swebench.com/multilingual
