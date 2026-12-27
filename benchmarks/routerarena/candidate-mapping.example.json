@@ -1,0 +1,9 @@
+{
+  "candidates": [
+    {
+      "routerArenaModel": "REPLACE_WITH_EXACT_ROUTERARENA_MODEL_ALIAS",
+      "a3mModelKey": "REPLACE_WITH_EXACT_MODEL_PROFILES_KEY",
+      "candidateId": "provider/model@exact-version-or-unknown"
+    }
+  ]
+}
