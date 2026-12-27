@@ -87,3 +87,30 @@ state its remaining verifier attack surface. See benchmark strategy for source a
 
 These can return as challengers only when they show incremental value over the memory-driven
 policy on held-out customer-representative workloads.
+
+
+## External benchmark implementation sequence
+
+See [BENCHMARK_STRATEGY_V1.md](BENCHMARK_STRATEGY_V1.md) for benchmark selection and
+[BENCHMARK_INTEGRATION_AUDIT.md](BENCHMARK_INTEGRATION_AUDIT.md) for the verified upstream
+contracts, licensing caveats and code-level integration blockers.
+
+The first external benchmark implementation is **RouterArena decision generation only**:
+run the small `sub_10` split to generate and validate official model-selection predictions,
+without calling model inference. A full score requires RouterArena's separate inference and
+evaluation stages and must not be run until its API-spend estimate is approved.
+
+Required sequence:
+
+1. Define common benchmark run, source, candidate-pool, router-decision and verified-outcome contracts.
+2. Refactor benchmark-mode routing so cost percentiles and diversity are scoped to the declared candidate pool; external catalogue entries must not influence a run.
+3. Implement direct legacy and frozen-memory policy entry points. `A3M_DECISION_ENGINE=memory` currently records a challenger recommendation but `routeQuery` still returns the legacy decision.
+4. Add an immutable, dated model-price manifest and explicit RouterArena-name to A3M-candidate mapping; fail closed on incomplete mappings or unavailable candidates.
+5. Implement the official RouterArena `BaseRouter` adapter and prediction-file generation. Keep the dataset evaluation-only: no training, tuning, calibration, labels or template/config-based routing.
+6. Validate on `sub_10`, then the robustness decision track. Do not run paid LLM inference without cost estimate and approval.
+7. Implement LLMRouterBench using prompt-level train/test isolation and per-dataset score semantics; no test scores may enter memory or best-single selection.
+8. Reproduce AutoBench only if exact protocol/data access permits; otherwise label an independent replication.
+9. Add BFCL V4 and Terminal-Bench 3.0; then SWE-Bench Pro V2 and tau-bench 2.0, keeping the agent harness fixed across routing policies.
+10. Publish separate benchmark scorecards with common-pool coverage, official metrics, actual cost, paired confidence intervals and explicit limitations.
+
+No external benchmark run, leaderboard submission or paid inference is activated by adding these adapters. Production routing remains legacy until all independent quality, cost, safety and rollout gates pass.
