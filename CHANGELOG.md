@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed (CodeQL js/insufficient-password-hash in API key comparison)
+- `src/server/auth.ts`: `constantTimeEqual` no longer hashes API keys with
+  SHA-256. It compares UTF-8 buffers with `crypto.timingSafeEqual`; when lengths
+  differ it performs one dummy comparison on the presented buffer (work depends
+  only on the presented value's length) and returns `false`.
+
+
 ### Added (live learning projection from real gateway outcomes)
 - `src/learning/learningProjection.ts`: derived, rebuildable `LearningProjection`
   (PosteriorStore + EcologicalMemory) that replays durable ledger events using the

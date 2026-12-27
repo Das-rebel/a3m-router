@@ -3,8 +3,11 @@
  *
  * Bearer/x-api-key auth for protected gateway routes.
  *
- * Key comparison is constant-time: both strings are hashed with SHA-256 so
- * digests are always equal length, then compared with timingSafeEqual.
+ * Key comparison is constant-time via `crypto.timingSafeEqual` on UTF-8
+ * buffers. When lengths differ, one dummy comparison on the presented buffer
+ * keeps the work dependent only on the presented value's length (never on the
+ * configured secret), then returns false. No password hashing is involved:
+ * this is a comparison primitive, not a password verifier.
  * No authorization response or log line ever contains the configured key,
  * a hash of it, or the presented value.
  */
@@ -30,13 +33,25 @@ export interface AuthorizationResult {
 // ============================================================
 
 /**
- * Constant-time string equality. SHA-256 digests make unequal-length
- * inputs safe for timingSafeEqual, and do not leak the expected key.
+ * Constant-time string equality for secrets of arbitrary length.
+ *
+ * - Equal lengths: `crypto.timingSafeEqual` compares every byte.
+ * - Different lengths: one dummy comparison on the presented buffer keeps the
+ *   work dependent only on the presented value's length, then returns false.
+ *   (No information about the configured secret's length is leaked.)
+ *
+ * No hashing is performed (previously SHA-256 was used only to equalise
+ * lengths, which CodeQL flagged as an insufficient password hash).
  */
 export function constantTimeEqual(a: string, b: string): boolean {
-  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
-  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
-  return crypto.timingSafeEqual(digestA, digestB);
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    if (bufA.length > 0) crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 /**
