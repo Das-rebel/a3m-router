@@ -67,7 +67,7 @@ function registerCheapPremium(): void {
 }
 
 afterEach(() => {
-  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier']) {
+  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier']) {
     deregisterProvider(id);
   }
   invalidateProfileCache();
@@ -120,6 +120,71 @@ describe('P1-A: budget policy', () => {
     expect(d.primary_model).toBe('premium/m');
     expect(d.diagnostics!.budget.enforced).toBe(false);
     expect(d.diagnostics!.budget.waived).toBe(false);
+  });
+
+  it('out-of-pool catalogue models cannot inflate the candidate-pool budget reference', () => {
+    registerProvider('outlier', {
+      id: 'outlier',
+      name: 'UnofferedOutlier',
+      baseUrl: 'https://outlier.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      costPerK: { input: 1000, output: 1000 },
+      tier: 'premium',
+      format: 'openai',
+      type: 'api',
+      priority: 99,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+
+    // The decision pool contains only cheap/m and premium/m. The unrelated
+    // $1,000-per-1K-token provider must not increase its budget reference.
+    const d = routeQuery(COMPLEX_QUERY, ['cheap/m', 'premium/m'], 0.05);
+    expect(d.primary_model).toBe('cheap/m');
+    expect(d.diagnostics!.budget.reference_cost).toBeCloseTo(10, 8);
+    expect(d.diagnostics!.budget.cost_cap).toBeCloseTo(0.5, 8);
+    expect(d.diagnostics!.candidates.find(c => c.model === 'premium/m')!.exclusion_reasons).toContain('over_budget');
+  });
+
+  it('out-of-pool catalogue models do not change adaptive candidate scores', () => {
+    resetDiversityState();
+    const baseline = routeQuery(COMPLEX_QUERY, ['cheap/m', 'premium/m']);
+    const baselineByModel = Object.fromEntries(
+      baseline.diagnostics!.candidates.map(c => [c.model, {
+        quality: c.quality_score,
+        cost: c.cost_score,
+        score: c.final_score,
+      }])
+    );
+
+    registerProvider('outlier', {
+      id: 'outlier',
+      name: 'UnofferedOutlier',
+      baseUrl: 'https://outlier.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      costPerK: { input: 1000, output: 1000 },
+      tier: 'premium',
+      format: 'openai',
+      type: 'api',
+      priority: 99,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+    resetDiversityState();
+
+    const withOutlier = routeQuery(COMPLEX_QUERY, ['cheap/m', 'premium/m']);
+    const afterByModel = Object.fromEntries(
+      withOutlier.diagnostics!.candidates.map(c => [c.model, {
+        quality: c.quality_score,
+        cost: c.cost_score,
+        score: c.final_score,
+      }])
+    );
+    expect(afterByModel).toEqual(baselineByModel);
   });
 
   it('tight budget makes the expensive model ineligible — even though it scores higher', () => {
