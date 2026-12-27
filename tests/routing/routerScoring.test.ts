@@ -407,6 +407,33 @@ describe('P1-A: diversity penalty boundaries', () => {
     }
   });
 
+  it('does not reset diversity when an unoffered provider is added to the catalogue', () => {
+    let before = null as ReturnType<typeof routeQuery>['diagnostics'];
+    for (let i = 0; i < 20; i++) {
+      before = routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']).diagnostics;
+    }
+    expect(before!.diversity.total_decisions).toBe(20);
+
+    registerProvider('outlier', {
+      id: 'outlier',
+      name: 'UnofferedOutlier',
+      baseUrl: 'https://outlier.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      costPerK: { input: 1000, output: 1000 },
+      tier: 'premium',
+      format: 'openai',
+      type: 'api',
+      priority: 99,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+
+    const after = routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']);
+    expect(after.diagnostics!.diversity.total_decisions).toBe(21);
+  });
+
   it('auto-resets the window when the provider pool changes', () => {
     // Build dominance in a two-provider pool.
     let penaltyBefore: number | null = null;
