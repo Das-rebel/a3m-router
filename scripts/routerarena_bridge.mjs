@@ -97,6 +97,7 @@ try {
     policy: 'legacy-stateless',
     candidateCount: validated.candidates.length,
     candidatePoolSha256: validated.candidatePoolSha256,
+    routerArenaModels: validated.candidates.map((candidate) => candidate.routerArenaModel),
   }) + '\n');
   console.error(
     'A3M RouterArena decision bridge ready: candidates=' +
