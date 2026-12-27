@@ -49,7 +49,13 @@ const dir = argValue("--dir");
 const outPath = argValue("--out");
 const tasksOutPath = argValue("--tasks-out");
 const summaryPath = argValue("--summary");
-const datasetFilter = argValue("--dataset");
+// --dataset accepts a comma-separated list so one streaming pass over the
+// release tarball can emit several slices at once.
+const datasetFilterArg = argValue("--dataset");
+const datasetFilter =
+  datasetFilterArg && datasetFilterArg.length > 0
+    ? new Set(datasetFilterArg.split(",").map((d) => d.trim()).filter((d) => d.length > 0))
+    : null;
 const pretty = args.includes("--pretty");
 
 if (!tarball && !dir) {
@@ -203,16 +209,34 @@ function ensureDataset(dataset, split) {
   return datasetStats.get(key);
 }
 
+/**
+ * Extract the run timestamp from a benchmark result filename.
+ *
+ * LLMRouterBench names each result file `<dataset>-<split>-<model>-<YYYYMMDD>_<HHMMSS>.json`,
+ * so the timestamp is the moment that model's run was recorded. It is used to
+ * build a historical-model baseline (which model had already solved a task
+ * before a later run) and carries no prompt or prediction content.
+ */
+function runTimestampFromFileName(relName) {
+  const base = relName.split("/").pop() || "";
+  const m = base.match(/(\d{8})[_-](\d{6})/);
+  if (!m) return null;
+  const iso = `${m[1].slice(0, 4)}-${m[1].slice(4, 6)}-${m[1].slice(6, 8)}T${m[2].slice(0, 2)}:${m[2].slice(2, 4)}:${m[2].slice(4, 6)}Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
 function processFile(relName, parsed) {
   const dataset = safeName(parsed.dataset_name, "unknown");
   const split = safeName(parsed.split, "unknown");
   const model = safeName(parsed.model_name, "unknown");
-  if (datasetFilter && dataset !== datasetFilter) {
+  if (datasetFilter && !datasetFilter.has(dataset)) {
     filesSkipped++;
     return;
   }
   const records = Array.isArray(parsed.records) ? parsed.records : [];
   if (records.length === 0) return;
+  const runTimestamp = runTimestampFromFileName(relName);
 
   const ds = ensureDataset(dataset, split);
   if (!ds.models.has(model)) ds.models.set(model, new Set());
@@ -270,6 +294,7 @@ function processFile(relName, parsed) {
       promptTokens,
       completionTokens,
       hasPrediction,
+      runTimestamp,
     });
 
     // Derive the task signature once per task, in memory, from the formatted

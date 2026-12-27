@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+### Added (LLMRouterBench multi-slice measurement programme)
+- `scripts/llmrouterbench_outcome_table.mjs`: extract the run timestamp from each benchmark result
+  filename, and accept a comma-separated `--dataset` list so one streaming pass over the release
+  tarball can emit several slices.
+- `buildLlmRouterBenchHistoricalBaseline()` in `src/benchmark/llmRouterBenchAdapter.ts`: builds a
+  historical-model baseline from the run timestamps — for each task, the model that had already
+  solved it in an earlier run than the slice's evaluation moment. Runs without a timestamp are
+  never eligible. This is a time-ordered reference, not the oracle.
+- `A3M_MEMORY_OBJECTIVE` (`src/learning/memoryChallenger.ts`): the challenger can now optimise
+  `verified_success` (highest verified-quality lower bound) instead of only
+  `cost_per_verified_success`. The default objective optimises spend, while the rollout gates
+  measure success-rate lift; the two were misaligned.
+- `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`: measured results across five slices.
+
+### Fixed (a policy that never decided could pass the rollout gate)
+- Backoff trials reuse another policy's choice, so a memory policy that always backed off
+  inherited the fallback's score. On `emorynlp/test` this produced a `pass` verdict for a policy
+  that made no selection at all.
+- `TournamentPolicyMetrics` now reports `selectedTrials`, `selectedVerifiedSuccesses`,
+  `selectedVerifiedFailures`, `selectedVerifiedSuccessRate`, `selectedTotalCostUsd` and
+  `selectedCostPerVerifiedSuccessUsd`, excluding backoff trials.
+- Policies are compared on the **same task subset** (`comparisonVsGlobalBaseline`,
+  `comparisonVsHistoricalModel`), so a policy is never credited for tasks it declined to answer.
+- The gate cannot pass a memory policy with no selection of its own.
+
+### Measured (negative result, recorded as measured)
+- Across `aime/hybrid`, `bbh/test`, `emorynlp/test`, `gpqa/test` and `humaneval/test`, the memory
+  challenger **never beats** a training-best single model. Its best case is parity
+  (`humaneval/test`, lift `0.0000`, success objective); elsewhere it trails by 0.13 to 0.25.
+- Diagnostic: the challenger selects one or two candidates for an entire slice, so its evidence is
+  not task-discriminative within a homogeneous corpus. Production routing stays
+  legacy-authoritative and the challenger stays shadow-only.
+
 ## [2.19.0] - 2026-12-27
 
 ### Added (memory challenger quality bar is now operator-configurable)

@@ -79,6 +79,38 @@ tournament bridge (one episode per task/repeat carrying attempts for every compl
     --tasks /tmp/llmrb_tasks.jsonl --dataset aime --split hybrid --repeats 1
   ```
 
+## Historical-model baseline (run timestamps)
+
+LLMRouterBench timestamps every model's run in the result filename, so the offline table has a real
+temporal dimension. The adapter uses it to build a **historical-model baseline**: for each task,
+the model that had already solved that task **in an earlier run** than the slice's evaluation
+moment (the latest recorded run).
+
+- `buildLlmRouterBenchHistoricalBaseline(rows, { dataset, split })` returns the task → candidate
+  mapping, the evaluation cutoff, the unmapped tasks and the contributing models.
+- Runs without a timestamp cannot be ordered historically, so they are never eligible as
+  historical solvers.
+- The baseline is deliberately *not* the oracle: the oracle picks the best model per task, the
+  historical baseline picks the **earliest** verified solver per task.
+- Because it uses each task's own outcome history, it is a **reference**, not a production
+  baseline. It reaches 1.0000 on every measured slice by construction, so it is used to
+  distinguish "no evidence yet" from "no improvement", not as a target to beat.
+
+## Gate semantics: backoff trials cannot be laundered into a pass
+
+A memory policy that cannot decide falls back to another policy's choice (legacy selector, then
+the historical model). Counting those trials as the memory policy's own outcomes let a policy that
+*never selected anything* inherit the fallback's score and produce a `pass` verdict.
+
+The gate therefore measures memory policies on the tasks where the policy itself chose:
+
+- `selectedTrials`, `selectedVerifiedSuccesses`, `selectedVerifiedFailures`,
+  `selectedVerifiedSuccessRate`, `selectedCostPerVerifiedSuccessUsd` — backoff trials excluded.
+- `comparisonVsGlobalBaseline` / `comparisonVsHistoricalModel` — same-task comparisons restricted
+  to the tasks the policy itself chose, so a policy is never credited for tasks it declined.
+- A policy with `selectedTrials === 0` cannot pass; the criterion carries the note
+  *"memory policy made no selection of its own"*.
+
 ## Measured run: `aime` / `hybrid` (2026-12-27)
 
 Slice: **60 tasks**, **38 complete models**, 0 dropped, 2,280 outcome rows.
@@ -101,8 +133,10 @@ Tournament (holdout 24 tasks, training 36, repeats 1, holdout hash
 | hybrid_memory | 0.8750 | 0.00814 | 0 |
 | oracle (reference) | 1.0000 | 0.00350 | 0 |
 
-Gate verdict: **`insufficient_evidence`** because the historical-model baseline is unavailable for
-this offline table; `canaryAllowed=false`, `activationAllowed=false`.
+Gate verdict: **`fail`** — with the historical baseline now available the gate can produce a real
+verdict. The memory challenger ties the global baseline on this homogeneous math slice
+(lift `0.0000`) and trails the historical reference by `0.1250`, so the gate does not pass.
+`canaryAllowed=false`, `activationAllowed=false`.
 
 **Honest conclusion:** on this AIME slice (homogeneous math prompts) the hybrid memory challenger
 matched the global best-single baseline (0.8750) at slightly higher cost per verified success and
@@ -110,5 +144,9 @@ did not beat it.
 This is not evidence of LLMRouterBench improvement.
 The structured-only memory backed off on all
 24 holdout tasks (not enough exact-structure evidence).
-`historical_model` and `legacy_a3m` require a selector or historical choice that the offline
-outcome table does not contain.
+
+Measured results across five slices, including the non-math ones, are in
+[`LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`](LLMROUTERBENCH_MULTI_SLICE_RESULTS.md). The headline is
+negative: the memory challenger never beats a training-best single model, and its evidence is not
+task-discriminative within a homogeneous slice (it picks one or two candidates for the whole
+slice).

@@ -85,3 +85,22 @@ describe('memory challenger constraint overrides', () => {
     expect(second.constraints).toBe(first.constraints);
   });
 });
+
+describe('memory challenger objective', () => {
+  it('parses a valid objective from the environment', () => {
+    const { constraints, invalid } = parseChallengerConstraintOverrides({
+      [CHALLENGER_CONSTRAINT_ENV_VARS.objective]: 'verified_success',
+    });
+    expect(invalid).toEqual([]);
+    expect(constraints.objective).toBe('verified_success');
+  });
+
+  it('reports an invalid objective instead of silently defaulting', () => {
+    const { constraints, invalid } = parseChallengerConstraintOverrides({
+      [CHALLENGER_CONSTRAINT_ENV_VARS.objective]: 'cheapest',
+    });
+    expect(constraints.objective).toBeUndefined();
+    expect(invalid).toHaveLength(1);
+    expect(invalid[0]).toContain('A3M_MEMORY_OBJECTIVE');
+  });
+});

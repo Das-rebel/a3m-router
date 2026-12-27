@@ -58,9 +58,23 @@ export interface MemoryChallengerCandidate {
   latencyMsHint?: number;
 }
 
+export type ChallengerObjective = 'cost_per_verified_success' | 'verified_success';
+
 export interface ChallengerConstraints {
   /** Minimum lower-bound independently verified quality (0..1). */
   minVerifiedQuality?: number;
+  /**
+   * Selection objective.
+   *
+   * - `cost_per_verified_success` (default): pick the eligible candidate with
+   *   the lowest expected cost per verified success, breaking ties on
+   *   verified quality. Optimises spend, and can accept a lower success rate.
+   * - `verified_success`: pick the eligible candidate with the highest
+   *   verified-quality lower bound, breaking ties on transport reliability,
+   *   then usability, then lower cost. Optimises task success, which is what
+   *   the benchmark gates measure.
+   */
+  objective?: ChallengerObjective;
   /** Minimum lower-bound transport reliability (0..1). */
   minTransportReliability?: number;
   /** Minimum lower-bound response usability rate (0..1). */
@@ -111,6 +125,7 @@ export const CHALLENGER_CONSTRAINT_ENV_VARS = {
   maxP95LatencyMs: 'A3M_MEMORY_MAX_P95_LATENCY_MS',
   budgetUsd: 'A3M_MEMORY_BUDGET_USD',
   maxAgeMs: 'A3M_MEMORY_MAX_AGE_MS',
+  objective: 'A3M_MEMORY_OBJECTIVE',
 } as const;
 
 export interface ChallengerConstraintOverrides {
@@ -186,6 +201,18 @@ export function parseChallengerConstraintOverrides(
 
   const maxAgeMs = nonNegative(CHALLENGER_CONSTRAINT_ENV_VARS.maxAgeMs);
   if (maxAgeMs !== undefined) constraints.maxAgeMs = maxAgeMs;
+
+  const objectiveRaw = env[CHALLENGER_CONSTRAINT_ENV_VARS.objective];
+  if (objectiveRaw !== undefined && objectiveRaw.trim() !== '') {
+    const objective = objectiveRaw.trim();
+    if (objective === 'cost_per_verified_success' || objective === 'verified_success') {
+      constraints.objective = objective;
+    } else {
+      invalid.push(
+        `${CHALLENGER_CONSTRAINT_ENV_VARS.objective}="${objectiveRaw}" is not one of cost_per_verified_success, verified_success`
+      );
+    }
+  }
 
   return { constraints, invalid };
 }
@@ -593,8 +620,28 @@ export function selectWithMemoryChallenger(input: MemoryChallengerInput): Memory
     });
   }
 
+  const objective: ChallengerObjective = c.objective ?? 'cost_per_verified_success';
   const eligible = assessments.filter((a) => a.eligible);
   eligible.sort((a, b) => {
+    if (objective === 'verified_success') {
+      // Maximise task success: verified quality first, then transport, then
+      // usability, then the cheaper candidate.
+      const qa = a.verifiedQuality.lowerBound ?? -1;
+      const qb = b.verifiedQuality.lowerBound ?? -1;
+      if (qa !== qb) return qb - qa;
+      const ta = a.transportReliability.lowerBound ?? -1;
+      const tb = b.transportReliability.lowerBound ?? -1;
+      if (ta !== tb) return tb - ta;
+      const ua = a.usability.lowerBound ?? -1;
+      const ub = b.usability.lowerBound ?? -1;
+      if (ua !== ub) return ub - ua;
+      const ca = a.costPerVerifiedSuccessUsd;
+      const cb = b.costPerVerifiedSuccessUsd;
+      if (ca != null && cb != null && ca !== cb) return ca - cb;
+      if (ca != null && cb == null) return -1;
+      if (ca == null && cb != null) return 1;
+      return a.candidateId.localeCompare(b.candidateId);
+    }
     const ca = a.costPerVerifiedSuccessUsd;
     const cb = b.costPerVerifiedSuccessUsd;
     if (ca != null && cb != null && ca !== cb) return ca - cb;
@@ -614,7 +661,9 @@ export function selectWithMemoryChallenger(input: MemoryChallengerInput): Memory
   const selectionReason = selected
     ? eligible.length === 1
       ? 'only_eligible_candidate'
-      : 'lowest_cost_per_verified_success'
+      : objective === 'verified_success'
+        ? 'highest_verified_success'
+        : 'lowest_cost_per_verified_success'
     : 'no_eligible_candidate';
 
   const explanation: string[] = [];
