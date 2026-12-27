@@ -1546,7 +1546,9 @@ export function createProxyServer(port?: number): http.Server {
       console.error(`[a3m-router] Unhandled error: ${message}`);
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: { message, type: 'server_error' } }));
+        // Do not leak internal error details (or stack traces) to clients.
+        // The full error is logged server-side above.
+        res.end(JSON.stringify({ error: { message: 'Internal server error', type: 'server_error' } }));
       }
     }
   });

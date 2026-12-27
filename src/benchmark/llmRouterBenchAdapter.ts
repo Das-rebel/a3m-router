@@ -81,12 +81,49 @@ function sha256(s: string): string {
   return createHash('sha256').update(s).digest('hex');
 }
 
+/**
+ * Sanitise a model name into a safe id fragment.
+ *
+ * Implemented with explicit character scanning (no regular expressions) so that
+ * pathological inputs — e.g. long runs of underscores — cannot trigger
+ * super-linear matching. Behaviour is equivalent to:
+ *   trim() -> replace(/[^A-Za-z0-9_.:-]+/g, '_') -> strip leading/trailing '_'
+ */
+export function sanitizeLlmRouterBenchModelName(model: string): string {
+  const raw = String(model ?? '').trim();
+  let out = '';
+  let pendingSeparator = false;
+  for (const ch of raw) {
+    const isSafe =
+      (ch >= 'A' && ch <= 'Z') ||
+      (ch >= 'a' && ch <= 'z') ||
+      (ch >= '0' && ch <= '9') ||
+      ch === '_' ||
+      ch === '.' ||
+      ch === ':' ||
+      ch === '-';
+    if (isSafe) {
+      if (pendingSeparator) {
+        out += '_';
+        pendingSeparator = false;
+      }
+      out += ch;
+    } else {
+      pendingSeparator = true;
+    }
+  }
+  if (pendingSeparator) out += '_';
+
+  let start = 0;
+  let end = out.length;
+  while (start < end && out.charCodeAt(start) === 0x5f) start++;
+  while (end > start && out.charCodeAt(end - 1) === 0x5f) end--;
+  return out.slice(start, end);
+}
+
 /** Canonical candidate id for an LLMRouterBench model name. */
 export function candidateIdForLlmRouterBenchModel(model: string): string {
-  const cleaned = String(model ?? '')
-    .trim()
-    .replace(/[^A-Za-z0-9_.:-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+  const cleaned = sanitizeLlmRouterBenchModelName(model);
   return candidateIdentity('llmrouterbench', cleaned || 'unknown', 'unknown');
 }
 

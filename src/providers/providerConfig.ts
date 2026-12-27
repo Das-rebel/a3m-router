@@ -2125,14 +2125,15 @@ export async function healthCheck(providerId: string): Promise<{
   }
 
   if (provider.type === 'cli') {
-    const { execSync } = require('child_process');
+    const { execFileSync } = require('child_process');
     try {
-      // Sanitize command to prevent shell injection
+      // Sanitize command to prevent shell injection, and invoke without a shell
+      // so the value can never be interpreted as shell syntax.
       const cmd = (provider.cliCommand || provider.id).replace(/[^a-zA-Z0-9-]/g, '');
       if (!cmd) {
         return { healthy: false, error: 'Invalid CLI command for ' + provider.name };
       }
-      execSync(`which ${cmd}`, { stdio: 'pipe' });
+      execFileSync('which', [cmd], { stdio: 'pipe' });
       return { healthy: true, latency: 0, type: 'cli' };
     } catch {
       return { healthy: false, error: 'Command not found: ' + (provider.cliCommand || provider.id) };

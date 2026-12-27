@@ -13,6 +13,7 @@ import {
   formatLlmRouterBenchSummary,
   outcomeRowToTaskOutcome,
   runLlmRouterBenchTournament,
+  sanitizeLlmRouterBenchModelName,
   scoreToVerification,
   selectLlmRouterBenchSlice,
   summarizeLlmRouterBenchSlice,
@@ -150,6 +151,21 @@ describe('LLMRouterBench score semantics', () => {
     expect(candidateIdForLlmRouterBenchModel('model-a')).toBe('llmrouterbench/model-a@unknown');
     expect(candidateIdForLlmRouterBenchModel('org/model v1')).toBe('llmrouterbench/org_model_v1@unknown');
     expect(candidateIdForLlmRouterBenchModel('')).toBe('llmrouterbench/unknown@unknown');
+  });
+
+  it('sanitises model names without regular expressions (no ReDoS surface)', () => {
+    expect(sanitizeLlmRouterBenchModelName('org/model v1')).toBe('org_model_v1');
+    expect(sanitizeLlmRouterBenchModelName('  padded  ')).toBe('padded');
+    expect(sanitizeLlmRouterBenchModelName('a!!b')).toBe('a_b');
+    expect(sanitizeLlmRouterBenchModelName('!!a')).toBe('a');
+    expect(sanitizeLlmRouterBenchModelName('a!!')).toBe('a');
+    expect(sanitizeLlmRouterBenchModelName('a..b:c-d')).toBe('a..b:c-d');
+    // pathological input must be handled linearly and deterministically
+    const pathological = '_'.repeat(50_000);
+    const started = Date.now();
+    expect(sanitizeLlmRouterBenchModelName(pathological)).toBe('');
+    expect(sanitizeLlmRouterBenchModelName(pathological)).toBe('');
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });
 
