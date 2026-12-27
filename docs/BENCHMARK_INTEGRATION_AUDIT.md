@@ -9,7 +9,7 @@ Target branch: `implementation/router-memory-phase-0-1`.
 A3M now has a RouterArena selection-only adapter core, an official `BaseRouter` plugin,
 a JSONL Node bridge with startup handshake and exact candidate-pool parity checks, a pinned-price
 manifest builder, and a read-only A3M profile inventory command (`npm run bench:routerarena:profiles`).
-The Python and TypeScript adapters have fixture tests. The adapter has **not yet been run against a local RouterArena checkout or its `sub_10` dataset**, and no official prediction artifact, leaderboard submission, model inference, or scored result exists.
+The Python and TypeScript adapters have fixture tests. On 2026-12-27 the adapter was run against an upstream RouterArena worktree (`00cb25a`) for `sub_10` (809 tasks), `full` (8,400 tasks) and `robustness` (420 tasks); all three prediction files passed `check_config_prediction_files.py` (`ALL CHECKS PASSED`). No paid model inference, official evaluation, leaderboard submission or scored result exists. See `docs/ROUTERARENA_LOCAL_RUN.md`.
 
 Three constraints remain decisive:
 

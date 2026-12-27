@@ -334,7 +334,7 @@ The official decision-only prediction smoke test, after installing the Python pl
 followed by:
 `python router_inference/check_config_prediction_files.py a3m-router sub_10`.
 
-**Not yet validated:** this command has not yet been run against the live `sub_10` dataset. The adapter currently has fixture tests only. It produces decisions only and does not call model inference or score the answers.
+**Validated locally (2026-12-27):** this command was run against the live `sub_10` dataset in an upstream RouterArena worktree (`00cb25a`); the 809-entry prediction file passed `check_config_prediction_files.py` (`ALL CHECKS PASSED`), as did the `full` (8,400 entries) and `robustness` (420 entries) prediction files. No paid model inference was run. It produces decisions only and does not call model inference or score the answers. See `docs/ROUTERARENA_LOCAL_RUN.md`.
 
 The following adapters/commands remain planned, not implemented:
 - npm run eval:llmrouterbench

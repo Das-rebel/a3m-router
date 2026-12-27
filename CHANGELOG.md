@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Added (benchmark contracts from BENCHMARK_STRATEGY_V1 §4.4)
+- `src/benchmark/benchmarkContracts.ts`:
+  - `BenchmarkSourceManifest`, `CandidatePoolManifest`, `BenchmarkRun` and
+    `TaskOutcome` schemas (versioned) with validators, deterministic
+    canonical-JSON SHA-256 hashing, and factory helpers.
+  - Candidate pools enforce canonical candidate identities
+    (`provider/model@version`), version consistency, uniqueness, availability
+    and non-negative pinned prices with source/provenance.
+  - `BenchmarkRun` captures A3M commit, policy/adapter versions, source
+    manifest, candidate pool manifest, price manifest, seed, repeats, system
+    prompt hash, harness, tool definitions, context limits, runtime and verifier
+    identity.
+  - `TaskOutcome` keeps `verified_success` / `verified_failure` / `unverified` /
+    `unknown` distinct and rejects withheld (stale/superseded/contested)
+    evidence on verified outcomes.
+  - Common `RoutingPolicy` interface with `BestSingleModelPolicy`,
+    `SeededRandomPolicy` and `chooseBestSingleModel` baseline helper.
+  - Exported from `src/index.ts`; tests in `test/benchmarkContracts.test.ts`.
+- Corrected RouterArena docs: `sub_10`/`full`/`robustness` prediction files were
+  generated and validated locally (see `docs/ROUTERARENA_LOCAL_RUN.md`); no paid
+  inference or official score exists.
+
+
 ### Fixed (CORS header consolidation + unsupported TUI claim)
 - Removed every hardcoded `Access-Control-Allow-Origin: *` (and related
   Allow-Methods/Allow-Headers) from `src/server/proxyServer.ts`,

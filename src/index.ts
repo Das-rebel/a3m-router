@@ -364,3 +364,40 @@ export type {
 
 export { LearningProjection } from './learning/learningProjection';
 export type { LearningProjectionStats } from './learning/learningProjection';
+
+export {
+  BENCHMARK_SOURCE_MANIFEST_SCHEMA_VERSION,
+  CANDIDATE_POOL_MANIFEST_SCHEMA_VERSION,
+  BENCHMARK_RUN_SCHEMA_VERSION,
+  TASK_OUTCOME_SCHEMA_VERSION,
+  TASK_OUTCOME_STATUSES,
+  canonicalJson,
+  sha256Hex,
+  hashBenchmarkSourceManifest,
+  createBenchmarkSourceManifest,
+  validateBenchmarkSourceManifest,
+  hashCandidatePoolManifest,
+  createCandidatePoolManifest,
+  validateCandidatePoolManifest,
+  validateBenchmarkRun,
+  validateTaskOutcome,
+  BestSingleModelPolicy,
+  SeededRandomPolicy,
+  chooseBestSingleModel,
+} from './benchmark/benchmarkContracts';
+export type {
+  BenchmarkSourceManifest,
+  BenchmarkSourceManifestInput,
+  CandidatePoolManifest,
+  CandidatePoolEntry,
+  CandidatePrice,
+  BenchmarkRun,
+  BenchmarkRunInput,
+  BenchmarkRunRuntime,
+  TaskOutcome,
+  TaskOutcomeStatus,
+  TaskOutcomeVerifier,
+  RoutingPolicy,
+  RouteInput,
+  RouteCandidate,
+} from './benchmark/benchmarkContracts';
