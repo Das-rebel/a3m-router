@@ -401,3 +401,15 @@ export type {
   RouteInput,
   RouteCandidate,
 } from './benchmark/benchmarkContracts';
+
+export {
+  ROUTERARENA_ADAPTER_VERSION,
+  ROUTERARENA_BENCHMARK_ID,
+  ROUTERARENA_DEFAULT_SOURCE_URL,
+  ROUTERARENA_LICENSE,
+  buildRouterArenaBenchmarkRun,
+} from './benchmark/routerArenaRun';
+export type {
+  BuildRouterArenaBenchmarkRunInput,
+  RouterArenaBenchmarkRunEnvelope,
+} from './benchmark/routerArenaRun';

@@ -209,9 +209,9 @@ Do not persist raw benchmark prompts or completions in A3M's default durable evi
 3. [Done] Add TypeScript RouterArena manifest validation and stateless legacy selection adapter.
 4. [Done] Add Node JSONL bridge, Python BaseRouter plugin, startup handshake, exact RouterArena model-pool parity, explicit candidate-mapping example and manifest builder.
 5. [Done] Add read-only A3M profile inventory (`bench:routerarena:profiles`) and tests for TypeScript selection, manifest building, malformed aliases/date formats, Python bridge startup and pool mismatch.
-6. [Pending local integration] Install the plugin into a pinned local RouterArena checkout, construct a supported common candidate cohort, build the manifest and generate/validate `sub_10` predictions with `--no-optimality`.
-7. [Pending] Inspect output coverage, selection distribution, model-name validity, candidate-pool hash and determinism. No provider inference is needed for this stage.
-8. [Approval required] Estimate the exact call count and spend before RouterArena's separate inference/evaluation stages.
+6. [Done] Install the plugin into a pinned local RouterArena checkout (`routeworks/main` `00cb25a`), construct a supported common candidate cohort (4 shared models), build the manifest and generate/validate `sub_10`, `full` and `robustness` predictions. See `docs/ROUTERARENA_LOCAL_RUN.md`.
+7. [Done] Inspected output coverage (809 / 8,400 / 420), selection distribution, model-name validity, candidate-pool hash and determinism (two `sub_10` runs byte-identical). No provider inference was needed for this stage. See `docs/ROUTERARENA_LOCAL_RUN.md`.
+8. [Approval required] Estimate call count and spend before RouterArena's separate inference/evaluation stages. Estimates are recorded in `docs/ROUTERARENA_LOCAL_RUN.md` (RouterArena `sub_10`: 809 calls, `full`: 8,400 calls, `robustness`: 420 calls; estimated inference cost at 512 output tokens: $0.56 / $5.83 / $0.28). No paid inference has been run.
 9. Add LLMRouterBench offline outcome-table adapter with prompt-level train/test/OOD isolation and reuse `src/benchmark/modelTournament.ts`.
 10. Reproduce AutoBench only if exact protocol/data access is verified; otherwise label it an independent replication.
 11. Add BFCL V4 and Terminal-Bench 3.0 adapters; then SWE-Bench Pro V2 and tau-bench 2.0.

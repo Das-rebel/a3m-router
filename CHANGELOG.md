@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added (RouterArena -> shared benchmark envelope)
+- `src/benchmark/routerArenaRun.ts`: `buildRouterArenaBenchmarkRun()` converts a validated
+  RouterArena manifest into the shared reproducibility envelope (`BenchmarkSourceManifest`,
+  `CandidatePoolManifest`, `BenchmarkRun`), extracting the RouterArena source commit from the
+  pinned price-manifest URL, using canonical candidate identities and pinned prices, and
+  recording A3M commit/policy/adapter versions, seed, repeats, runtime and verifier identity.
+  Rejects price drift and missing reproducibility inputs.
+- Exported from `src/index.ts`; tests in `test/routerArenaRun.test.ts` (4 tests).
+- Updated `docs/BENCHMARK_INTEGRATION_AUDIT.md` checklist (local integration and output
+  inspection marked done; inference stage still requires approval, with estimates).
+
+
 ### Added (benchmark contracts from BENCHMARK_STRATEGY_V1 §4.4)
 - `src/benchmark/benchmarkContracts.ts`:
   - `BenchmarkSourceManifest`, `CandidatePoolManifest`, `BenchmarkRun` and
