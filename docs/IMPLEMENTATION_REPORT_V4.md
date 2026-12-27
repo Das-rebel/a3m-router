@@ -3,9 +3,12 @@
 - Repository: `Das-rebel/a3m-router`
 - Branch: `implementation/router-memory-phase-0-1`
 - Architecture: `docs/ROUTER_MEMORY_ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN_V4.md`, `docs/decisions/ADR-001-experience-driven-router.md` (imported from PR #67, which is **not merged**)
-- Last validation executed: **2026-12-26 UTC**
-- Latest code commit validated: `3c5a9c584bb0c1fe22cf0cfc1e8bde519263aa6e` (this report and later docs-only commits sit on top of it)
-- CI run on that commit: **https://github.com/Das-rebel/a3m-router/actions/runs/51994668158** — conclusion **success** (all 11 jobs green)
+- Last validation executed: **2026-12-27 UTC**
+- Latest code commit validated: `79edb49ea9e65c9bc64a85c8c2573240b4ec95e6`
+- CI runs on that commit (all **success**):
+  - Push CI: https://github.com/Das-rebel/a3m-router/actions/runs/52106709699
+  - PR CI: https://github.com/Das-rebel/a3m-router/actions/runs/52106717110
+  - CodeQL: https://github.com/Das-rebel/a3m-router/actions/runs/52106717174
 - Diagnostics: `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`
 - Storage decision: `docs/DURABLE_MEMORY_STORAGE.md`
 - Rollout gates: `docs/MEMORY_EVALUATION_GATES.md`
@@ -324,7 +327,17 @@ npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check              -> exit 0
 ```
 
+## 8e. CodeQL `js/insufficient-password-hash` fixed (2026-12-27)
 
+`src/server/auth.ts` `constantTimeEqual` previously SHA-256-hashed both values so
+`crypto.timingSafeEqual` received equal-length digests. CodeQL flagged this as an
+insufficient password hash (the function is a comparison primitive, not password
+storage). It now compares UTF-8 buffers directly with `timingSafeEqual`; for unequal
+lengths it performs one dummy `timingSafeEqual` on the presented buffer (work depends
+only on the presented value's length) and returns `false`. PR #69's CodeQL check is
+now green (`CodeQL pass`).
+
+## 9. Known bugs and unresolved risks
 
 - Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.
 - No provider declares `modelVersions`; identities use `unknown`.
@@ -336,8 +349,10 @@ git diff --check              -> exit 0
 - SQLite requires Node >= 22.5 for the durable default; older runtimes use the JSONL fallback.
 - PostgreSQL adapter for multi-instance deployments is not implemented.
 - PR #67 is unmerged and the implementation PR may be blocked by local `gh` token permissions.
-- Pre-existing type diagnostics in `advancedRouter.ts` under the non-build tsconfig remain
-  untouched (`npm run build` passes).
+- Type check + lint: fixed in `a8e192a` (0 errors in `tsc --noEmit -p tsconfig.json`, 0
+  ESLint errors); both are gated in CI.
+- Security fixes: cross-origin access is off by default and disallowed origins get HTTP 403
+  (`132b8ef`); `constantTimeEqual` no longer hashes the API key (`79edb49`).
 - CodeQL had flagged a pre-existing polynomial-regex (ReDoS) finding at
   `src/routing/advancedRouter.ts:638` (`/image|video|audio|generate.*picture|generate.*image|transcribe|voice/i`
   from commit `0a619cad`, 2026-06-05). Fixed behaviour-preservingly in commit `0d9cd3b` by
