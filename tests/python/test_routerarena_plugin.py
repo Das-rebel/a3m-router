@@ -41,6 +41,7 @@ class FakeProcess:
                 "policy": "legacy-stateless",
                 "candidateCount": 1,
                 "candidatePoolSha256": "a" * 64,
+                "routerArenaModels": ["gpt-4o-mini"],
             }) + "\n"
             + json.dumps({
                 "selected_model": "gpt-4o-mini",
@@ -90,6 +91,7 @@ class RouterArenaPluginTests(unittest.TestCase):
         class FakeBaseRouter:
             def __init__(self, router_name: str):
                 self.router_name = router_name
+                self.models = ["gpt-4o-mini"]
                 self.config = {
                     "pipeline_params": {
                         "a3m_repo_root": str(root),
