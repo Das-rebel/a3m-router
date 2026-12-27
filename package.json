@@ -31,7 +31,9 @@
     "eval:all": "npm run eval:routing && npm run eval:golden && npm run eval:faults && npm run eval:shadow && npm run eval:report",
     "test:legacy": "node test.js && node test/provider-test.js",
     "eval:memory": "node eval/run_memory_eval.js",
-    "eval:memory:diagnose": "node eval/run_memory_diagnostics.js"
+    "eval:memory:diagnose": "node eval/run_memory_diagnostics.js",
+    "pi:inventory": "node scripts/pi_session_inventory.mjs",
+    "pi:taxonomy": "node scripts/pi_workload_taxonomy.mjs"
   },
   "keywords": [
     "llm-router",
