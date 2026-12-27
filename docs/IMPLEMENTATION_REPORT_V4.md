@@ -277,6 +277,24 @@ PWE-1 deliverables implemented on this branch:
 Running an actual all-candidate model tournament still requires a live executor and explicit approval
 for prompt/repository replay; none was run here.
 
+## 8c. Stabilisation follow-up (2026-12-27)
+- **Security fix (commit `132b8ef`):** cross-origin access is now OFF by default
+  (`corsOrigins = []` unless `A3M_CORS_ORIGINS` is set; the old loopback/dev wildcard is
+  removed). Disallowed cross-origin requests are rejected with HTTP 403
+  (`origin_not_allowed`) before routing/provider spend; same-origin and non-browser
+  clients are unaffected. Tests: 31 in `tests/security/gatewaySecurity.test.ts`.
+- **Type check + lint gates:** full `tsc --noEmit -p tsconfig.json` is clean
+  (0 errors, previously 37), ESLint 10 + typescript-eslint flat config added
+  (`eslint.config.mjs`), all 87 lint errors fixed. `npm run typecheck` and
+  `npm run lint` are now steps in the CI `build` job and asserted by
+  `tests/ci/ciContract.test.ts`.
+- **Validation on this tree:** `npm run build` exit 0; `npx vitest run tests/ test/` ->
+  Test Files 51 passed (51), Tests 690 passed (690); `npm run eval:golden` -> 16/16 passed;
+  `npm run typecheck` exit 0; `npm run lint` exit 0; `git diff --check` clean.
+- **Bookmark vault check:** the OmniClaw vault API (`http://159.65.10.49:8080`,
+  `~/.vault_api_key`) returned `status: ok` with 10,043 bookmarks (7,395 twitter,
+  2,494 instagram) and 117,275 relationships; search for A3M/RouterArena topics works.
+
 ## 9. Known bugs and unresolved risks
 
 - Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.

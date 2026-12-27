@@ -32,13 +32,10 @@ import {
   readFileSync,
   renameSync,
   statSync,
-  unlinkSync,
   writeSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  UNKNOWN_MODEL_VERSION,
-  candidateIdentity,
   parseCandidateIdentity,
 } from '../identity/candidateIdentity';
 import {

@@ -70,7 +70,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   const rawKey = (env.A3M_API_KEY || '').trim();
   const apiKey = rawKey !== '' ? rawKey : null;
   const host = (env.A3M_HOST || '127.0.0.1').trim() || '127.0.0.1';
-  const loopback = isLoopbackHost(host);
   const devMode = envBool(env.A3M_DEV_MODE);
   const allowInsecure = envBool(env.A3M_ALLOW_INSECURE);
 

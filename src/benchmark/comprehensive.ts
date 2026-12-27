@@ -6,7 +6,6 @@
 
 import { routeQuery, extractQueryFeatures } from '../routing/advancedRouter';
 import { getAvailableProviders } from '../providers/providerConfig';
-import { estimateCost, countTokens } from '../utils/tokenUtils';
 import { MemoryTree } from '../memory/memoryTree';
 import { VERSION } from '../version';
 

@@ -54,6 +54,12 @@ describe('ci.yml contract', () => {
     expect(block).not.toMatch(/continue-on-error/);
   });
 
+  it('build job runs the full src type check and the linter', () => {
+    const block = jobBlock(ci, 'build');
+    expect(block).toMatch(/npm run typecheck/);
+    expect(block).toMatch(/npm run lint/);
+  });
+
   it('no success-masking constructs anywhere in ci.yml', () => {
     expect(ci).not.toMatch(/\|\| true/);
     expect(ci).not.toMatch(/\|\| echo/);

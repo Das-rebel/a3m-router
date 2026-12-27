@@ -74,9 +74,6 @@ export function recordRequest(req: Omit<DashboardRequest, "timestamp">): void {
 
   // Update provider stats
   const existing = providerStats.get(req.provider);
-  const today = startOfToday();
-  const isToday = true; // We track rolling
-
   if (existing) {
     existing.requestsToday++;
     existing.costToday += req.cost;
@@ -153,12 +150,6 @@ function buildStats(): DashboardStats {
     costByProvider,
     uptime: Date.now() - startTime,
   };
-}
-
-function startOfToday(): number {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
 }
 
 // ============================================================

@@ -14,7 +14,7 @@
 import { getAvailableProviders } from "../providers/providerConfig";
 import { estimateCost, countTokens } from "../utils/tokenUtils";
 import { logScaleCostScore } from "../utils/costUtils";
-import { quickselectTopK, selectTop } from "../utils/sorting";
+import { quickselectTopK } from "../utils/sorting";
 import { globalEcosystemRouter } from "./ecosystemRouter";
 import { decisionEngineMode, recordShadow, shadowCandidateIdentity, shadowCandidateModel, type ShadowCandidateInput } from "./shadowDecision";
 import { recordMemoryChallengerShadow } from "./memoryChallengerShadow";
@@ -1090,7 +1090,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
     }
   }
 
-  const diagnosticsCandidates: CandidateDiagnostic[] = candidate_names.map(name => {
+  const diagnosticsCandidates: CandidateDiagnostic[] = candidate_names.map((name): CandidateDiagnostic | null => {
     const r = exclusion.get(name);
     if (r) {
       return {
@@ -1143,9 +1143,6 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   const allProfiles = eligibleProfiles;
   const freeModels = allProfiles.filter(p => (p.cost_per_1k_input + p.cost_per_1k_output) === 0);
   const paidModels = allProfiles.filter(p => (p.cost_per_1k_input + p.cost_per_1k_output) > 0);
-  const maxQuality = Math.max(...allProfiles.map(p => p.quality_score), 0.95);
-  const minQuality = Math.min(...allProfiles.map(p => p.quality_score), 0.72);
-  const qualityRange = maxQuality - minQuality;
 
   // Calculate the "value gap" — how much better paid models are than free ones
   const avgFreeQuality = freeModels.length > 0
@@ -1446,7 +1443,7 @@ export function routeBatch(prompts: string[], options: {
     decisions.forEach(d => {
       if (d.estimated_cost > options.max_cost_per_prompt!) {
         const cheap = Object.entries(profiles)
-          .find(([name, p]) => p.cost_per_1k_input < 0.5);
+          .find(([, p]) => p.cost_per_1k_input < 0.5);
         if (cheap) {
           d.primary_model = cheap[0];
           d.reasoning = `Budget-limited routing to ${cheap[1].providerName || cheap[1].provider}`;

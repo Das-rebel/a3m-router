@@ -144,7 +144,7 @@ const cohereAdapter: ProviderAdapter = {
 };
 
 const googleAdapter: ProviderAdapter = {
-  modelMap(model: string): string | null {
+  modelMap(_model: string): string | null {
     return 'text-embedding-004';
   },
   urlFor(apiKey: string, _model: string): string {

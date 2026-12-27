@@ -28,7 +28,6 @@ import {
   type LedgerEventType,
   type TransportOutcome,
   type ResponseUsability,
-  type EvidenceStatus,
 } from './eventLedger';
 import {
   ATTEMPT_RECORD_SCHEMA_VERSION,
@@ -47,7 +46,6 @@ import {
   type RequestRecord,
 } from './episodeStore';
 import { TASK_SIGNATURE_SCHEMA_VERSION, deriveTaskSignature, type TaskSignature } from './taskSignature';
-import type { VerifierKind } from '../evaluation/verifierRegistry';
 import { VERSION } from '../version';
 
 // ============================================================

@@ -1,7 +1,7 @@
 {
   "name": "adaptive-memory-multi-model-router",
   "version": "2.18.0",
-  "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API — semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
+  "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API \u2014 semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
   "main": "dist/index.js",
   "bin": {
     "a3m-router": "./dist/cli.js",
@@ -21,6 +21,7 @@
     "test:watch": "npx vitest",
     "lint": "eslint src/",
     "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "eval:routing": "node eval/run_eval.js",
     "eval:golden": "node eval/check_golden_routes.js",
     "eval:golden:update": "node eval/update_golden_routes.js",
@@ -82,8 +83,10 @@
     "@types/blessed": "^0.1.25",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
+    "eslint": "^10.17.0",
     "nanoid": "^6.0.2",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.0"
   },
   "funding": {

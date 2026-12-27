@@ -274,7 +274,6 @@ export class BudgetEnforcer extends EventEmitter {
     config.monthlyLimit = monthlyLimit;
 
     const record = this.spend.get(apiKey)!;
-    const oldBudget = record.budget;
     record.budget = monthlyLimit;
     record.remaining = monthlyLimit - record.spent;
 

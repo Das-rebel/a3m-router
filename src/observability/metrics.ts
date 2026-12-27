@@ -161,7 +161,7 @@ export class MetricsCollector {
       });
     }
 
-    for (const [name, buckets] of this.histograms) {
+    for (const buckets of this.histograms.values()) {
       for (const [bucketKey, bucket] of buckets) {
         metrics.push({
           name: bucketKey,

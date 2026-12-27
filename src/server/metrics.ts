@@ -64,18 +64,6 @@ const METRIC_DEFINITIONS = {
   a3m_active_requests: { type: 'gauge', help: 'Active requests' },
 } as const;
 
-const LABEL_NAMES = {
-  a3m_requests_total: ['endpoint', 'provider', 'status'] as const,
-  a3m_request_duration_ms: ['endpoint', 'provider'] as const,
-  a3m_cost_usd_total: ['provider'] as const,
-  a3m_tokens_total: ['provider', 'type'] as const,
-  a3m_cache_hits_total: ['cache_type'] as const,
-  a3m_fallback_triggered_total: ['provider'] as const,
-  a3m_provider_errors_total: ['provider', 'error_type'] as const,
-  a3m_routing_decisions_total: ['model'] as const,
-  a3m_active_requests: [] as const,
-} as const;
-
 // ============================================================
 // HELPERS
 // ============================================================

@@ -6,6 +6,8 @@
 
 import * as readline from 'readline';
 
+function main(): void {
+
 const args = process.argv.slice(2);
 
 if (args.length === 0) {
@@ -157,3 +159,6 @@ A3M Router needs at least one API key to route queries.
 Quick setup: npx a3m --setup
 Quick start: GROQ_API_KEY=your_key npx a3m-router serve
 `);
+}
+
+main();

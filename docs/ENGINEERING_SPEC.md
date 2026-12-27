@@ -59,7 +59,7 @@ pre-registered gates.
 ## Required validation gates
 
 1. Build and existing unit/integration suites.
-2. CI executes both `tests/` and the V3 `test/` suite.
+2. CI executes both `tests/` and the V3 `test/` suite, plus the full `tsc --noEmit` type check (`npm run typecheck`) and ESLint (`npm run lint`).
 3. Canonical candidate identity is consistent across discovery, eligibility, selection,
    events, replay and attribution.
 4. Request/attempt/verification lifecycle integration tests cover retries, fallback,

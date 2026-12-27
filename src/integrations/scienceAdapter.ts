@@ -60,7 +60,7 @@ export function routeScienceQuery(query: ScienceQuery): string {
   const { domain, query: question } = query;
   
   // Use A3M's routing to determine complexity/tier first
-  const routeDecision = routeQuery(question);
+  routeQuery(question);
   
   // Map domain to available skills
   const skills = DOMAIN_SKILLS[domain] || DOMAIN_SKILLS['literature'];

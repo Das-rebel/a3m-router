@@ -15,11 +15,10 @@
  */
 
 import * as http from 'http';
-import { resolveModel, listAvailableModels, ModelMapping } from './modelMapper';
+import { resolveModel, ModelMapping } from './modelMapper';
 import { loadConfig, assertSecureStartup } from './config';
-import { readBodyLimited, HttpBodyError, fetchWithGuards, isTimeoutError, isClientDisconnectError } from './router';
-import { getAvailableProviders, healthCheck as providerHealthCheck } from '../providers/providerConfig';
-import { costTracker, requestLogs, RequestLog } from './state';
+import { fetchWithGuards, isTimeoutError, isClientDisconnectError } from './router';
+import { getAvailableProviders } from '../providers/providerConfig';
 import { registerRoute, createRequestHandler } from './router';
 import { globalHealthManager, ProviderHealthManager } from '../routing/providerHealth';
 import { getDefaultRetryHandler, ProviderHttpError, ProviderRetryHandler } from '../routing/providerRetry';
@@ -46,39 +45,11 @@ interface ChatMessage {
   content: string;
 }
 
-interface ChatRequest {
-  model: string;
-  messages: ChatMessage[];
-  stream?: boolean;
-  temperature?: number;
-  max_tokens?: number;
-  top_p?: number;
-  frequency_penalty?: number;
-  presence_penalty?: number;
-  stop?: string | string[];
-  n?: number;
-}
-
-interface CompletionRequest {
-  model: string;
-  prompt: string | string[];
-  stream?: boolean;
-  temperature?: number;
-  max_tokens?: number;
-  top_p?: number;
-  echo?: boolean;
-  stop?: string | string[];
-}
-
 
 
 // ============================================================
 // HELPERS
 // ============================================================
-
-function generateId(): string {
-  return "chatcmpl-" + Math.random().toString(36).substring(2, 14) + Date.now().toString(36);
-}
 
 /**
  * Validate that a URL is safe to fetch (http/https only).
@@ -91,15 +62,6 @@ function isValidUrl(url: string): boolean {
   } catch {
     return false;
   }
-}
-
-function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
-    req.on("error", reject);
-  });
 }
 
 /**
@@ -117,16 +79,6 @@ function jsonResponse(res: http.ServerResponse, statusCode: number, body: any): 
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
   });
   res.end(payload);
-}
-
-function errorResponse(res: http.ServerResponse, statusCode: number, message: string, errorType: string = "server_error"): void {
-  jsonResponse(res, statusCode, {
-    error: {
-      message,
-      type: errorType,
-      code: statusCode,
-    },
-  });
 }
 
 // ============================================================
@@ -168,7 +120,7 @@ export async function callProvider(
   messages: ChatMessage[],
   options: ProviderCallOptions
 ): Promise<ProviderCallResult> {
-  const { providerId, model, baseUrl, apiKey, type } = mapping;
+  const { providerId, type } = mapping;
   const maxTokens = options.max_tokens || 1024;
 
   // Local providers (Ollama, vLLM, LM Studio)
@@ -593,7 +545,7 @@ async function streamFromProvider(
   requestId: string,
   maxVerificationChars: number = MAX_GATEWAY_VERIFICATION_CHARS
 ): Promise<StreamAttemptResult> {
-  const { model, baseUrl, apiKey, type, providerId } = mapping;
+  const { model, baseUrl, apiKey, providerId } = mapping;
   const maxTokens = options.max_tokens || 1024;
 
   try {

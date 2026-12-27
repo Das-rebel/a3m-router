@@ -10,8 +10,6 @@
  * - Use uncertainty to trigger fallback or ensemble mode
  */
 
-import { MIN_CONFIDENCE } from './confidence';
-
 export interface MCResult {
   mean: number;
   variance: number;

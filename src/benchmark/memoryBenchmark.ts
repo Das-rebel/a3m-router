@@ -60,7 +60,6 @@ export type MemoryBenchmarkPolicy = (typeof MEMORY_BENCHMARK_POLICIES)[number];
 
 const NICHES = ['coding', 'reasoning', 'retrieval', 'creative'] as const;
 const NOW_MS = Date.parse('2026-12-21T12:00:00.000Z');
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 // ============================================================
 // WORLD

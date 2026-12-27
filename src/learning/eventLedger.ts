@@ -19,7 +19,6 @@
  */
 
 import {
-  appendFileSync,
   closeSync,
   existsSync,
   fsyncSync,

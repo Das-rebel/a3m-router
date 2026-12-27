@@ -6,14 +6,14 @@
  *        a3m-tui
  */
 
-// Dynamic import for ESM/CJS compat
+// Dynamic import for ESM/CJS compat. The path is kept in a variable so the
+// type checker does not try to resolve the build output (dist/) statically.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-import('../dist/tui/dashboard.js').catch(() => {
+const dashboardPath = '../dist/tui/dashboard.js';
+import(dashboardPath).catch(() => {
   // Fallback: try to require ts-node for dev mode
   try {
-    // @ts-ignore - ts-node is only available in dev mode
     require('ts-node').register({ transpileOnly: true });
-    // @ts-ignore - dev mode fallback
     require('./tui/dashboard');
   } catch {
     console.error('TUI requires build. Run: npm run build');

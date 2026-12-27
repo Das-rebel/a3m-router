@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed (quality gates: full type check + lint)
+- Full-project `tsc --noEmit -p tsconfig.json` is now clean (was 37 errors in CLI/TUI/setup-wizard/integrations/service files).
+  - `src/cli/setupWizard.ts`: typed `API_KEY_ENV_MAP`, `PROVIDER_INFO`, `DetectedKey`, readline interface, config objects and sets.
+  - `src/cli/tui.ts`: top-level returns wrapped in `main()`.
+  - `src/tui/index.ts`: dynamic dashboard import no longer resolves `dist/` at type-check time.
+  - `src/tui/dashboard.ts`: blessed cursor/border typings fixed.
+  - `src/integrations/langchainAdapter.ts` + `src/providers/registry.d.ts`: typed `ProviderRegistry` facade for the JS registry.
+  - `src/routing/advancedRouter.ts`: explicit `CandidateDiagnostic` predicate typing.
+- Added `npm run typecheck` (`tsc --noEmit -p tsconfig.json`) and wired both `npm run typecheck` and `npm run lint` into the CI `build` job; `tests/ci/ciContract.test.ts` asserts both.
+- Added ESLint flat config (`eslint.config.mjs`, ESLint 10 + typescript-eslint 8) and devDependencies; cleaned all 87 lint errors (unused variables/imports, unused expressions, `@ts-ignore`, declaration-merging in `.d.ts`, prefer-const).
+
+
 ### Fixed (security: cross-origin access)
 - **CORS is now disabled by default.** Previously `A3M_CORS_ORIGINS` defaulted to `*`
   for loopback/dev binds, so any website could call a local gateway (and read replies) when

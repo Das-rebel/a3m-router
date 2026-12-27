@@ -1879,9 +1879,6 @@ export const BUILTIN_PRICING_SOURCE = 'manually configured estimates';
  * goes through the generic OpenAI-compatible dispatcher. A `format` value
  * without a dispatcher is therefore decoration, not support.
  */
-const GENERIC_DISPATCH_EVIDENCE =
-  'src/server/proxyServer.ts callOpenAICompatibleProvider() — generic OpenAI-compatible dispatcher; per-provider auth/schema/streaming compatibility NOT verified in this repo';
-
 export const PROVIDER_SUPPORT_LEVELS: Record<string, {
   level: ProviderSupportLevel;
   evidenceFile: string;
@@ -1959,7 +1956,7 @@ for (const id of Object.keys(DEFAULT_PROVIDERS)) {
   }
 }
 
-let _registeredProviders: Record<string, ProviderDefinition> = { ...DEFAULT_PROVIDERS };
+const _registeredProviders: Record<string, ProviderDefinition> = { ...DEFAULT_PROVIDERS };
 let _configLoaded = false;
 
 // Backfill documented metadata onto the built-in table:

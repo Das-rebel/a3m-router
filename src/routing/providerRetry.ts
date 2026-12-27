@@ -6,7 +6,7 @@
  * and context window validation before sending requests.
  */
 
-import { countTokens, estimateTokens } from '../utils/tokenUtils';
+import { estimateTokens } from '../utils/tokenUtils';
 
 // ============================================================
 // TYPES

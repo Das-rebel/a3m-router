@@ -221,7 +221,6 @@ export class MemoryTree {
    */
   search(query: string, topK = 10): MemoryChunk[] {
     const scored: { chunk: MemoryChunk; score: number }[] = [];
-    const queryWords = this.tokenize(query);
 
     for (const chunk of this.chunks.values()) {
       const relevance = this.scoreChunkRelevance(query, chunk.content);

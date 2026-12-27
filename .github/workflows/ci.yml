@@ -34,6 +34,12 @@ jobs:
       - name: Build (tsc, type-check + compile)
         run: npm run build
 
+      - name: Type check (full src, including CLI/TUI)
+        run: npm run typecheck
+
+      - name: Lint (eslint src/)
+        run: npm run lint
+
   # ============================================================
   # CORE TESTS (Legacy)
   # ============================================================
@@ -266,7 +272,7 @@ jobs:
       - name: All required CI jobs passed
         run: |
           echo "All required CI jobs passed:"
-          echo "  build (tsc type-check + compile)"
+          echo "  build (tsc type-check + compile) + typecheck (full src) + lint (eslint src/)"
           echo "  core-tests (test.js, test/provider-test.js)"
           echo "  vitest-tests (tests/, test/)"
           echo "  structure-tests, edge-case-tests, performance-tests, integration-tests, agent-council-eval (test-council/)"

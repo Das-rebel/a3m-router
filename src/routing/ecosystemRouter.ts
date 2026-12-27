@@ -85,7 +85,8 @@ export class AlcBreaker {
   }
 
   reset(provider?: string): void {
-    provider ? this.effort.delete(provider) : this.effort.clear();
+    if (provider) this.effort.delete(provider);
+    else this.effort.clear();
   }
 }
 
@@ -117,7 +118,8 @@ export class PheromoneField {
   }
 
   reset(provider?: string): void {
-    provider ? this.tau.delete(provider) : this.tau.clear();
+    if (provider) this.tau.delete(provider);
+    else this.tau.clear();
   }
 }
 

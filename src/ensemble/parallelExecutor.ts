@@ -13,8 +13,6 @@ import {
   ShapleySummary,
   ModelContribution,
 } from './shapleyValue';
-import { optionTextForModel } from './optionText';
-import { getAvailableProviders } from '../providers/providerConfig';
 import { callProvider } from '../server/proxyServer';
 import { resolveModel } from '../server/modelMapper';
 import {
@@ -24,7 +22,6 @@ import {
   EnsembleResult,
   Provenance,
   EnsembleStrategy,
-  ProviderCallInput,
   ProviderCallOutput,
 } from './types';
 
@@ -134,7 +131,7 @@ export class ParallelExecutor {
    * Dispatch a single candidate with retry logic and timeout.
    */
   private async dispatchWithRetry(task: DispatchTask): Promise<DispatchResult> {
-    const { candidate, prompt, timeoutMs, maxRetries } = task;
+    const { candidate, prompt, timeoutMs } = task;
     const startTime = Date.now();
 
     try {
@@ -227,13 +224,6 @@ export class ParallelExecutor {
     elapsedMs: number
   ): Promise<EnsembleResult> {
     const strategy = this.config.strategy;
-    const answers = successful.map((r) => ({
-      provider: r.provider,
-      modelId: r.modelId,
-      answer: r.answer,
-      latencyMs: r.latencyMs,
-    }));
-
     let finalAnswer = '';
     let confidence = 0;
     let shapleySummary: ShapleySummary | undefined;

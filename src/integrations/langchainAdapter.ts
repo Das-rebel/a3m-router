@@ -37,7 +37,6 @@
 // ============================================================
 
 import type {
-  BaseChatModelParams,
   BaseChatModelCallOptions,
 } from '@langchain/core/language_models/chat_models';
 
@@ -45,7 +44,6 @@ import type {
   BaseMessage,
   AIMessage,
   AIMessageChunk,
-  MessageContent,
 } from '@langchain/core/messages';
 
 import type {
@@ -53,10 +51,6 @@ import type {
   ChatGenerationChunk,
   ChatResult,
 } from '@langchain/core/outputs';
-
-import type {
-  ToolDefinition,
-} from '@langchain/core/language_models/base';
 
 import type {
   StructuredOutputMethodParams,
@@ -70,8 +64,6 @@ import {
   type ProviderDefinition,
   getAvailableProviders,
   loadConfig,
-  healthCheck,
-  registerProvider,
 } from '../providers/providerConfig.js';
 
 import { ProviderRegistry } from '../providers/registry';
@@ -808,10 +800,9 @@ export class A3MChatModel {
 
   withStructuredOutput<T extends Record<string, any>>(
     schema: any,
-    config?: StructuredOutputMethodParams | boolean,
+    _config?: StructuredOutputMethodParams | boolean,
   ): any {
     // Build a wrapper that parses the response as structured JSON
-    const self = this;
 
     const schemaDef = typeof schema === 'object' && 'schema' in (schema as any)
       ? (schema as any).schema

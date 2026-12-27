@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { getTracer, createTracer } from './tracer';
-import { getMetrics, createMetricsCollector } from './metrics';
+import { getTracer } from './tracer';
+import { getMetrics } from './metrics';
 
 /**
  * Express middleware for observability
@@ -88,7 +88,6 @@ export function observabilityPlugin(
 ): void {
   instance.addHook('onRequest', async (request: any, reply: any) => {
     const tracer = getTracer();
-    const metrics = getMetrics();
 
     const traceId = request.headers['x-trace-id'] || tracer.generateTraceId();
     request.traceId = traceId;
@@ -155,7 +154,7 @@ export function budgetAlertMiddleware(
   const tracer = getTracer();
 
   // Hook into cost tracking to emit budget warnings
-  tracer.on('route_complete', (trace: any) => {
+  tracer.on('route_complete', (_trace: any) => {
     // This would be connected to budget enforcement in practice
     // For now just a placeholder for the event hook
   });

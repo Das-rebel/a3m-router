@@ -34,7 +34,6 @@ import {
   type MemoryChallengerCandidate,
 } from '../learning/memoryChallenger';
 import type { ResponseUsability, TransportOutcome } from '../learning/eventLedger';
-import { parseCandidateIdentity } from '../identity/candidateIdentity';
 
 export const TOURNAMENT_PLAN_SCHEMA_VERSION = 'model-tournament-plan-v1';
 export const TOURNAMENT_RESULT_SCHEMA_VERSION = 'model-tournament-result-v1';

@@ -5,6 +5,8 @@
  * Note: Excluded from tsconfig.build.json — type errors here do not affect the build.
  */
 
+import type { Interface as ReadlineInterface } from 'readline';
+
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
@@ -13,8 +15,29 @@ const CONFIG_DIR = path.join(process.env.HOME || '/tmp', '.config', 'a3m-router'
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PROVIDERS_FILE = path.join(CONFIG_DIR, 'providers.json');
 
+interface ApiKeyEntry {
+  id: string;
+  tier: string;
+}
+
+interface ProviderTierInfo {
+  name: string;
+  defaultModel: string;
+  tier: string;
+  strength: string;
+  specialties: string[];
+  note: string;
+}
+
+interface DetectedKey {
+  envVar: string;
+  providerId: string;
+  tier: string;
+  info?: ProviderTierInfo;
+}
+
 // API key environment variable mappings
-const API_KEY_ENV_MAP = {
+const API_KEY_ENV_MAP: Record<string, ApiKeyEntry> = {
   // Free tier (recommended first)
   'GROQ_API_KEY': { id: 'groq', tier: 'free' },
   'OPENAI_API_KEY': { id: 'openai', tier: 'paid' },
@@ -56,7 +79,7 @@ const API_KEY_ENV_MAP = {
 };
 
 // Provider metadata with useful defaults
-const PROVIDER_INFO = {
+const PROVIDER_INFO: Record<string, ProviderTierInfo> = {
   // FREE TIER (no cost, start here!)
   groq: { 
     name: 'Groq', 
@@ -223,7 +246,7 @@ function createInterface() {
   });
 }
 
-function question(rl: readline.Interface, text: string): Promise<string> {
+function question(rl: ReadlineInterface, text: string): Promise<string> {
   return new Promise((resolve) => {
     rl.question(text, (answer: string) => resolve(answer));
   });
@@ -232,8 +255,8 @@ function question(rl: readline.Interface, text: string): Promise<string> {
 /**
  * Detect API keys from environment variables
  */
-async function detectApiKeys() {
-  const detected = [];
+async function detectApiKeys(): Promise<DetectedKey[]> {
+  const detected: DetectedKey[] = [];
   
   for (const [envVar, config] of Object.entries(API_KEY_ENV_MAP)) {
     if (process.env[envVar]) {
@@ -253,8 +276,8 @@ async function detectApiKeys() {
 /**
  * Load existing configuration
  */
-function loadExistingConfig() {
-  const config = { providers: {} };
+function loadExistingConfig(): { providers?: Record<string, unknown>; [key: string]: unknown } {
+  const config: { providers: Record<string, unknown>; [key: string]: unknown } = { providers: {} };
   
   // Try new config location
   if (fs.existsSync(CONFIG_FILE)) {
@@ -284,11 +307,13 @@ function loadExistingConfig() {
 /**
  * Auto-detect best starter config based on available keys
  */
-function suggestStarterConfig(detected) {
-  const suggestions = [];
+function suggestStarterConfig(
+  detected: DetectedKey[]
+): Array<{ providerId: string; info?: ProviderTierInfo; tier: string }> {
+  const suggestions: Array<{ providerId: string; info?: ProviderTierInfo; tier: string }> = [];
   
   // Priority: Free tier first, then cheap, then paid
-  const tierOrder = { free: 1, cheap: 2, paid: 3 };
+  const tierOrder: Record<string, number> = { free: 1, cheap: 2, paid: 3 };
   
   detected
     .sort((a, b) => (tierOrder[a.tier] || 4) - (tierOrder[b.tier] || 4))
@@ -302,7 +327,7 @@ function suggestStarterConfig(detected) {
 /**
  * Print provider list with status
  */
-function printProviderList(selected, detected) {
+function printProviderList(selected: Set<string>, detected: DetectedKey[]): void {
   const allProviders = Object.keys(PROVIDER_INFO);
   
   console.log('\n  Available providers:\n');
@@ -334,7 +359,7 @@ function printProviderList(selected, detected) {
 /**
  * Print usage tips
  */
-function printTips(detected) {
+function printTips(detected: DetectedKey[]): void {
   console.log('\n  💡 Pro tips:');
   console.log('');
   
@@ -364,8 +389,11 @@ function printTips(detected) {
 /**
  * Build configuration object
  */
-function buildConfig(selected, detected) {
-  const config = {
+function buildConfig(
+  selected: Set<string>,
+  _detected: DetectedKey[]
+): { version: string; providers: Record<string, unknown> } {
+  const config: { version: string; providers: Record<string, unknown> } = {
     version: '2.0',
     providers: {}
   };
@@ -432,7 +460,7 @@ async function runWizard() {
   
   // Starter suggestions
   const suggestions = suggestStarterConfig(detected);
-  const selected = new Set();
+  const selected = new Set<string>();
   
   // Auto-select detected providers
   suggestions.forEach(({ providerId }) => selected.add(providerId));
@@ -481,11 +509,11 @@ async function runWizard() {
     id,
     info: PROVIDER_INFO[id]
   })).sort((a, b) => {
-    const order = { free: 1, cheap: 2, paid: 3 };
-    return (order[a.info?.tier] || 4) - (order[b.info?.tier] || 4);
+    const order: Record<string, number> = { free: 1, cheap: 2, paid: 3 };
+    return (order[a.info?.tier || ''] || 4) - (order[b.info?.tier || ''] || 4);
   });
   
-  selectedList.forEach(({ id, info }) => {
+  selectedList.forEach(({ info }) => {
     const tierMark = info.tier === 'free' ? '🆓' : info.tier === 'cheap' ? '💰' : '💎';
     console.log(`    ${tierMark} ${info?.name} (${info?.tier} tier) - ${info?.defaultModel}`);
   });

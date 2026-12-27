@@ -9,8 +9,8 @@
  * where w1 + w2 = 1.0, configurable via config.
  */
 
-import { MemoryTree, MemoryChunk } from './memoryTree';
-import { ReasoningBank, ReasoningMemory, ReasoningBankConfig } from './reasoningBank';
+import { MemoryTree } from './memoryTree';
+import { ReasoningBank, ReasoningBankConfig } from './reasoningBank';
 
 export interface HybridMemoryConfig {
   /** Weight for MemoryTree keyword score (0-1). ReasoningBank gets (1 - this). */
@@ -120,7 +120,7 @@ export class HybridMemory {
     const results = await this.search(query, 5);
     if (results.length === 0) return '';
 
-    const parts = results.map((r, i) => {
+    const parts = results.map((r) => {
       const prefix = r.source === 'semantic' ? `[Experience] ` : '';
       return `${prefix}${r.content}`;
     });

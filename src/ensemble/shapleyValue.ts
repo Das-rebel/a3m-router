@@ -218,7 +218,6 @@ function monteCarloShapley(
   accuracyFn: AccuracyFunction,
   nPerms: number
 ): Map<string, number> {
-  const n = modelIds.length;
   const shapley = new Map<string, number>();
   modelIds.forEach(m => shapley.set(m, 0));
 
@@ -260,7 +259,6 @@ export function calculateEnhancedShapley(
     : monteCarloShapley(modelIds, accuracyFn, nPermutations);
 
   // 2. Normalize Shapley to [0,1]
-  const shapSum = [...shapleyValues.values()].reduce((a, b) => a + b, 0);
   const maxShap = Math.max(...shapleyValues.values(), 0.001);
 
   // 3. Compute ethnocentrism and handicap for each model

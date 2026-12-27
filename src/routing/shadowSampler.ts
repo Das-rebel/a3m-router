@@ -32,7 +32,6 @@
 
 import { routeQuery, extractQueryFeatures, RouteDecision } from './advancedRouter';
 import { getAvailableProviders, ProviderDefinition } from '../providers/providerConfig';
-import { estimateCost } from '../utils/tokenUtils';
 
 export interface ShadowSamplerConfig {
   /** 
@@ -355,9 +354,6 @@ export class ShadowSampler {
     
     // Simple comparison: length + character overlap as proxy for agreement
     // In production, this would use a proper semantic similarity check
-    const primaryLen = primaryAnswer.length;
-    const shadowLen = shadowAnswer.length;
-    const lengthRatio = Math.min(primaryLen, shadowLen) / Math.max(primaryLen, shadowLen);
     
     // Count common bigrams as a simple similarity proxy
     const primaryBigrams = new Set<string>();

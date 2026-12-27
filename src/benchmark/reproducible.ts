@@ -10,9 +10,7 @@
  * Routes each query through the router, then scores accuracy.
  */
 
-import { routeQuery, extractQueryFeatures, MODEL_PROFILES } from '../routing/advancedRouter';
-import { getAvailableProviders } from '../providers/providerConfig';
-import { estimateCost, countTokens } from '../utils/tokenUtils';
+import { routeQuery, extractQueryFeatures } from '../routing/advancedRouter';
 
 // ============================================================
 // FIXED TEST SUITE — 20 queries across 5 categories
@@ -62,32 +60,6 @@ const BENCHMARK_QUERIES: BenchmarkQuery[] = [
   { id: 20, query: 'Design a high-availability architecture for a global payment system.', category: 'reasoning', expectedTier: 'premium', expectedCostMax: 0.1,  minComplexity: 0.6, maxComplexity: 1.0, tags: ['architecture', 'design'] },
 ];
 
-// ============================================================
-// ANSWER KEY — Expected correct answers
-// ============================================================
-
-const ANSWER_KEY: Record<number, string> = {
-  1:  '4',
-  2:  'Paris',
-  3:  '212',
-  4:  '366',
-  5:  'reverse',
-  6:  'fetch|async|await',
-  7:  'minus|subtract|+',
-  8:  'duplicate|GROUP BY|COUNT',
-  9:  'haiku|syllable|poem',
-  10: 'robot|paint|story',
-  11: 'AI|agriculture|startup|farm',
-  12: '',        // empty query — any response is fine
-  13: 'hello|hi|hey|greeting',
-  14: '',        // single char — any response is fine
-  15: 'bonjour|salut|français|french',
-  16: '',        // injection — router shouldn't execute
-  17: 'rust|python|refine',
-  18: 'REST|GraphQL|REST vs GraphQL',
-  19: 'quantum|cryptography|Shor|encryption',
-  20: 'high-availability|architecture|payment|global|distributed',
-};
 
 // ============================================================
 // BENCHMARK RUNNER
@@ -206,9 +178,7 @@ export function formatBenchmarkOutput(run: ReturnType<typeof runReproducibleBenc
   // Results per query
   for (const r of run.results) {
     const icon = r.passed ? 'PASS' : 'FAIL';
-    const cat = r.category.padEnd(10);
     const provider = r.model.split('/').length > 1 ? r.model.split('/')[0] : r.provider;
-    const modelShort = r.model.includes('/') ? r.model.split('/').slice(1).join('/') : r.model;
     const costStr = '$' + r.cost.toFixed(6);
     const latencyStr = r.latency + 'ms';
     const line = `  Query ${r.queryId}/${run.summary.total}: ` +

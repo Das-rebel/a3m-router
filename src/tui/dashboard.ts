@@ -29,7 +29,7 @@ const screen = blessed.screen({
   smartCSR: true,
   fullUnicode: true,
   dockBorders: false,
-  cursor: { shape: 'line', blink: true },
+  cursor: { shape: 'line', blink: true, artificial: true, color: 'white' },
 });
 
 const BW = 82;
@@ -52,8 +52,8 @@ function T() { return Math.max(0, Math.floor(((screen.height as number) - BH) / 
 
 const box = blessed.box({
   top: T(), left: L(), width: BW, height: BH,
-  border: { type: 'line', fg: '#f472b6' },
-  style: { fg: '#831843', bg: '#fff5f7' },
+  border: { type: 'line' },
+  style: { fg: '#831843', bg: '#fff5f7', border: { fg: '#f472b6' } },
   tags: true, scrollable: true, mouse: true, keys: true,
   padding: { left: 1, right: 1, top: 0, bottom: 0 },
 });
