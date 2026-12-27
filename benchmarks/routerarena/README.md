@@ -32,6 +32,22 @@ npm ci
 npm run build
 ~~~
 
+Inventory the actual configured A3M model profiles before writing the candidate map:
+
+~~~bash
+npm run bench:routerarena:profiles -- --pretty --out /tmp/a3m-routerarena-profiles.json
+~~~
+
+Optionally filter the inventory by provider/model text:
+
+~~~bash
+npm run bench:routerarena:profiles -- --filter openrouter --pretty
+~~~
+
+The inventory contains profile keys, canonical candidate identities, configured versions,
+provider type and prices. It does not print API keys or prompt data. It reflects the current
+A3M `HOME` and project provider configuration at process start.
+
 ## Install the Python plugin into a RouterArena checkout
 
 From the RouterArena repository root, copy the adapter file:
