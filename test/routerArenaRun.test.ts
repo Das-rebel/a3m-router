@@ -94,6 +94,11 @@ describe('buildRouterArenaBenchmarkRun', () => {
     expect(env.source.sourceCommit).toBe(RA_COMMIT);
     expect(env.source.evaluationOnly).toBe(true);
     expect(env.source.datasetHash).toBe('d'.repeat(64));
+    // RouterArena licence metadata must not use the ambiguous MIT value.
+    expect(env.source.repositoryLicense).toBe('Apache-2.0');
+    expect(env.source.datasetLicense).toBe('CC-BY-4.0');
+    expect((env.source as any).license).toBeUndefined();
+    expect(JSON.stringify(env.source)).not.toContain('"MIT"');
     expect(env.source.manifestHash).toMatch(/^[0-9a-f]{64}$/);
     expect(validateBenchmarkSourceManifest(env.source)).toEqual([]);
 
@@ -113,6 +118,8 @@ describe('buildRouterArenaBenchmarkRun', () => {
     // BenchmarkRun
     expect(env.run.schemaVersion).toBe('benchmark-run-v1');
     expect(env.run.a3mCommit).toBe('166e754');
+    expect(env.run.selectorCommit).toBe(undefined);
+    expect(env.run.envelopeCommit).toBeUndefined();
     expect(env.run.routerPolicyVersion).toBe('legacy-stateless');
     expect(env.run.adapterVersion).toBe(ROUTERARENA_ADAPTER_VERSION);
     expect(env.run.seed).toBe(42);
@@ -143,6 +150,23 @@ describe('buildRouterArenaBenchmarkRun', () => {
     expect(override.source.sourceCommit).toBe('abcdef1234567');
     expect(override.source.split).toBe('robustness');
     expect(override.run.runId).toBe('run-2');
+  });
+
+  it('records selectorCommit and envelopeCommit separately', () => {
+    const env = buildRouterArenaBenchmarkRun(
+      input({
+        a3mCommit: '3f771eb',
+        selectorCommit: '3f771eb',
+        envelopeCommit: '9c11397',
+      } as any)
+    );
+    expect(env.run.a3mCommit).toBe('3f771eb');
+    expect(env.run.selectorCommit).toBe('3f771eb');
+    expect(env.run.envelopeCommit).toBe('9c11397');
+    expect(validateBenchmarkRun(env.run)).toEqual([]);
+    expect(
+      validateBenchmarkRun({ ...env.run, selectorCommit: 'not-hex' } as any)
+    ).toContain('selectorCommit');
   });
 
 

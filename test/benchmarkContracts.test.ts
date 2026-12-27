@@ -41,7 +41,8 @@ function sourceInput() {
     sourceCommit: '00cb25a470165b846a24bf3f2112d22dfc5758ce',
     split: 'sub_10',
     datasetHash: 'd'.repeat(64),
-    license: 'MIT',
+    repositoryLicense: 'MIT',
+    datasetLicense: 'CC-BY-4.0',
     retrievedAt: '2026-12-27T00:00:00.000Z',
     officialEvaluatorVersion: 'router_inference@00cb25a',
   };

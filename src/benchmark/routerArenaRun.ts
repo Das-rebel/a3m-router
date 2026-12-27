@@ -33,12 +33,17 @@ import { parseCandidateIdentity } from '../identity/candidateIdentity';
 export const ROUTERARENA_ADAPTER_VERSION = 'routerarena-a3m-adapter-v1';
 export const ROUTERARENA_BENCHMARK_ID = 'routerarena';
 export const ROUTERARENA_DEFAULT_SOURCE_URL = 'https://github.com/RouteWorks/RouterArena';
-export const ROUTERARENA_LICENSE = 'MIT';
+export const ROUTERARENA_REPOSITORY_LICENSE = 'Apache-2.0';
+export const ROUTERARENA_DATASET_LICENSE = 'CC-BY-4.0';
 
 export interface BuildRouterArenaBenchmarkRunInput {
   manifest: RouterArenaManifest;
   /** A3M commit SHA of the adapter/code being evaluated. */
   a3mCommit: string;
+  /** Commit of the A3M selector code that produced the routing decisions. */
+  selectorCommit?: string;
+  /** Commit that generated this metadata envelope (may differ from a3mCommit). */
+  envelopeCommit?: string;
   /** RouterArena dataset split, e.g. sub_10 / full / robustness. */
   split: string;
   /** SHA-256 (or equivalent immutable hash) of the dataset/artifact used. */
@@ -119,12 +124,15 @@ export function buildRouterArenaBenchmarkRun(
     sourceCommit,
     split: input.split,
     datasetHash: input.datasetHash,
-    license: ROUTERARENA_LICENSE,
+    repositoryLicense: ROUTERARENA_REPOSITORY_LICENSE,
+    datasetLicense: ROUTERARENA_DATASET_LICENSE,
     retrievedAt: input.createdAt,
     officialEvaluatorVersion: input.officialEvaluatorVersion,
     evaluationOnly: true,
     notes:
-      'RouterArena is evaluation-only: no RouterArena data may be used to train, fit or calibrate A3M routing.',
+      'RouterArena is evaluation-only: no RouterArena data may be used to train, fit or calibrate A3M routing. ' +
+      'Licences: RouterArena repository code is Apache-2.0; the RouterArena dataset is CC-BY-4.0. ' +
+      'Individual questions may remain subject to their original source-dataset terms.',
   });
 
   const candidatePool = createCandidatePoolManifest({
@@ -155,6 +163,8 @@ export function buildRouterArenaBenchmarkRun(
     runId: input.runId,
     createdAt: input.createdAt,
     a3mCommit: input.a3mCommit,
+    selectorCommit: input.selectorCommit,
+    envelopeCommit: input.envelopeCommit,
     routerPolicyVersion: validated.decisionPolicy,
     adapterVersion: ROUTERARENA_ADAPTER_VERSION,
     benchmarkSource: source,

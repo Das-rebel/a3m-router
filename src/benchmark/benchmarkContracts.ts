@@ -71,7 +71,10 @@ export interface BenchmarkSourceManifestInput {
   sourceCommit?: string;
   split: string;
   datasetHash: string;
-  license?: string;
+  /** Licence of the benchmark repository/software (e.g. Apache-2.0). */
+  repositoryLicense?: string;
+  /** Licence of the benchmark dataset (e.g. CC-BY-4.0). */
+  datasetLicense?: string;
   retrievedAt: string;
   officialEvaluatorVersion?: string;
   /** External benchmarks must be evaluation-only (default true). */
@@ -242,7 +245,12 @@ export interface BenchmarkRunRuntime {
 export interface BenchmarkRunInput {
   runId: string;
   createdAt: string;
+  /** A3M commit the run is associated with (typically the selector/router code). */
   a3mCommit: string;
+  /** Commit of the selector/router code that produced the routing decisions. */
+  selectorCommit?: string;
+  /** Commit that generated this benchmark metadata envelope (may differ). */
+  envelopeCommit?: string;
   routerPolicyVersion: string;
   adapterVersion: string;
   benchmarkSource: BenchmarkSourceManifest;
@@ -294,6 +302,12 @@ export function validateBenchmarkRun(r: unknown): string[] {
     if (!isNonEmptyString(o[k])) errors.push(k);
   }
   if (isNonEmptyString(o.a3mCommit) && !/^[0-9a-f]{7,40}$/i.test(o.a3mCommit)) errors.push('a3mCommit');
+  if (o.selectorCommit != null && (typeof o.selectorCommit !== 'string' || !/^[0-9a-f]{7,40}$/i.test(o.selectorCommit))) {
+    errors.push('selectorCommit');
+  }
+  if (o.envelopeCommit != null && (typeof o.envelopeCommit !== 'string' || !/^[0-9a-f]{7,40}$/i.test(o.envelopeCommit))) {
+    errors.push('envelopeCommit');
+  }
   if (!isIsoTimestamp(o.createdAt)) errors.push('createdAt');
   if (typeof o.seed !== 'number' || !Number.isFinite(o.seed)) errors.push('seed');
   if (typeof o.repeats !== 'number' || !Number.isInteger(o.repeats) || o.repeats < 1) errors.push('repeats');

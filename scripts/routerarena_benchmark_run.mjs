@@ -13,7 +13,7 @@
  *   node scripts/routerarena_benchmark_run.mjs --manifest <manifest.json> \
  *      --out <benchmark-run.json> --split <split> --dataset-hash <sha256> \
  *      [--a3m-commit <sha>] [--run-id <id>] [--created-at <iso>] \
- *      [--seed N] [--repeats N] [--status planned|running|completed|failed]
+ *      [--selector-commit <sha>] [--envelope-commit <sha>]  *      [--seed N] [--repeats N] [--status planned|running|completed|failed]
  *
  * Notes:
  * - A3M candidate profiles/prices come from the current HOME's A3M provider
@@ -94,6 +94,8 @@ try {
   envelope = buildRouterArenaBenchmarkRun({
     manifest,
     a3mCommit,
+    selectorCommit: argValue("--selector-commit"),
+    envelopeCommit: argValue("--envelope-commit") || a3mCommit,
     split,
     datasetHash,
     runId,
@@ -124,6 +126,8 @@ console.log(
       runId: envelope.run.runId,
       split: envelope.run.benchmarkSource.split,
       a3mCommit: envelope.run.a3mCommit,
+      selectorCommit: envelope.run.selectorCommit ?? null,
+      envelopeCommit: envelope.run.envelopeCommit ?? null,
       routerPolicyVersion: envelope.run.routerPolicyVersion,
       adapterVersion: envelope.run.adapterVersion,
       seed: envelope.run.seed,
