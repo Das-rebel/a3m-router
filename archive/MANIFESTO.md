@@ -1,41 +1,22 @@
-# A3M Manifesto — Intelligent Multi-LLM Routing
+# Withdrawn historical launch manifesto
 
-*The intelligence layer between your app and every model.*
+**WITHDRAWN. Do not publish, distribute or quote this draft.**
 
----
+This historical material contains RouterArena placement, accuracy, cost or competitor-comparison
+claims that are not supported by an accepted official evaluation. The old A3M proposal
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without
+being merged. The upstream public ranking table inspected on 2026-12-27 did not list A3M.
 
-## The Problem
+All former RouterArena ranking, accuracy, composite-score, cost-per-query, savings-multiplier,
+"first open-source" and competitor-positioning claims in this draft are withdrawn. They must
+not be reused in launch copy, investor materials, social posts, outreach, demos or product pages.
 
-LLM ops are noisy. Expensive. Fragile.
+A fresh, evaluation-only-compliant adapter is being prepared. The current adapter generates
+route predictions only; it has not yet been validated on the official `sub_10` split, and no
+official inference or scoring run has taken place.
 
-You choose providers one at a time. Bills accumulate. Providers fail silently. Quality varies across models. And when one provider fails, everyone retries at once — making the problem worse.
-
-**Sequential fallback is the default. It shouldn't be.**
-
-## The Insight
-
-Every query is different. Some need deep reasoning. Some need creative writing. Some need quick lookups. Most don't need GPT-4o — but you pay for it anyway.
-
-**Nobody does parallel multi-LLM execution with result merging. Everyone does sequential fallback (try A → B → C).**
-
-## The Solution
-
-A3M Router is a routing layer that sits between your app and every LLM provider. It:
-
-1. **Routes** every query to the cheapest capable model (96.77% RouterArena accuracy)
-2. **Executes in parallel** when quality matters (ensemble voting)
-3. **Enforces budgets** with hard caps per user and team
-4. **Recovers gracefully** when providers fail (circuit breaker, failover)
-5. **Learns from history** (persistent memory, exponential moving average)
-
-## The Principles
-
-1. **Parallel first** — When quality matters, run providers concurrently, not sequentially
-2. **Transparent scoring** — Every ensemble result shows why it won
-3. **Cost-aware** — Route simple queries to cheap providers automatically
-4. **Zero ML** — Heuristic routing achieves 96.77% RouterArena accuracy without GPUs or training
-5. **Self-hosted** — No vendor lock-in, no account required
-
----
-
-*A3M Router. Parallel multi-LLM execution with intelligent merge.*
+Current source of truth:
+- [A3M Product Vision](../docs/PRODUCT_VISION.md)
+- [Benchmark Strategy V1](../docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](../docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [Current Benchmark Status](../docs/BENCHMARK.md)
