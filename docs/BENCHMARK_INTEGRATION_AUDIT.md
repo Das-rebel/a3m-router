@@ -36,12 +36,12 @@ convenience.
 
 ### Historical RouterArena submission and stale local tools
 
-A3M's [RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) is closed
-without merge. Its PR body describes an intended feature-based tier router and expected
-performance around 76% accuracy. It does not establish an accepted official score. The current
-RouterArena README leaderboard inspected on 2026-12-27 does not list A3M. A3M's old articles
-that claim 96.77% accuracy / first place are unsupported and are being withdrawn. The number
-appears to conflate the composite score with accuracy; do not reuse it as a score.
+The historical A3M submission proposal to the router-evaluation project was closed
+without merge. [Review the archived proposal record](https://github.com/RouteWorks/RouterArena/pull/144).
+Its description set out expected performance around 76% accuracy and did not establish an
+accepted official result. The upstream public ranking table inspected on 2026-12-27 does not
+list A3M. Earlier publicity drafts used an unverified composite-score/accuracy pairing and
+unsupported placement language. Those statements are not backed and have been removed.
 
 Two checked-in scripts are not valid alternatives to the official adapter:
 - `scripts/benchmark-local-routerarena.ts` synthesises a query from a cached answer's
