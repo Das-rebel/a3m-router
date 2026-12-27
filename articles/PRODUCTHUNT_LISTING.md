@@ -1,48 +1,52 @@
-# ProductHunt Listing
+# Product Hunt Listing — evidence-led draft
 
-## Tagline (60 chars max)
-Same answer as GPT-5. 200× cheaper. #1 on the benchmark.
+**Status:** draft positioning only. Do not publish performance, savings or leaderboard
+claims until a reproducible independent evaluation supports them.
+
+## Tagline
+
+Your AI workload. Your evidence. A smarter model router.
 
 ## One-liner
-Route any LLM query to the cheapest provider that works — across 47+ providers, in parallel.
+
+A self-hosted, OpenAI-compatible gateway building customer-owned evidence about which model
+versions work for which tasks, under which constraints.
 
 ## Description
-GPT-5 costs $10/1K queries. A3M costs $0.0768. Same quality answers.
 
-How? Instead of sending every query to the expensive model, A3M calls multiple providers at once and picks the best answer. The cheapest provider usually wins.
+Teams increasingly use multiple providers and models. The cheapest model is not always the
+one that completes the task, and a successful API response does not prove that the work was
+done correctly.
 
-**Try it right now:**
-```
-npx a3m-router route "What is machine learning?"
-```
+A3M is an open-source, self-hosted LLM gateway. Its current production selector uses
+heuristic routing, retries and provider fallback. Its V4 branch adds durable request/attempt
+memory, evidence provenance and a memory-driven challenger that currently runs in shadow
+mode.
 
-No config needed. Detects your API keys automatically.
+The product direction is to connect task-specific success criteria to actual provider/model
+attempts, independently verifiable outcomes, cost and latency, then make future routing
+decisions explainable and customer-controlled.
 
-**The benchmark says it all:**
+## Current implementation
 
-| Router | Score | Cost/1K queries |
-|--------|:-----:|:---------------:|
-| 🥇 **A3M Router** | **96.77%** | **$0.0768** |
-| 🥈 Sqwish | 75.27 | $0.180 |
-| 🥉 Azure (Microsoft) | 71.87 | $0.220 |
-| GPT-5 (OpenAI) | 64.32 | $10.020 |
-| RouteLLM (Berkeley) | 48.07 | $0.270 |
+- OpenAI-compatible gateway and heuristic route selection.
+- Provider retry and fallback.
+- Request and attempt lifecycle memory on the V4 implementation branch.
+- Version-aware identity where provider configuration supplies a version.
+- Deterministic verification for supported structured response contracts.
+- Memory challenger remains shadow-only; production routing is still legacy.
 
-Source: [RouterArena](https://github.com/RouteWorks/RouterArena/pull/144) — evaluated across 8,400 queries and 9 domains (RouterArena arXiv:2510.00202, our submission pending review).
+## What is not claimed
 
-**The math:** If you spend $1,000/month on LLM APIs, A3M gets you the same quality for ~$5.
+- No demonstrated real-workload advantage from memory routing yet.
+- No verified percentage cost saving or universal quality equivalence.
+- No accepted RouterArena leaderboard position.
+- No claim that every provider, cache, ensemble or guardrail feature is active in the
+  production request path.
 
-**What makes it different:**
-- 🔀 Calls all providers in parallel (not one-by-one)
-- 💰 Routes simple queries to free/cheap providers
-- 🧠 Remembers which providers work best for your queries
-- 🔄 Auto-skips failing providers
-- ⚡ 19.5KB, zero ML, runs anywhere
+## Links
 
-**Links:**
-GitHub: https://github.com/Das-rebel/a3m-router
-Demo: https://das-rebel.github.io/a3m-router/
-Benchmark: https://das-rebel.github.io/a3m-router/benchmark
-
-## Topics
-Developer Tools, AI, API, Open Source, JavaScript
+- GitHub: https://github.com/Das-rebel/a3m-router
+- Product vision: ../docs/PRODUCT_VISION.md
+- Benchmark strategy: ../docs/BENCHMARK_STRATEGY_V1.md
+- Benchmark status: ../docs/BENCHMARK.md
