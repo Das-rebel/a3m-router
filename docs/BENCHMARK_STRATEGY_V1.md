@@ -320,8 +320,23 @@ Existing commands:
   taxonomy and privacy-safe import tools; they do not themselves replay tasks or prove
   workflow success.
 
-The following are planned commands, not yet implemented:
-- npm run eval:routerarena
+The RouterArena decision-only adapter is implemented in:
+- `src/benchmark/routerArenaAdapter.ts`
+- `scripts/routerarena_bridge.mjs`
+- `benchmarks/routerarena/a3m_router.py`
+- `benchmarks/routerarena/build_manifest.py`
+
+Manifest generation is available through:
+`npm run bench:routerarena:manifest -- --price-file <RouterArena/model_profiles.yaml> --mapping <candidate-mapping.json> --as-of YYYY-MM-DD --source <pinned-source-url> --out <manifest.json>`.
+
+The official decision-only prediction smoke test, after installing the Python plugin into a local pinned RouterArena checkout, is:
+`python router_inference/generate_prediction_file.py a3m-router sub_10 --no-optimality`
+followed by:
+`python router_inference/check_config_prediction_files.py a3m-router sub_10`.
+
+**Not yet validated:** this command has not yet been run against the live `sub_10` dataset. The adapter currently has fixture tests only. It produces decisions only and does not call model inference or score the answers.
+
+The following adapters/commands remain planned, not implemented:
 - npm run eval:llmrouterbench
 - npm run eval:autobench
 - npm run eval:agents -- --benchmark terminal-bench-3
