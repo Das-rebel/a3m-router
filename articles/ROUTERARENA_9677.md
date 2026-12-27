@@ -1,78 +1,23 @@
-# A3M Router Hits 96.77% on RouterArena at $0.0768/1K
+# Withdrawn: historical RouterArena claim correction
 
-A3M Router is an open-source adaptive multi-model router for Node.js that routes each request across 47+ LLM providers using cost, latency, confidence, provider health, semantic cache, and task-tier signals.
+**Do not publish or quote this draft.** Its previous headline incorrectly described an
+unaccepted RouterArena submission as an official result.
 
-The latest official RouterArena submission is now live as [PR #144](https://github.com/RouteWorks/RouterArena/pull/144).
+The historical A3M submission is
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144). GitHub shows that
+the PR was closed without being merged. Its body described expected performance around 76%
+accuracy, not an official evaluation result. No accepted leaderboard result is established by
+that PR.
 
-## Official RouterArena result
+The previous draft combined the figures 0.9404, 96.77%, $0.0768/1K and 1.0000 robustness as
+though they were an official measured outcome. That assertion is withdrawn. The available
+evidence does not support calling 96.77% an accuracy score or claiming first place.
 
-RouterArena evaluated the A3M submission on the full 8,400-query split and reported:
+A3M will need a fresh, rules-compliant RouterArena run using the current benchmark version,
+the official prediction-generation/inference/evaluation pipeline, and a pinned model pool and
+price manifest before publishing any ranking.
 
-| Metric | Result |
-|---|---:|
-| RouterArena Score | **0.9404** |
-| Accuracy | **96.77%** |
-| Avg cost / 1K queries | **$0.0768** |
-| Robustness | **1.0000** |
-| Abnormal entries | **0** |
-
-The submission also includes a robustness split with a perfect **1.0000** robustness score.
-
-## What changed
-
-Earlier A3M entries were heuristic-only. This submission adds a small research path for cost-aware routing experiments, including:
-
-- Monte Carlo Tree Search routing experiments for quality/cost trade-offs.
-- Real provider integration scaffolding for OpenAI-compatible, OpenRouter, Anthropic, Groq, MiniMax, and Ollama providers.
-- RouterArena prediction generation and official evaluation workflow.
-- LiveCodeBench answer generation using OpenRouter free models, with only locally validated code answers committed as fenced Python blocks.
-
-The key point: A3M is not trying to become a giant chat model. It is a routing layer that helps applications choose the cheapest capable model without adding GPU training or a heavy ML dependency.
-
-## Why this matters
-
-LLM routing is usually framed as a simple fallback chain:
-
-1. Try the cheapest model.
-2. If it fails, try the next one.
-3. Keep escalating until something answers.
-
-That is cheap, but it is reactive. A better router should infer the task type before calling a model, estimate the required quality tier, check provider health, respect budget, and use cached answers when possible.
-
-A3M's approach is:
-
-- **Parallel multi-LLM execution** for high-value or ambiguous tasks.
-- **Cost-aware routing** for budget-sensitive applications.
-- **Semantic cache** to avoid repeated provider calls.
-- **Provider health and circuit breakers** to avoid degraded endpoints.
-- **OpenAI-compatible API** so existing apps can use it as a drop-in gateway.
-- **No ML training requirement** for the core router.
-
-## Install
-
-```bash
-npm install adaptive-memory-multi-model-router
-```
-
-Or run directly:
-
-```bash
-npx a3m-router route "Explain quantum computing in one paragraph"
-```
-
-## Links
-
-- GitHub: https://github.com/Das-rebel/a3m-router
-- npm: https://www.npmjs.com/package/adaptive-memory-multi-model-router
-- RouterArena PR #144: https://github.com/RouteWorks/RouterArena/pull/144
-
-## What is next
-
-The next milestones are:
-
-1. Keep RouterArena PR #144 clean and respond to maintainer feedback.
-2. Improve the remaining LiveCodeBench tasks only when locally validated answers are safe.
-3. Convert benchmark proof into broader distribution through awesome-lists, benchmark repos, and developer posts.
-4. Keep npm version cadence stable and avoid noisy auto-publishing.
-
-A3M's goal is simple: make multi-model applications cheaper, faster, and more reliable without forcing every team to build their own routing infrastructure.
+Current plan:
+- [A3M Benchmark Strategy V1](../docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](../docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [A3M Benchmark Status](../docs/BENCHMARK.md)
