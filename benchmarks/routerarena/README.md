@@ -52,20 +52,34 @@ BaseRouter, inference code, evaluator or datasets.
 
 ## Create a pinned candidate manifest
 
-Copy manifest.example.json and replace every placeholder.
+Copy candidate-mapping.example.json and replace every placeholder. This mapping contains
+only the explicit RouterArena alias, A3M model profile key and canonical candidate identity.
+
+Build the actual manifest from the exact local RouterArena price file:
+
+~~~bash
+python3 /path/to/a3m-router/benchmarks/routerarena/build_manifest.py \
+  --price-file /path/to/RouterArena/model_cost/model_profiles.yaml \
+  --mapping /path/to/candidate-mapping.json \
+  --as-of 2026-12-27 \
+  --source https://github.com/RouteWorks/RouterArena/blob/<pinned-sha>/model_cost/model_profiles.yaml \
+  --out /path/to/routerarena-a3m-manifest.json
+~~~
+
+The builder requires PyYAML (already used by RouterArena's price tooling). It resolves
+exact profile keys or exact aliases only. Unknown or ambiguous aliases fail closed. It pins
+the SHA-256 of the exact price file bytes and copies USD-per-1M input/output prices into the
+generated manifest.
 
 For each candidate:
 - routerArenaModel must exactly match one entry in RouterArena's model pool.
 - a3mModelKey must exactly match a key in A3M's built MODEL_PROFILES snapshot.
 - candidateId must be the canonical provider/model@version identity. Use unknown if A3M
   does not know the exact version.
-- costPerMillionUsd must match A3M's profile and the exact pinned RouterArena
-  model_profiles.yaml rates. Values are USD per 1M input/output tokens.
 
-The manifest's priceManifest.sha256 must be the SHA-256 of the exact
-RouterArena model_cost/model_profiles.yaml used for the run. The bridge checks the file hash
-before reading tasks. If the candidate pool or prices cannot be represented exactly by A3M,
-the adapter fails closed. Do not silence or override a price mismatch.
+The A3M bridge then revalidates candidate availability, identity/version and price equality
+against the loaded A3M MODEL_PROFILES. If the candidate pool or prices cannot be represented
+exactly by A3M, the adapter fails closed. Do not silence or override a price mismatch.
 
 ## Prepare an isolated A3M selection-only provider profile
 
