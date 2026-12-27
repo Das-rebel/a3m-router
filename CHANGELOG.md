@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Fixed (V4 stabilisation & validation)
+- Routing: replaced the polynomial multimodal-detection regex
+  (`generate.*picture|generate.*image`) with the linear, behaviour-equivalent
+  `isMultimodalPrompt()` helper, resolving the CodeQL
+  `js/polynomial-redos` annotation on `src/routing/advancedRouter.ts`.
 - CI: `test/multiProcessStore.test.ts` now allows only Node's known
   `ExperimentalWarning: SQLite is an experimental feature ...` (plus its
   `--trace-warnings` hint) in child-process stderr; any other stderr still

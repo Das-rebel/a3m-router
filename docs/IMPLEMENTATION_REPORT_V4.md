@@ -65,7 +65,7 @@ npm run build
   -> tsc -p tsconfig.build.json; BUILD_EXIT=0
 
 npx vitest run tests/
-  -> Test Files 19 passed (19); Tests 356 passed (356); TESTS_EXIT=0
+  -> Test Files 20 passed (20); Tests 359 passed (359); TESTS_EXIT=0
 
 npx vitest run test/
   -> Test Files 24 passed (24); Tests 292 passed (292); TEST_EXIT=0
@@ -267,10 +267,11 @@ Summary of conclusions (full report in `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`):
 - PR #67 is unmerged and the implementation PR may be blocked by local `gh` token permissions.
 - Pre-existing type diagnostics in `advancedRouter.ts` under the non-build tsconfig remain
   untouched (`npm run build` passes).
-- CodeQL workflow run `51995350338` succeeded, but a CodeQL check annotation flags a
-  pre-existing polynomial-regex (ReDoS) finding at `src/routing/advancedRouter.ts:638`
-  (`isMultimodal` regex, commit `0a619cad`, 2026-06-05). It is not introduced by this branch
-  and was not changed here.
+- CodeQL had flagged a pre-existing polynomial-regex (ReDoS) finding at
+  `src/routing/advancedRouter.ts:638` (`/image|video|audio|generate.*picture|generate.*image|transcribe|voice/i`
+  from commit `0a619cad`, 2026-06-05). Fixed behaviour-preservingly in commit `0d9cd3b` by
+  replacing `generate.*picture` with the linear `isMultimodalPrompt()` helper (equivalence
+  tested in `tests/routing/multimodalPrompt.test.ts`, including adversarial input).
 
 ## 10. Task 9 — Integrated implementation PR
 
@@ -314,5 +315,6 @@ was opened through the user's logged-in GitHub session in Brave:
 | `814c808` | Stabilisation: allow only Node SQLite ExperimentalWarning in multi-process test; bound streamed verification buffer; record retry counts; empty-chain request event; backend parity tests |
 | `6f86163` | Diagnostics: explain memory evaluation gap without tuning holdout |
 | `3c5a9c5` | Extract Anthropic non-stream `tool_use` blocks in no-body fallback |
+| `0d9cd3b` | Behaviour-preserving linear replacement for the multimodal regex (fixes CodeQL polynomial-ReDoS annotation) |
 | `42b92b8` | docs: stabilisation validation report, Node compatibility matrix, diagnostics date |
 | `b629b6a` | docs: add integrated PR #69 link and stabilisation changelog |
