@@ -1,25 +1,22 @@
----
-title: A3M Router Demo
-emoji: 🔀
-colorFrom: green
-colorTo: blue
-sdk: gradio
-sdk_version: 5.34.0
-app_file: app.py
-pinned: false
-license: mit
-short_description: '#1 LLM routing benchmark & cheapest router with memory'
----
+# Withdrawn Hugging Face Space description
 
-# 🔀 A3M Router — #1 LLM Routing Benchmark & No. 1 in Cost with Memory
+**WITHDRAWN. Do not publish, distribute or quote this draft.**
 
-See how parallel LLM execution works in real-time. Enter a query and watch 7 providers compete simultaneously.
+This historical material contains RouterArena placement, accuracy, cost or competitor-comparison
+claims that are not supported by an accepted official evaluation. The old A3M proposal
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without
+being merged. The upstream public ranking table inspected on 2026-12-27 did not list A3M.
 
-- 🏆 **#1 on RouterArena** (0.9404 / 96.77%)
-- 💰 **Cheapest** at $0.0768/1K queries
-- 🔓 **Open-source** (MIT), 19.5KB
-- 🧠 **Only LLM router with memory**
+All former RouterArena ranking, accuracy, composite-score, cost-per-query, savings-multiplier,
+"first open-source" and competitor-positioning claims in this draft are withdrawn. They must
+not be reused in launch copy, investor materials, social posts, outreach, demos or product pages.
 
-[Try it live →](https://github.com/Das-rebel/a3m-router)
+A fresh, evaluation-only-compliant adapter is being prepared. The current adapter generates
+route predictions only; it has not yet been validated on the official `sub_10` split, and no
+official inference or scoring run has taken place.
 
-> Repo note: this is the refreshed HF Space demo variant in this repo (Gradio SDK 5.34.0); the older variant lives in [`../huggingface_space/`](../huggingface_space/).
+Current source of truth:
+- [A3M Product Vision](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/PRODUCT_VISION.md)
+- [Benchmark Strategy V1](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [Current Benchmark Status](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK.md)
