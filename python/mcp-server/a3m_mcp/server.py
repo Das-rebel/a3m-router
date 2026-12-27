@@ -34,7 +34,7 @@ except ImportError:
 
 
 SERVER_NAME = "a3m-router"
-SERVER_VERSION = "2.18.0"
+SERVER_VERSION = "2.19.0"
 
 _router: Optional["A3MRouter"] = None
 

@@ -160,9 +160,12 @@ class RouterArenaPluginTests(unittest.TestCase):
         argv = popen.call_args.args[0]
         self.assertEqual(argv[0], "node-test")
         self.assertIn("--manifest", argv)
-        self.assertIn(str(self.manifest), argv)
+        # The plugin resolves paths before handing them to the bridge, so
+        # compare resolved paths (on macOS the temp dir is a symlink:
+        # /var -> /private/var).
+        self.assertIn(str(Path(self.manifest).resolve()), argv)
         self.assertIn("--price-file", argv)
-        self.assertIn(str(self.price_file), argv)
+        self.assertIn(str(Path(self.price_file).resolve()), argv)
         router.close()
         self.assertTrue(fake_process.wait_called)
         self.assertTrue(fake_process.stdin.closed)

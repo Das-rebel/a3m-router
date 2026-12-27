@@ -24,7 +24,8 @@ import pytest
 #   python/            -> the `a3m` SDK package
 #   python/mcp-server  -> the `a3m_mcp` MCP server package
 _PYTHON_DIR = Path(__file__).resolve().parents[2] / "python"
-for _path in (str(_PYTHON_DIR), str(_PYTHON_DIR / "mcp-server")):
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+for _path in (str(_REPO_ROOT), str(_PYTHON_DIR), str(_PYTHON_DIR / "mcp-server")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
