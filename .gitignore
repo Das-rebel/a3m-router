@@ -20,3 +20,5 @@ build/
 *.pyc
 python/__pycache__/
 .pytest_cache/
+
+dist.bak*/
