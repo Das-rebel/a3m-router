@@ -74,8 +74,34 @@ class A3MRouter(BaseRouter):
             encoding="utf-8",
             bufsize=1,
         )
-        if self._process.poll() is not None:
-            raise RuntimeError("A3M RouterArena bridge failed during startup.")
+        try:
+            if self._process.poll() is not None or self._process.stdout is None:
+                raise RuntimeError("A3M RouterArena bridge failed during startup.")
+            # Fail during plugin initialization, not on the first task, if the
+            # manifest, pinned price hash or candidate mapping is invalid.
+            ready_line = self._process.stdout.readline()
+            ready = json.loads(ready_line) if ready_line else {}
+            if ready.get("ready") is not True:
+                raise RuntimeError(
+                    "A3M RouterArena bridge did not send a ready handshake: "
+                    + str(ready.get("error") or "unexpected EOF/response")
+                )
+            if ready.get("policy") != "legacy-stateless":
+                raise RuntimeError("A3M RouterArena bridge selected an unsupported policy.")
+            if not isinstance(ready.get("candidateCount"), int) or ready["candidateCount"] <= 0:
+                raise RuntimeError("A3M RouterArena bridge reported an empty candidate pool.")
+            if not isinstance(ready.get("candidatePoolSha256"), str):
+                raise RuntimeError("A3M RouterArena bridge did not report a candidate-pool hash.")
+            self.candidate_pool_sha256 = ready["candidatePoolSha256"]
+            self.candidate_count = ready["candidateCount"]
+        except Exception:
+            if self._process.poll() is None:
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=3)
+                except Exception:
+                    self._process.kill()
+            raise
         atexit.register(self.close)
 
     def _get_prediction(self, query: str) -> str:
