@@ -53,9 +53,7 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 function jsonResponse(res: http.ServerResponse, statusCode: number, body: object): void {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    // CORS headers are applied by the gateway router (src/server/router.ts).
   });
   res.end(JSON.stringify(body));
 }

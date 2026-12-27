@@ -27,7 +27,7 @@ function readVersion(): string {
 }
 
 function jsonResponse(res: http.ServerResponse, statusCode: number, body: object): void {
-  res.writeHead(statusCode, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+  res.writeHead(statusCode, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
 

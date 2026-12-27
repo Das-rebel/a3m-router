@@ -12,7 +12,6 @@ import { generatePrometheusMetrics } from '../metrics';
 function textResponse(res: http.ServerResponse, statusCode: number, body: string): void {
   res.writeHead(statusCode, {
     'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
     'Cache-Control': 'no-cache',
   });
   res.end(body);

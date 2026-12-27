@@ -12,7 +12,7 @@ console.log(`
 ║                                                          ║
 ║            Parallel Multi-LLM Execution Engine           ║
 ║                                                          ║
-║  47+ Providers  ·  Ensemble Voting  ·  62% Cost Savings  ║
+║  47+ Providers  ·  Ensemble Voting  ·  Evidence-Driven   ║
 ╚══════════════════════════════════════════════════════════╝
 `);
 

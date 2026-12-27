@@ -72,12 +72,9 @@ function isValidUrl(url: string): boolean {
 
 function jsonResponse(res: http.ServerResponse, statusCode: number, body: any): void {
   const payload = JSON.stringify(body);
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  });
+  // CORS headers are added by the router's CORS policy (src/server/router.ts);
+  // handlers never hardcode Access-Control-Allow-Origin.
+  res.writeHead(statusCode, { "Content-Type": "application/json" });
   res.end(payload);
 }
 

@@ -165,11 +165,8 @@ export function handleDashboardRequest(
 ): boolean {
   const url = req.url || "/";
 
-  // CORS headers
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-
+  // CORS headers are applied by the gateway router (src/server/router.ts);
+  // this handler must not hardcode a wildcard origin.
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();

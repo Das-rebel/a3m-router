@@ -327,7 +327,17 @@ npm run eval:golden          -> Golden route check PASSED (16 cases)
 git diff --check              -> exit 0
 ```
 
-## 8e. CodeQL `js/insufficient-password-hash` fixed (2026-12-27)
+## 8e. CORS header consolidation (2026-12-27)
+
+Removed all hardcoded `Access-Control-Allow-Origin: *` headers from
+`src/server/proxyServer.ts` (`jsonResponse`), `src/server/dashboard.ts` and the chat /
+completions / embeddings / health / models / metrics handlers. The router
+(`src/server/router.ts`) is now the single authority that emits CORS headers according to
+`A3M_CORS_ORIGINS` (default: none; disallowed origins get HTTP 403). Also replaced the
+static "62% Cost Savings" TUI banner claim with "Evidence-Driven". Tests added in
+`tests/security/gatewaySecurity.test.ts` (33 tests in the file).
+
+## 8f. CodeQL `js/insufficient-password-hash` fixed (2026-12-27)
 
 `src/server/auth.ts` `constantTimeEqual` previously SHA-256-hashed both values so
 `crypto.timingSafeEqual` received equal-length digests. CodeQL flagged this as an

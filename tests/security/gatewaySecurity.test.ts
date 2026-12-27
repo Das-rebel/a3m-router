@@ -710,3 +710,30 @@ describe('CORS policy', () => {
     expect(evil.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
+
+describe('dashboard handler CORS cleanliness', () => {
+  it('does not hardcode a wildcard origin (router owns CORS)', async () => {
+    const { handleDashboardRequest } = await import('../../src/server/dashboard');
+    const setHeader = vi.fn();
+    const writeHead = vi.fn();
+    const end = vi.fn();
+    const res = { setHeader, writeHead, end } as any;
+    const handled = handleDashboardRequest({ url: '/api/stats', method: 'GET' } as any, res);
+    expect(handled).toBe(true);
+    expect(setHeader).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
+    expect(writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+    expect(end).toHaveBeenCalled();
+  });
+
+  it('handles OPTIONS without emitting a wildcard origin', async () => {
+    const { handleDashboardRequest } = await import('../../src/server/dashboard');
+    const setHeader = vi.fn();
+    const writeHead = vi.fn();
+    const end = vi.fn();
+    const res = { setHeader, writeHead, end } as any;
+    const handled = handleDashboardRequest({ url: '/api/stats', method: 'OPTIONS' } as any, res);
+    expect(handled).toBe(true);
+    expect(setHeader).not.toHaveBeenCalled();
+    expect(writeHead).toHaveBeenCalledWith(204);
+  });
+});

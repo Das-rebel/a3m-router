@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed (CORS header consolidation + unsupported TUI claim)
+- Removed every hardcoded `Access-Control-Allow-Origin: *` (and related
+  Allow-Methods/Allow-Headers) from `src/server/proxyServer.ts`,
+  `src/server/dashboard.ts` and all handlers (`chatHandler`, `completionsHandler`,
+  `embeddingsHandler`, `healthHandler`, `modelsHandler`, `metricsHandler`). The
+  router (`src/server/router.ts`) is now the single place that emits CORS
+  headers according to `A3M_CORS_ORIGINS`.
+- `src/tui/dashboard.ts` banner no longer claims "62% Cost Savings"
+  (unsupported static claim); it now reads "Evidence-Driven".
+- `tests/security/gatewaySecurity.test.ts`: added dashboard-handler CORS tests
+  (no wildcard on GET, no headers on OPTIONS).
+
 ### Fixed (CodeQL js/insufficient-password-hash in API key comparison)
 - `src/server/auth.ts`: `constantTimeEqual` no longer hashes API keys with
   SHA-256. It compares UTF-8 buffers with `crypto.timingSafeEqual`; when lengths
