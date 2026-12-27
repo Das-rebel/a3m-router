@@ -96,9 +96,13 @@ HOME=/tmp/a3m-ra-home node scripts/routerarena_benchmark_run.mjs   --manifest /t
 
 | Split | Dataset SHA-256 | Source manifest hash | Candidate pool hash |
 |---|---|---|---|
-| sub_10 | `53ecb8128c647ca229556aad994a6de0a7c590e0630442e555cb25d74ae94365` | `09db519e82f6e539cd0af5cbda521259b6296ad7ab3177a58d89b619515a2cf3` | `20aec11c0a1590fc8ac9e3b3132eb0c080512958f03622cda13b6b5c9c423940` |
-| full | `2477938c5b0c0642e114d3a092f5811f0728f55231eb2174bc4f39fac32dc2ef` | `b989f9fa859213f73e612ba816ffc4def39b48c3dc1d560a102cbfdf3a4b7ac2` | `54df889603078b50f7892e319f4e19e2533965f2b1df0aab542da5d21ca338f5` |
-| robustness | `e4ad97113a26e2b2ec17adb9c193bb20b54404efc1b65e4d2bcba72366b9ebda` | `fa1b2f4aa1bdd5a183aa3c00c7bf6e56425e826830d8116695d87f38ac04214b` | `5fbfff1ac467b9fa0d7f8b8527ce079de9df91bbbc69d5e39882b1cc23bf249b` |
+| sub_10 | `53ecb8128c647ca229556aad994a6de0a7c590e0630442e555cb25d74ae94365` | `aefdd371588af787fc96908f4507a93b5255c1c4e84c59d26bbfee21ff62408f` | `7c42f36e0dac6aefd28ad8d2a2626dd986a45b5f93f199630168819bf0570528` |
+| full | `2477938c5b0c0642e114d3a092f5811f0728f55231eb2174bc4f39fac32dc2ef` | `11f093de74e34c05e2aeafb82e987b95b3936e58b5fd420a1149a02c4159534c` | `b9592c6db46b27ad2e8a29564f2f65dbea6284c73acf3b80529de5db1c9e8d58` |
+| robustness | `e4ad97113a26e2b2ec17adb9c193bb20b54404efc1b65e4d2bcba72366b9ebda` | `94edeac1910628bd3c965ffcb49ff6a03cc4cf9c8fb71d55ed6759b83b9fa20c` | `f5bd8b95fd8bc8813952d2bc3741ff749a1cdadcf7445bb3f85cc7463c7b5f92` |
+
+The envelopes were regenerated after the licence and commit-provenance fix:
+`a3mCommit=3f771eb`, `selectorCommit=3f771eb`, `envelopeCommit=ee02f80`,
+`repositoryLicense=Apache-2.0`, `datasetLicense=CC-BY-4.0`.
 
 Envelope files are saved next to each prediction file as `benchmark-run.json` under
 `/Users/Subho/RouterArena/a3m_submission/<split>/`.

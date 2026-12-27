@@ -347,6 +347,21 @@ lengths it performs one dummy `timingSafeEqual` on the presented buffer (work de
 only on the presented value's length) and returns `false`. PR #69's CodeQL check is
 now green (`CodeQL pass`).
 
+## 8g. Final pre-merge audit fixes (2026-12-27)
+- Licence metadata: `BenchmarkSourceManifest` now separates `repositoryLicense` and
+  `datasetLicense`.
+RouterArena records Apache-2.0 (repository) and CC-BY-4.0 (dataset) instead of
+an incorrect MIT value.
+- Commit provenance: `BenchmarkRun` records optional `selectorCommit` (routing code) and
+  `envelopeCommit` (metadata generator) separately; regenerated RouterArena envelopes use
+  `selectorCommit=3f771eb` and `envelopeCommit=ee02f80`.
+- LLMRouterBench adapter implemented (`src/benchmark/llmRouterBenchAdapter.ts`,
+  `scripts/llmrouterbench_outcome_table.mjs`, `npm run eval:llmrouterbench`);
+  see `docs/LLMROUTERBENCH_ADAPTER.md` for measured `aime/hybrid` results and honest
+  limitations (hybrid memory 0.8750 = global baseline 0.8750, gate insufficient_evidence).
+- Documentation statuses synced (`IMPLEMENTATION_PLAN_V4.md`, `BENCHMARK_INTEGRATION_AUDIT.md`,
+  `BENCHMARK_STRATEGY_V1.md`, `ROUTERARENA_LOCAL_RUN.md`).
+
 ## 9. Known bugs and unresolved risks
 
 - Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.
