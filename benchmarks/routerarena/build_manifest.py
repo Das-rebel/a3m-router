@@ -59,7 +59,7 @@ def build_manifest(
     source: str,
 ) -> dict[str, Any]:
     """Pure manifest builder, separated from YAML file parsing for testability."""
-    if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", as_of):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):
         raise ValueError("--as-of must use the exact YYYY-MM-DD format")
     try:
         date.fromisoformat(as_of)
