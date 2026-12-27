@@ -237,6 +237,40 @@ describe('progressive retrieval stages', () => {
     expect(ev.evidence.byCandidate[A1].episodes).toBe(1);
   });
 
+  it('stage 6c: distinct requests sharing a structural key are NOT collapsed as near-duplicates', () => {
+    // Regression: two different requests (different fingerprints) that share a
+    // coarse structural key and identical signature terms were collapsed into
+    // one. In a homogeneous corpus that shrank the evidence window until a
+    // candidate's quality could no longer be estimated, and the selection fell
+    // back to the cost tie-break.
+    const sigA = sig('fix this typescript bug', { taskFingerprint: 'a'.repeat(64) });
+    const sigB = sig('fix this typescript bug', { taskFingerprint: 'b'.repeat(64) });
+    const e1 = episode('e-1', sigA, [att('e-1', 1, A1)], tsOffsetDays(1));
+    const e2 = episode('e-2', sigB, [att('e-2', 1, A1)], tsOffsetDays(0));
+
+    const res = retrieveEpisodes([e1, e2], { taskSignature: sigA, nowMs: NOW_MS });
+    expect(res.selected).toHaveLength(2);
+    expect(res.duplicates).toHaveLength(0);
+
+    // Both requests count as independent observations.
+    const ev = evidenceForTask([e1, e2], { taskSignature: sigA, nowMs: NOW_MS });
+    expect(ev.evidence.byCandidate[A1].episodes).toBe(2);
+  });
+
+  it('stage 6d: legacy episodes without a fingerprint still collapse structurally', () => {
+    // Without a fingerprint there is no request identity, so the structural +
+    // lexical heuristic remains the fallback.
+    const legacyA = sig('fix this typescript bug');
+    const legacyB = sig('fix this typescript bug');
+    delete (legacyA as { taskFingerprint?: string }).taskFingerprint;
+    delete (legacyB as { taskFingerprint?: string }).taskFingerprint;
+    const e1 = episode('e-1', legacyA, [att('e-1', 1, A1)], tsOffsetDays(1));
+    const e2 = episode('e-2', legacyB, [att('e-2', 1, A1)], tsOffsetDays(0));
+    const res = retrieveEpisodes([e1, e2], { taskSignature: legacyA, nowMs: NOW_MS });
+    expect(res.selected).toHaveLength(1);
+    expect(res.duplicates).toHaveLength(1);
+  });
+
   it('stage 6b: limit bounds the selection', () => {
     const episodes = [
       episode('e-1', sig('fix this typescript bug', { taskFingerprint: '3'.repeat(64) }), [att('e-1', 1, A1)], tsOffsetDays(3)),

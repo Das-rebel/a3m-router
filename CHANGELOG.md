@@ -27,13 +27,29 @@
   `comparisonVsHistoricalModel`), so a policy is never credited for tasks it declined to answer.
 - The gate cannot pass a memory policy with no selection of its own.
 
+### Fixed (near-duplicate collapsing merged distinct requests)
+- The near-duplicate test was `sameFingerprint || (sameStructure && lexicalSimilarity >= 0.92)`.
+  The second clause compares only coarse signature fields, so in a homogeneous corpus every task
+  shared a structural key and distinct requests were collapsed into one representative: 118
+  training episodes became 11. With 11 observations the challenger's quality estimate stopped
+  discriminating (five different models ended up with an identical verified-quality lower bound),
+  so the ranking fell through to the cost tie-break and the challenger became "pick the cheapest
+  model that happened to succeed on the retrieved window".
+- The fingerprint is the request identity. When both requests carry one, distinct requests are now
+  distinct observations; the structural + lexical heuristic remains only as a fallback for legacy
+  episodes without a fingerprint. Pinned by `test/retrieval.test.ts` stages 6c and 6d.
+- Effect on the success objective (same-task lift over the training-best single model):
+  `bbh/test` -0.2546 -> -0.0046, `gpqa/test` -0.1625 -> -0.0625.
+
 ### Measured (negative result, recorded as measured)
 - Across `aime/hybrid`, `bbh/test`, `emorynlp/test`, `gpqa/test` and `humaneval/test`, the memory
-  challenger **never beats** a training-best single model. Its best case is parity
-  (`humaneval/test`, lift `0.0000`, success objective); elsewhere it trails by 0.13 to 0.25.
-- Diagnostic: the challenger selects one or two candidates for an entire slice, so its evidence is
-  not task-discriminative within a homogeneous corpus. Production routing stays
-  legacy-authoritative and the challenger stays shadow-only.
+  challenger **never beats** a training-best single model. After the retrieval fix it reaches
+  parity on two slices (`0.0000`, `0.0000`) and comes close on a third (`-0.0046`); on
+  `gpqa/test` it trails by 0.0625.
+- Corpus headroom: routing by the best model per intent bucket (chosen on training only) beats the
+  single global best model by at most +0.0151 and is *worse* on `gpqa/test`. Task-discriminative
+  routing has almost no headroom on these corpora, so the remaining gap is largely a property of
+  the data. Production routing stays legacy-authoritative and the challenger stays shadow-only.
 
 ## [2.19.0] - 2026-12-27
 

@@ -252,9 +252,22 @@ export function retrieveEpisodes(episodes: Episode[], query: RetrievalQuery): Re
       const sFp = s.request.taskSignature?.taskFingerprint;
       const mFp = m.request.taskSignature?.taskFingerprint;
       const sameFingerprint = Boolean(sFp && mFp && sFp === mFp);
+      // The fingerprint is the request identity. When both requests carry one,
+      // distinct requests are distinct observations even when they share a
+      // coarse structural key (intent/language/mode/risk/tools): collapsing
+      // them would shrink the evidence window so far that a candidate's
+      // quality could no longer be estimated, and the selection would fall
+      // back to the cost tie-break.
+      // The structural + lexical heuristic is only a fallback for legacy
+      // episodes that carry no fingerprint at all.
+      const fingerprintsComparable = Boolean(sFp && mFp);
       const sameStructure =
         structuralKey(s.request.taskSignature) === structuralKey(m.request.taskSignature);
-      return sameFingerprint || (sameStructure && lexicalSimilarity(s.terms, m.terms) >= nearDuplicateThreshold);
+      const structurallyNearDuplicate =
+        !fingerprintsComparable &&
+        sameStructure &&
+        lexicalSimilarity(s.terms, m.terms) >= nearDuplicateThreshold;
+      return sameFingerprint || structurallyNearDuplicate;
     });
     if (rep) {
       m.duplicateOf = rep.request.requestId;

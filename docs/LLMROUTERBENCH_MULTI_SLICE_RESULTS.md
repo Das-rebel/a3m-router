@@ -2,7 +2,8 @@
 
 These are **measured** results from the offline LLMRouterBench outcome table. Nothing here is
 projected, extrapolated, or carried over from another corpus. The V4 memory-routing hypothesis is
-**not supported** by this evidence, and the numbers below are reported as measured.
+**not supported** by this evidence, and the numbers below are reported as measured — including the
+harness defect that was found and fixed while measuring them.
 
 ## How this was measured
 
@@ -13,7 +14,40 @@ projected, extrapolated, or carried over from another corpus. The V4 memory-rout
 - Candidates are the models with complete outcome coverage for that slice.
 - The rollout gate is evaluated by `evaluateTournamentGates` on the same locked holdout.
 
-### Two corrections made to the harness before these numbers were taken
+## Root cause found while measuring this
+
+The first measurement showed the memory challenger picking a model with a **0.56** training success
+rate over one with a **0.89** rate — a challenger that could not see its own evidence. Tracing it
+down found a real defect in the retrieval layer:
+
+**Near-duplicate collapsing was merging distinct requests.** The near-duplicate test was
+`sameFingerprint || (sameStructure && lexicalSimilarity >= 0.92)`. The second clause compares only
+*coarse signature fields* (intent, language, modality, output contract, execution mode, risk class,
+tools) — and, for every episode carrying a fingerprint, two genuinely different requests that share
+those fields were treated as duplicates of each other. In a homogeneous benchmark slice, where all
+tasks share a dataset, intent and mode, that collapsed the whole training set: **118 episodes became
+11**.
+
+With 11 observations the challenger's quality estimate stopped discriminating. Five very different
+models ended up with an *identical* verified-quality lower bound (`0.688`, 11 successes, 0 failures),
+so the ranking fell through to the cost tie-break and the challenger effectively became "pick the
+cheapest model that happened to succeed on the retrieved window".
+
+**Fix** (`src/learning/retrieval.ts`): the fingerprint is the request identity. When both requests
+carry one, distinct requests are distinct observations; the structural + lexical heuristic is now
+only a fallback for legacy episodes that carry no fingerprint at all. Pinned by
+`test/retrieval.test.ts` stages 6c and 6d.
+
+The effect on the success objective (same-task lift over the training-best single model):
+
+| Slice | Before the fix | After the fix |
+|---|---|---|
+| `aime/hybrid` | 0.0000 | 0.0000 |
+| `bbh/test` | −0.2546 | **−0.0046** |
+| `gpqa/test` | −0.1625 | **−0.0625** |
+| `humaneval/test` | 0.0000 | 0.0000 |
+
+## Two corrections made to the gate before these numbers were taken
 
 1. **The gate could be passed by a policy that never decided anything.** Backoff trials reuse
    another policy's choice (legacy selector, then the historical model), so a policy that always
@@ -23,74 +57,88 @@ projected, extrapolated, or carried over from another corpus. The V4 memory-rout
    the **same task subset**, and refuses to pass a policy that made no selection of its own.
 2. **The historical-model baseline was unavailable**, so every slice returned
    `insufficient_evidence`. LLMRouterBench timestamps each model's run, which gives the table a
-   real temporal dimension: the historical baseline is now the model that had already solved a
-   task **in an earlier run** than the slice's evaluation moment.
+   real temporal dimension: the historical baseline is now the model that had already solved a task
+   **in an earlier run** than the slice's evaluation moment.
 
 ## Results
 
-`global` = training-best single model (argmax training verified-success rate, chosen without
-seeing the holdout). `historical` = earliest verified solver per task. `memory` = the memory
-challenger. Lift columns are same-task comparisons restricted to the tasks the memory policy
-itself chose.
+`global` = training-best single model (argmax training verified-success rate, chosen without seeing
+the holdout). `historical` = earliest verified solver per task. `memory` = the memory challenger.
+Lift columns are same-task comparisons restricted to the tasks the memory policy itself chose.
+Cost is USD per verified success.
 
-| Slice | Tasks | Models | global | historical | memory (cost objective) | memory backoff | memory picks | lift vs global | lift vs historical | memory (success objective) | lift vs global | verdict |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `aime/hybrid` | 60 | 38 | 0.8750 | 1.0000 | 0.8750 | 0/24 | 2 | 0.0000 | −0.1250 | 0.8750 | 0.0000 | fail |
-| `bbh/test` | 1080 | 38 | 0.8843 | 1.0000 | 0.6296 | 0/432 | 2 | −0.2546 | −0.3660 | 0.6296 | −0.2546 | fail |
-| `emorynlp/test` | 697 | 20 | 0.3441 | 1.0000 | 1.0000 | 279/279 | 0 | — | — | 1.0000 | — | insufficient_evidence |
-| `gpqa/test` | 198 | 38 | 0.7875 | 1.0000 | 0.6625 | 0/80 | 1 | −0.1250 | −0.3375 | 0.6250 | −0.1625 | fail |
-| `humaneval/test` | 164 | 22 | 0.9242 | 1.0000 | 0.7879 | 0/66 | 1 | −0.1364 | −0.2000 | 0.9242 | 0.0000 | fail |
+| Slice | Tasks | Models | global | historical | memory (cost objective) | lift vs global | memory (success objective) | lift vs global | lift vs historical | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `aime/hybrid` | 60 | 38 | 0.8750 | 1.0000 | 0.5833 | −0.2917 | 0.8750 | 0.0000 | −0.1250 | fail |
+| `bbh/test` | 1080 | 38 | 0.8843 | 1.0000 | 0.8241 | −0.0602 | 0.8796 | −0.0046 | −0.1142 | fail |
+| `emorynlp/test` | 697 | 20 | 0.3441 | 1.0000 | 1.0000 | — | 1.0000 | — | — | insufficient_evidence |
+| `gpqa/test` | 198 | 38 | 0.7875 | 1.0000 | 0.4750 | −0.3125 | 0.7250 | −0.0625 | −0.2750 | fail |
+| `humaneval/test` | 164 | 22 | 0.9242 | 1.0000 | 0.7879 | −0.1364 | 0.9242 | 0.0000 | −0.0769 | fail |
 
-Cost per verified success (USD) for the same runs:
+Cost per verified success (USD):
 
 | Slice | global | memory (cost objective) | memory (success objective) |
 |---|---|---|---|
-| `aime/hybrid` | 0.00814 | 0.00904 | 0.00904 |
-| `bbh/test` | 0.00127 | 0.00000 | 0.00000 |
-| `emorynlp/test` | 0.00008 | 0.00005 | 0.00005 |
-| `gpqa/test` | 0.05717 | 0.00481 | 0.01463 |
+| `aime/hybrid` | 0.00733 | 0.00000 | 0.00733 |
+| `bbh/test` | 0.00032 | 0.00000 | 0.00031 |
+| `emorynlp/test` | 0.00008 | 0.00010 | 0.00010 |
+| `gpqa/test` | 0.05717 | 0.00000 | 0.01791 |
 | `humaneval/test` | 0.00286 | 0.00000 | 0.00286 |
 
 ## What the numbers say
 
-1. **The memory challenger never beats the training-best single model.** Its best case is parity:
-   on `humaneval/test` with the success objective it reproduces the baseline exactly
-   (lift `0.0000`, same cost). On `aime/hybrid` it ties on success rate at a slightly higher cost
-   per verified success (`1.11x`), and the gate rejects it. On `gpqa/test` and `bbh/test` it loses
-   by 0.13 to 0.25.
-2. **Its evidence is not task-discriminative within a slice.** The challenger selects **one or two
-   candidates for the entire slice** (1 pick on `gpqa` and `humaneval`, 2 on `bbh`, out of 80-432
-   holdout tasks). The retrieved evidence sets are near-identical across tasks in a homogeneous
-   corpus, so the challenger degenerates into a single-model router whose choice is essentially
-   arbitrary relative to the training-argmax choice — and loses when it differs.
-3. **The default objective was misaligned with the gate.** The challenger ranked by *lowest cost
-   per verified success*, while the gate measures *success-rate lift*. That is why it was cheap and
-   worse. `A3M_MEMORY_OBJECTIVE=verified_success` aligns the two: it recovers the baseline on
-   `humaneval` and `aime`, and it is the objective that the measured comparison should use.
-4. **The quality bar behaves as an on/off switch, not a dial.** Raising
-   `A3M_MEMORY_MIN_VERIFIED_QUALITY` from 0.5 to 0.7 on `bbh/test` moved the challenger from
-   selecting to backing off on 100% of holdout tasks, because the bar is a hard eligibility filter
-   rather than a preference.
-5. **`emorynlp/test` is `insufficient_evidence`, not a pass.** The challenger backed off on every
-   holdout task; its apparent 1.0000 is the historical model's score, and the corrected gate
-   refuses to count it.
-6. **The historical baseline is a reference, not a target.** It uses each task's own outcome
-   history and selects only models that had already solved that task, so it is effectively a
-   time-restricted per-task oracle. It reaches 1.0000 by construction on every slice. Beating it
-   is not the goal; it exists so that "no evidence yet" is distinguishable from "no improvement".
+1. **After the retrieval fix, the memory challenger reaches parity with the training-best single
+   model on two slices and comes close on a third** (`0.0000`, `0.0000`, `−0.0046`, `−0.0625`). It
+   still does not **beat** it.
+2. **The default objective is the wrong one for the gate.** The challenger ranks by *lowest cost per
+   verified success* by default, which is why it was cheap and worse. `A3M_MEMORY_OBJECTIVE=verified_success`
+   aligns the objective with the success-rate lift the gates measure, and is what the table above
+   reports as the "success objective".
+3. **The historical baseline is a reference, not a target.** It uses each task's own outcome history
+   and selects only models that had already solved that task, so it is effectively a time-restricted
+   per-task oracle and reaches 1.0000 by construction. Beating it is not the goal; it exists so that
+   "no evidence yet" is distinguishable from "no improvement".
+4. **`emorynlp/test` is `insufficient_evidence`, not a pass.** The challenger backed off on every
+   holdout task; its apparent 1.0000 is the historical model's score, and the corrected gate refuses
+   to count it.
+
+## How much headroom does task-discriminative routing even have?
+
+To separate "A3M is weak" from "the corpus offers nothing", the corpus was analysed directly: for
+each slice, the best model **per intent bucket** (chosen on training tasks only) was compared with
+the single global best model, both measured on the holdout.
+
+| Slice | global best model (holdout) | best-per-intent routing (holdout) | difference |
+|---|---|---|---|
+| `aime/hybrid` | 0.6667 | 0.6818 | +0.0151 |
+| `bbh/test` | 0.9028 | 0.9056 | +0.0028 |
+| `gpqa/test` | 0.8500 | 0.8333 | **−0.0167** |
+| `humaneval/test` | 0.8485 | 0.8485 | 0.0000 |
+| `emorynlp/test` | 0.3656 | 0.3656 | 0.0000 |
+
+**Task-discriminative routing has almost no headroom on these corpora.** The dominant intent
+(`reason`) covers 92–99% of the tasks and its best model *is* the global best model; the minority
+intents are tiny (n = 1–115) and their per-intent winners are chosen on a handful of training
+tasks, so they do not generalise — on `gpqa/test` per-intent routing is actually **worse** than the
+global model.
+
+So the honest reading of the tables above is: the memory challenger is now close to the practical
+ceiling for this data, and the remaining gap is largely a **property of the corpus**, not only a
+defect in A3M. Squeezing more out of these slices would mean overfitting to a handful of minority
+tasks.
 
 ## What this means for the V4 thesis
 
 The evidence-based statement is: **on real, multi-domain benchmark slices, evidence-driven memory
-routing has not yet shown an advantage over simply picking the best model from historical data.**
-The production routing path therefore stays legacy-authoritative and the memory challenger stays
-shadow-only. No rollout, no canary, no activation.
+routing reaches parity with, but does not beat, simply picking the best model from historical
+data — and these corpora offer at most ~1.5 points of headroom for any task-discriminative
+router.** The production routing path therefore stays legacy-authoritative and the memory
+challenger stays shadow-only. No rollout, no canary, no activation.
 
-To change this conclusion, the next thing to test is task-discriminative evidence: retrieval that
-separates tasks by features that actually predict model performance, so the challenger can pick
-*different* models for *different* tasks rather than one model for a whole slice. The current
-corpus supports only slice-level discrimination, which is why the challenger collapses to a single
-candidate.
+To change this conclusion, the next thing to test is a corpus where model strengths genuinely vary
+by task type — long-context versus code versus tool-use, with substantial minority groups — and a
+retrieval scheme that discriminates on those features. The current slices cannot answer that
+question in either direction.
 
 ## Reproducing
 
