@@ -85,6 +85,34 @@ class RouterArenaManifestBuilderTests(unittest.TestCase):
                 source="test",
             )
 
+    def test_rejects_malformed_string_alias_list(self):
+        data = {
+            "models": {
+                "vendor/model": {
+                    "price": {"input": 0.2, "output": 0.8},
+                    "aliases": "model-alias",
+                }
+            }
+        }
+        with self.assertRaisesRegex(ValueError, "aliases must be a list of strings"):
+            build_manifest(
+                price_file_bytes=self.price_bytes,
+                price_data=data,
+                mapping_data=self.mapping,
+                as_of="2026-12-27",
+                source="test",
+            )
+
+    def test_rejects_noncanonical_date_format(self):
+        with self.assertRaisesRegex(ValueError, "exact YYYY-MM-DD"):
+            build_manifest(
+                price_file_bytes=self.price_bytes,
+                price_data=self.price_data,
+                mapping_data=self.mapping,
+                as_of="20261227",
+                source="test",
+            )
+
     def test_rejects_duplicate_a3m_mapping(self):
         row = self.mapping["candidates"][0]
         bad = {"candidates": [row, {**row, "routerArenaModel": "second-alias"}]}
