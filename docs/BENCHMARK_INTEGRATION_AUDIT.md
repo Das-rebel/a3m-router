@@ -23,9 +23,36 @@ Do not run paid inference until these constraints and the model-coverage manifes
 | `npm run eval:shadow` | Legacy versus budget-adjusted heuristic divergence and projected cost | Memory challenger quality or counterfactual task success |
 | `npm run eval:memory` | Synthetic locked-holdout memory policy comparison | Real-world model superiority; current synthetic gate is a known negative |
 | `npm run eval:memory -- --memory-dir <dir>` | Chronological diagnostics from observed A3M episodes | Outcomes for candidates never observed |
+| `src/benchmark/modelTournament.ts` | Injected-executor all-candidate matrix, locked holdout, training-only memory, global/historical/legacy/structured/hybrid/oracle comparisons | A public leaderboard score until an official adapter and compatible outcomes are supplied |
 | `npm run pi:inventory`, `pi:taxonomy`, `pi:adapter`, `pi:corpus` | Local Pi usage, privacy-safe observations, and replay-corpus provenance | A public benchmark or independently verified task success |
 
-A3M already has a reusable memory challenger interface (`selectWithMemoryChallenger`) and a durable episode store. The legacy production selector remains authoritative. Do not change that rollout contract for benchmark convenience.
+A3M already has a reusable memory challenger interface (`selectWithMemoryChallenger`), a durable episode store, and an all-candidate evaluation engine in
+`src/benchmark/modelTournament.ts`. That harness accepts an injected executor, builds
+training memory only from the training split, keeps a locked holdout, and compares historical,
+global-best, optional legacy, structured-memory, hybrid-memory and oracle policies. Reuse it
+for outcome-table evaluation instead of creating a second tournament engine. The legacy
+production selector remains authoritative. Do not change that rollout contract for benchmark
+convenience.
+
+### Historical RouterArena submission and stale local tools
+
+A3M's [RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) is closed
+without merge. Its PR body describes an intended feature-based tier router and expected
+performance around 76% accuracy. It does not establish an accepted official score. The current
+RouterArena README leaderboard inspected on 2026-12-27 does not list A3M. A3M's old articles
+that claim 96.77% accuracy / first place are unsupported and are being withdrawn. The number
+appears to conflate the composite score with accuracy; do not reuse it as a score.
+
+Two checked-in scripts are not valid alternatives to the official adapter:
+- `scripts/benchmark-local-routerarena.ts` synthesises a query from a cached answer's
+  `global_index` and hard-codes the actual tier as `free`; it does not evaluate RouterArena
+  prompts or answer quality.
+- `scripts/routerarena_ensemble.js` calls six models per query and uses majority voting.
+  That is a paid ensemble, not a router-selection policy, and it does not implement the
+  official BaseRouter decision contract.
+
+Do not run either script as an A3M RouterArena score. Preserve them only as historical code
+until separately reviewed for archival/removal.
 
 ## 2. RouterArena integration audit
 
