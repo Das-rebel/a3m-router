@@ -268,6 +268,8 @@ PWE-1 deliverables implemented on this branch:
 - `src/benchmark/modelTournament.ts` — all-candidate tournament planner/runner and gates
   (executor injected; no live model calls; holdout locked; unverified is not failure;
   `activationAllowed` always false).
+- `scripts/pi_feedback_import.mjs` (`npm run pi:import`) — watermark-based incremental Pi ->
+  A3M durable memory import (explicit `--memory-dir`, unchanged sessions skipped, idempotent).
 - `docs/PI_WORKLOAD_INVENTORY.md` — measured aggregates, limitations and usage.
 
 Running an actual all-candidate model tournament still requires a live executor and explicit approval

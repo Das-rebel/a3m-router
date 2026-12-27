@@ -35,7 +35,8 @@
     "pi:inventory": "node scripts/pi_session_inventory.mjs",
     "pi:taxonomy": "node scripts/pi_workload_taxonomy.mjs",
     "pi:adapter": "node scripts/pi_history_adapter.mjs",
-    "pi:corpus": "node scripts/pi_replay_corpus.mjs"
+    "pi:corpus": "node scripts/pi_replay_corpus.mjs",
+    "pi:import": "node scripts/pi_feedback_import.mjs"
   },
   "keywords": [
     "llm-router",

@@ -33,7 +33,7 @@
  * Requires `npm run build` first (imports the canonical TS modules from dist/).
  */
 
-import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir, stat, rename } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, basename, resolve } from "node:path";
@@ -85,6 +85,8 @@ const backend = argValue("--backend") || "auto";
 const limitSessions = Number.parseInt(argValue("--limit-sessions") || "", 10);
 const limitTurns = Number.parseInt(argValue("--limit-turns") || "", 10);
 const summaryPath = argValue("--summary");
+const watermarkPath = argValue("--watermark");
+const force = args.includes("--force");
 const pretty = args.includes("--pretty");
 
 const { deriveTaskSignature, verifyGatewayResponse, createMemoryStore } = await loadDist();
@@ -145,6 +147,7 @@ const summary = {
   workflowOutcomeNote:
     "A completed model turn is not a completed task; the adapter never infers workflow success.",
   sessionsScanned: 0,
+  sessionsSkippedUnchanged: 0,
   workflows: 0,
   turns: 0,
   turnsWithVerification: 0,
@@ -163,7 +166,23 @@ const summary = {
   projects: {},
   sessionsWithGit: 0,
   memory: null,
+  watermark: watermarkPath ? { path: watermarkPath, entries: 0 } : null,
 };
+
+let watermark = null;
+if (watermarkPath) {
+  try {
+    const parsed = JSON.parse(await readFile(watermarkPath, "utf8"));
+    if (parsed && typeof parsed === "object" && parsed.sessions && typeof parsed.sessions === "object") {
+      watermark = parsed;
+    }
+  } catch {
+    watermark = null;
+  }
+  if (!watermark) {
+    watermark = { schemaVersion: "pi-feedback-watermark-v1", sessions: {}, lastRunAt: null };
+  }
+}
 
 let memoryStore = null;
 if (memoryDir) {
@@ -211,6 +230,27 @@ async function walk(dir) {
     if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
     if (limitSessions > 0 && summary.sessionsScanned >= limitSessions) return;
 
+    const relPath = path.startsWith(sessionsRoot) ? path.slice(sessionsRoot.length) : path;
+    const workflowId = `pi-${sha256(relPath).slice(0, 16)}`;
+
+    let fileStat;
+    try {
+      fileStat = await stat(path);
+    } catch {
+      continue;
+    }
+    const prevWatermark = watermark?.sessions?.[workflowId];
+    if (
+      watermark &&
+      !force &&
+      prevWatermark &&
+      prevWatermark.size === fileStat.size &&
+      prevWatermark.mtimeMs === fileStat.mtimeMs
+    ) {
+      summary.sessionsSkippedUnchanged++;
+      continue;
+    }
+
     let raw;
     try {
       raw = await readFile(path, "utf8");
@@ -251,8 +291,6 @@ async function walk(dir) {
     }
 
     summary.sessionsScanned++;
-    const relPath = path.startsWith(sessionsRoot) ? path.slice(sessionsRoot.length) : path;
-    const workflowId = `pi-${sha256(relPath).slice(0, 16)}`;
     summary.workflows++;
     bump(summary.projects, project);
 
@@ -553,10 +591,27 @@ async function walk(dir) {
 
       prevTimestampMs = Number.isFinite(tsMs) ? tsMs : prevTimestampMs;
     }
+
+    if (watermark) {
+      watermark.sessions[workflowId] = {
+        size: fileStat.size,
+        mtimeMs: fileStat.mtimeMs,
+        updatedAt: new Date().toISOString(),
+      };
+    }
   }
 }
 
 await walk(sessionsRoot);
+
+if (watermark) {
+  watermark.lastRunAt = new Date().toISOString();
+  await mkdir(dirname(watermarkPath), { recursive: true });
+  const tmpPath = `${watermarkPath}.tmp`;
+  await writeFile(tmpPath, JSON.stringify(watermark, null, pretty ? 2 : 0) + "\n", "utf8");
+  await rename(tmpPath, watermarkPath);
+  summary.watermark = { path: watermarkPath, entries: Object.keys(watermark.sessions).length };
+}
 
 if (outStream) {
   await new Promise((resolveStream) => outStream.end(resolveStream));

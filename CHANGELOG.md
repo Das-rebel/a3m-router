@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added (PWE-1 deliverable 7: incremental Pi -> A3M feedback loop)
+- `scripts/pi_feedback_import.mjs` (`npm run pi:import`): watermark-based incremental import of
+  Pi sessions into A3M durable memory via the privacy-safe adapter. Requires an explicit
+  `--memory-dir` (or `A3M_MEMORY_DIR`); records one request/attempt + versioned events per
+  assistant turn grouped by `workflowId`; skips unchanged sessions using
+  `<memory-dir>/pi-feedback-watermark.json` (size + mtime); remains idempotent without the
+  watermark or with `--force`; never stores prompts/responses/tool args/results/errors.
+- `scripts/pi_history_adapter.mjs`: added `--watermark <file>` and `--force` flags plus
+  `sessionsSkippedUnchanged` in its summary.
+- `tests/tools/piFeedbackImport.test.ts`: explicit memory dir requirement, watermark skip,
+  incremental modification import, `--force` idempotency, content-leak checks.
+
+
 ### Added (PWE-1 deliverables 5-6: all-candidate model tournament)
 - `src/benchmark/modelTournament.ts` + `test/modelTournament.test.ts` (12 tests):
   - `planModelTournament`: matrix size, frozen holdout manifest/hash, candidate manifest, cost estimate

@@ -299,3 +299,53 @@ Honest semantics:
 Validation: `test/modelTournament.test.ts` (12 tests) — plan/cost/manifest, outcome truth table, full matrix execution,
 determinism, executor-error handling, unverified handling, unavailable historical baseline, gate pass/fail/insufficient
 and report formatting.
+
+---
+
+## Incremental Pi → A3M feedback loop (`scripts/pi_feedback_import.mjs`, `npm run pi:import`)
+
+PWE-1 deliverable 7. Thin, standalone wrapper around the privacy-safe adapter:
+
+```
+node scripts/pi_feedback_import.mjs --memory-dir <a3m-memory-dir> \
+  [--dir <pi-sessions>] [--backend auto|sqlite|jsonl] [--watermark <file>] \
+  [--limit-sessions N] [--limit-turns N] [--force] [--summary <file>] \
+  [--json] [--pretty]
+npm run pi:import -- --memory-dir ~/.a3m-router/memory
+```
+
+Behaviour:
+- Requires an explicit `--memory-dir` (or `A3M_MEMORY_DIR`); refuses to guess, because a
+  first full-history import can be large (measured: ~7.4 KB per assistant turn in SQLite).
+- Writes one A3M request + attempt + versioned events per assistant turn, grouped by a
+  per-session `workflowId` (`pi-<sha256(relative path)[0:16]>`), using the adapter's
+  deterministic request/attempt/event ids.
+- Maintains a watermark at `<memory-dir>/pi-feedback-watermark.json` mapping each workflow id
+  to the session file's `size` + `mtimeMs`. Unchanged sessions are skipped; new or modified
+  sessions are re-processed. Re-running is idempotent even if the watermark is lost or
+  `--force` is used (deterministic ids + PRIMARY KEY constraints).
+- `--limit-sessions N` bounds how many new/changed sessions one run will process (useful for
+  a cron/LaunchAgent or first backfill).
+- Never stores prompts, responses, thinking blocks, tool arguments, tool results, shell
+  output or error messages. Outcomes remain `unverified` (no workflow success is inferred).
+
+### Measured validation (temp memory directory, 2026-12-27)
+
+```
+# run 1
+node scripts/pi_feedback_import.mjs --memory-dir /tmp/pi_feedback_mem --backend sqlite --limit-sessions 25
+  sessionsProcessed: 25, sessionsSkippedUnchanged: 0, turnsImported: 1358,
+  turnsWithVerification: 1156,
+  durableMemory: { requests: 1358, attempts: 1358, events: 6490, storeKind: "sqlite" }
+
+# run 2 (same command)
+  sessionsProcessed: 25, sessionsSkippedUnchanged: 25, turnsImported: 59,
+  durableMemory: { requests: 1417, attempts: 1417, events: 6689, storeKind: "sqlite" }
+```
+Run 2 proves unchanged sessions are skipped while the next unwatermarked sessions are
+imported incrementally.
+
+Tests: `tests/tools/piFeedbackImport.test.ts` (2 tests) — explicit memory dir required,
+watermark skip on re-run, append-only change imports only the changed session, `--force`
+stays idempotent, durable SQLite events all validate and contain no sentinel secrets, and
+no secrets appear in stdout/summary/watermark.
