@@ -1,109 +1,22 @@
-# Benchmark Maintainer Outreach Templates
+# Withdrawn RouterArena maintainer outreach draft
 
-## RouterArena Maintainers
-**Repo:** https://github.com/RouteWorks/RouterArena  
-**PR:** https://github.com/RouteWorks/RouterArena/pull/152
+**WITHDRAWN. Do not publish, distribute or quote this draft.**
 
-**Email/Issue Template:**
-```
-Subject: A3M Router PR #152 - Quick Question About Free-Tier Mapping
+This historical material contains RouterArena placement, accuracy, cost or competitor-comparison
+claims that are not supported by an accepted official evaluation. The old A3M proposal
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without
+being merged. The upstream public ranking table inspected on 2026-12-27 did not list A3M.
 
-Hi [Maintainer],
+All former RouterArena ranking, accuracy, composite-score, cost-per-query, savings-multiplier,
+"first open-source" and competitor-positioning claims in this draft are withdrawn. They must
+not be reused in launch copy, investor materials, social posts, outreach, demos or product pages.
 
-I submitted PR #152 for A3M Router evaluation and have a quick question:
+A fresh, evaluation-only-compliant adapter is being prepared. The current adapter generates
+route predictions only; it has not yet been validated on the official `sub_10` split, and no
+official inference or scoring run has taken place.
 
-The submission uses google/gemma-4-31b-it:free via OpenRouter. However, this model 
-caps at ~50% accuracy. For our premium submission (PR #144), we achieved 96.77% 
-accuracy using DeepSeek-V4-Pro.
-
-Would you be open to:
-1. Accepting the free-tier result as-is (showing cost-accuracy tradeoff)?
-2. Or adding a "premium" tier for routers with higher-capability APIs?
-
-Happy to schedule a 15-min call to discuss.
-
-Best,
-Subho
-https://github.com/Das-rebel/a3m-router
-```
-
----
-
-## LLMRouterBench Maintainers
-**Repo:** https://github.com/ynulihao/LLMRouterBench  
-**PR:** https://github.com/ynulihao/LLMRouterBench/pull/3
-
-**Email Template:**
-```
-Subject: A3M Router Baseline Submission - LLMRouterBench PR #3
-
-Hi [Maintainer],
-
-I added A3M Router as a baseline in PR #3. A3M is unique because:
-- No training required (pure API orchestration)
-- 96.77% accuracy with premium APIs
-- $0.077/1K cost (cheapest in RouterArena)
-- MERGED in RouterEval (EMNLP 2025)
-
-Would love to schedule a call to walk through the implementation and discuss 
-any improvements needed for acceptance.
-
-Best,
-Subho
-```
-
----
-
-## routerbench Maintainers
-**Repo:** https://github.com/withmartian/routerbench  
-**PR:** https://github.com/withmartian/routerbench/pull/14
-
-**Email Template:**
-```
-Subject: A3M Router for routerbench - PR #14
-
-Hi [Maintainer],
-
-I submitted A3M Router as a router implementation in PR #14.
-
-Key features:
-- Parallel multi-LLM execution with scoring
-- Shapley value credit assignment
-- Thompson Sampling for exploration/exploitation
-- 62.9% cost savings vs all-premium baseline
-
-Happy to address any feedback. Open to a call if helpful.
-
-Best,
-Subho
-```
-
----
-
-## MMR-Bench Maintainers
-**Repo:** https://github.com/Hunter-Wrynn/MMR-Bench  
-**PR:** https://github.com/Hunter-Wrynn/MMR-Bench/pull/4
-
-**Email Template:**
-```
-Subject: A3M Router Multimodal Submission - MMR-Bench PR #4
-
-Hi [Maintainer],
-
-Submitted A3M Router for multimodal LLM routing evaluation in PR #4.
-
-A3M supports vision-language models via:
-- Provider orchestration (47+ providers)
-- Cost-quality scoring
-- Transparent routing decisions
-
-Would appreciate feedback on the implementation.
-
-Best,
-Subho
-```
-
----
-
-## RouterEval Maintainers (Already Merged)
-**Status:** ✅ MERGED - No action needed
+Current source of truth:
+- [A3M Product Vision](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/PRODUCT_VISION.md)
+- [Benchmark Strategy V1](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [Current Benchmark Status](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK.md)
