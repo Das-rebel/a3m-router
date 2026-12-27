@@ -34,6 +34,7 @@ class FakeProcess:
     def __init__(self, *args, **kwargs):
         self.args = args
         self.kwargs = kwargs
+        router_models = kwargs.get("router_models", ["gpt-4o-mini"])
         self.stdin = FakePipe()
         self.stdout = FakePipe(
             json.dumps({
@@ -41,7 +42,7 @@ class FakeProcess:
                 "policy": "legacy-stateless",
                 "candidateCount": 1,
                 "candidatePoolSha256": "a" * 64,
-                "routerArenaModels": ["gpt-4o-mini"],
+                "routerArenaModels": router_models,
             }) + "\n"
             + json.dumps({
                 "selected_model": "gpt-4o-mini",
@@ -132,6 +133,16 @@ class RouterArenaPluginTests(unittest.TestCase):
         for p in self.module_patches:
             p.stop()
         self.temp.cleanup()
+
+    def test_plugin_rejects_candidate_pool_mismatch_before_any_task(self):
+        fake_process = FakeProcess(router_models=["not-in-router-config"])
+        with patch.object(self.plugin.subprocess, "Popen", return_value=fake_process):
+            with self.assertRaisesRegex(RuntimeError, "must exactly match"):
+                self.plugin.A3MRouter("a3m-router")
+
+        self.assertTrue(fake_process.terminated)
+        self.assertTrue(fake_process.wait_called)
+        self.assertEqual(fake_process.stdin.writes, [])
 
     def test_plugin_uses_persistent_jsonl_bridge_and_returns_official_alias(self):
         fake_process = FakeProcess()
