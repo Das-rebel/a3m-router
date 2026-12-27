@@ -1107,10 +1107,9 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
     return null;
   }).filter((d): d is CandidateDiagnostic => d !== null);
 
-  // Diversity history is scoped to the actual eligible pool. Adding or
-  // configuring an unrelated provider must not reset this request pool's
-  // learned traffic-share window.
-  const poolKey = [...eligibleNames].sort().join(',');
+  // Diversity history is scoped to the declared candidate pool, not the
+  // full local catalogue and not per-query capability/budget exclusions.
+  const poolKey = candidate_names.filter(name => profiles[name]).sort().join(',');
   maybeResetForPoolChange(poolKey);
 
   if (eligibleNames.length === 0) {
