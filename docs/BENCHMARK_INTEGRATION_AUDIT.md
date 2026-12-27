@@ -1,0 +1,197 @@
+# External Benchmark Integration Audit
+
+Status: engineering audit for P0 adapter implementation.
+Date: 2026-12-27.
+Target branch: `implementation/router-memory-phase-0-1`.
+
+## Executive conclusion
+
+A3M can integrate directly with RouterArena's router plugin contract, but a naïve adapter would produce a misleading result. Three constraints must be solved first:
+
+1. RouterArena model aliases must map explicitly to A3M's configured provider/model keys.
+2. A3M's legacy scoring currently derives cost percentiles from its entire configured provider profile set, not only the benchmark candidate pool. A benchmark run therefore needs a strictly isolated candidate/pricing context or an explicit candidate-profile API.
+3. `A3M_DECISION_ENGINE=memory` does not make `routeQuery` return a memory decision. The current public wrapper always returns the legacy choice and records the challenger as shadow telemetry. A benchmark adapter must call the challenger as a separate offline policy, using a frozen, pre-existing memory snapshot.
+
+Do not run paid inference until these constraints and the model-coverage manifest are validated. No paid inference or leaderboard submission was performed during this audit.
+
+## 1. Existing A3M evaluation assets
+
+| Asset | What it measures | What it does not prove |
+|---|---|---|
+| `npm run eval:golden` | Deterministic route snapshot regression | Model answer quality or external router rank |
+| `npm run eval:routing` | Prompt feature / routing classifier checks | Live candidate-by-task output quality |
+| `npm run eval:shadow` | Legacy versus budget-adjusted heuristic divergence and projected cost | Memory challenger quality or counterfactual task success |
+| `npm run eval:memory` | Synthetic locked-holdout memory policy comparison | Real-world model superiority; current synthetic gate is a known negative |
+| `npm run eval:memory -- --memory-dir <dir>` | Chronological diagnostics from observed A3M episodes | Outcomes for candidates never observed |
+| `npm run pi:inventory`, `pi:taxonomy`, `pi:adapter`, `pi:corpus` | Local Pi usage, privacy-safe observations, and replay-corpus provenance | A public benchmark or independently verified task success |
+
+A3M already has a reusable memory challenger interface (`selectWithMemoryChallenger`) and a durable episode store. The legacy production selector remains authoritative. Do not change that rollout contract for benchmark convenience.
+
+## 2. RouterArena integration audit
+
+Upstream:
+- Repository: https://github.com/RouteWorks/RouterArena
+- Code license: Apache-2.0 (confirmed from upstream LICENSE).
+- Dataset policy: evaluation-only. The upstream README explicitly prohibits training, fitting, calibration or tuning on RouterArena prompts, labels, templates, evaluation configs or other submissions' answers.
+- Router plugin: subclass `router_inference.router.base_router.BaseRouter`; implement `_get_prediction(query) -> model_name`.
+- Official generation: `router_inference/generate_prediction_file.py <router_name> <split>`.
+- Splits: `sub_10` for smoke testing, `full` for complete local/official evaluation, and `robustness` for prompt-perturbation evaluation.
+- Official prediction validation: `router_inference/check_config_prediction_files.py`.
+- Inference/scoring are separate: `llm_inference/run.py` obtains model responses; `llm_evaluation/run.py` evaluates them. Generating route decisions alone is not a completed score.
+
+### Safe adapter shape
+
+Use the upstream BaseRouter and official prediction-file generator. Keep A3M's adapter in this repository or a clearly separated integration package; do not copy upstream evaluator code.
+
+The plugin receives only the query string and returns one model name from its configured model list. It must not inspect the RouterArena dataset name, category, labels, score files, global index, prompt template metadata, or evaluation config when choosing a model.
+
+A3M aliases must be defined in a checked-in example manifest, for example:
+
+```json
+{
+  "routerarena_model_name": "gpt-4o-mini",
+  "a3m_candidate_id": "openrouter/openai/gpt-4o-mini@<explicit-or-unknown-version>"
+}
+```
+
+The example above is illustrative only; the actual A3M candidate ID must be verified against a user's installed provider configuration. Never guess model aliases or versions.
+
+At adapter startup:
+- verify that every RouterArena candidate has exactly one explicit A3M mapping;
+- verify that each A3M candidate exists and is eligible in the isolated runtime profile;
+- fail closed on missing mappings or duplicate aliases;
+- report the common candidate pool and coverage;
+- map the selected A3M candidate back to the exact RouterArena model name in its config;
+- record the decision policy, candidate-pool hash, price-manifest hash and A3M commit.
+
+### Cost and candidate-pool fairness
+
+RouterArena expects model prices in its own `model_cost/model_profiles.yaml` and evaluates model-generated responses after routing. A3M's current catalogue comments describe manually configured estimates and state that pricing is not fully verified.
+
+The A3M adapter must not silently mix:
+- RouterArena's inference price manifest;
+- A3M's stale or manually configured provider costs;
+- current provider prices;
+- a different model pool.
+
+The run must pin a dated price manifest and configure A3M's routing profile to the same rates where its policy uses price. Actual billed cost remains measured by the official inference pipeline when available.
+
+**Confirmed A3M code issue:** `routeQueryLegacy` computes its dynamic cost percentiles from `Object.values(profiles)`, i.e. the full configured profile catalogue, while a benchmark caller may pass a narrower `available_models` list. This makes the decision context depend on models outside the benchmark candidate pool. The pool-change diversity reset also currently references the full profile set. Fix or explicitly eliminate these dependencies before claiming a fair RouterArena score.
+
+### Spend controls
+
+- Run the official `sub_10` decision-generation stage first.
+- Do not run `llm_inference/run.py` until the user approves a cost estimate and model pool.
+- The official prediction generator can add optimality rows for other models in the pool on `sub_10` and `full`; these increase inference calls. Surface that multiplier in every estimate.
+- For robustness-only route-flip measurements, use the official robustness path; do not launch extra completions unless required by the protocol.
+- Pin the RouterArena git SHA and exact split files.
+
+### Dataset licensing
+
+The RouterArena repository code is Apache-2.0. That does not by itself establish redistribution rights for all datasets or cached model outputs. Read the Hugging Face dataset card and task-specific terms before copying, storing, publishing or redistributing any dataset rows or outputs.
+
+## 3. LLMRouterBench integration audit
+
+Upstream:
+- Repository: https://github.com/ynulihao/LLMRouterBench
+- Repository README states MIT licensing for original project code and benchmark contributions, while the LICENSE explicitly says third-party datasets/code retain their own licenses.
+- The repository advertises 33 models, 21+ datasets, 10 routing baselines, 400K+ instances and performance-only plus performance-cost settings.
+- Standardized data fields include dataset/split/model/record identifiers, prompt, prediction, ground truth, score, token counts and cost.
+- `BaselineDataLoader` supports iterator loading and `split_by_dataset_then_prompt`; the latter keeps all model records for the same prompt on one side of the split and supports OOD datasets.
+
+### Recommended evaluation method
+
+Use the benchmark's normalized per-model records as an offline outcome table. The router sees only the task input and the eligible candidate list. It must not see test-set scores, cached answers or outcome labels before choosing.
+
+For the memory challenger:
+- construct memory only from the approved training split;
+- convert a dataset score to verification evidence only through a dataset-specific adapter with documented score semantics;
+- retain source dataset, split, verifier/scorer and score provenance;
+- do not treat incomparable benchmark scores as one universal quality label;
+- evaluate on the untouched test split and report in-domain/OOD separately.
+
+For the global best-single baseline, select the model using training/validation only. Calculate the per-instance oracle only after all candidate outcomes are available, and report it as an upper bound.
+
+Candidate-pool parity is a hard requirement. The 33-model advertised pool is not automatically the A3M-supported pool. Start with one small cohort whose candidates are actually available through A3M. Report missing candidates and a distinct cohort if exact parity is impossible.
+
+Do not mirror third-party datasets into the A3M repository. Use upstream loaders or a locally provisioned, license-compliant data directory. Pin the upstream SHA and file/dataset hashes.
+
+## 4. AutoBench integration audit
+
+Source: https://www.autobench.org/reports
+
+The public October 23, 2026 report describes a pre-registered router audit on 252 long-form questions, 17 router configurations, billed prices and 10,000 resamples. The public report is evidence about the published experiment, not proof that the underlying task data and runner are openly redistributable.
+
+Action:
+- request/verify access to the exact frozen data and protocol before calling an experiment an official reproduction;
+- if unavailable, implement a clearly labelled independent replication of the methodology on a permitted dataset;
+- use actual billed costs and paired bootstrap intervals;
+- keep best fixed-model and cheapest-eligible baselines;
+- do not claim an AutoBench leaderboard result without its accepted protocol and artifact.
+
+## 5. Agent-work benchmarks
+
+These are model/workflow benchmarks, not pure router leaderboards. They must be run with the same agent harness, system prompt, tools, context policy, turn/action limits, sandbox and verifier across all router policies.
+
+| Benchmark | Best A3M use | Integration caveat |
+|---|---|---|
+| BFCL V4 | Function selection, arguments, multi-turn and agentic tool execution | Distinguish native tool support from prompt-based function-call workarounds; pin BFCL evaluator/data commit |
+| Terminal-Bench 3.0 | Terminal and engineering workflow completion | Pin Harbor and task release; isolate task and verifier containers; high live-inference cost |
+| SWE-Bench Pro V2 | Long-horizon software engineering | Use V2's locked protocol and pristine re-grading; document remaining verifier risks |
+| tau-bench 2.0 | Multi-turn airline, retail and telecom task completion | Start with frozen English text tasks; pin the 2.0 task set; keep post-hoc quality judges separate from task reward |
+
+Do not headline SWE-bench Verified as a frontier coding score; use SWE-Bench Pro V2. Do not compare A3M plus one agent harness with another vendor's full proprietary agent.
+
+## 6. Additional A3M code changes required before RouterArena
+
+### 6.1 Candidate-scoped profile evaluation
+
+Refactor the legacy decision path so its cost percentiles and diversity state are scoped to the actual eligible candidate pool, not the full global profile catalogue. Preserve current production behavior when no explicit candidate pool is supplied.
+
+Add a pure evaluation entry point accepting:
+- task prompt;
+- candidate profiles with explicit provider/model/version, cost, latency and capabilities;
+- policy parameters;
+- optional frozen memory episodes for the memory challenger.
+
+It must not mutate the provider catalogue, read arbitrary local API keys, or depend on the developer's machine configuration when called in benchmark mode.
+
+### 6.2 Separate policies honestly
+
+- `legacy`: run the legacy selector over the benchmark candidate manifest.
+- `memory`: call `selectWithMemoryChallenger` directly with the frozen memory snapshot and candidate manifest. Do not use `A3M_DECISION_ENGINE=memory` as if it made `routeQuery` return the challenger choice.
+- `global`, `cheapest`, `random`: benchmark-only baselines with frozen/seeded definitions.
+
+No benchmark task or test outcome may be written back to training memory during evaluation. Record a snapshot hash and open the memory store read-only, or load/export an immutable snapshot before evaluation.
+
+### 6.3 Benchmark audit record
+
+Each run records A3M commit, upstream commit, dataset split/hash, candidate manifest/hash, price snapshot, policy version/config, prompt/decision hash, per-query selected candidate, unsupported/missing candidate coverage, router overhead, inference cost and verifier/scorer provenance.
+
+Do not persist raw benchmark prompts or completions in A3M's default durable evidence memory. Any raw artifacts required by an upstream evaluator stay in its approved local benchmark directory with its own access controls and retention policy.
+
+## 7. Implementation order
+
+1. Complete this audit and confirm the licensing/data-access constraints.
+2. Define the common external benchmark contracts and immutable run manifest.
+3. Refactor candidate-scoped profile evaluation and add tests proving out-of-pool catalogue models cannot influence a decision.
+4. Add a frozen-memory, read-only challenger evaluation adapter.
+5. Add RouterArena decision adapter and official `sub_10` prediction generation (no paid inference).
+6. Validate alias coverage, prediction file shape, official config validation and policy determinism.
+7. Prepare an inference cost estimate; obtain explicit approval before any API calls.
+8. Add LLMRouterBench offline outcome-table adapter and train/test/OOD controls.
+9. Reproduce AutoBench only if exact protocol/data access is verified; otherwise label it independent replication.
+10. Add BFCL V4 and Terminal-Bench 3.0 adapters; then SWE-Bench Pro V2 and tau-bench 2.0.
+11. Publish per-benchmark results separately, with confidence intervals and common-pool coverage.
+12. Keep production routing legacy until independent, representative evaluation and controlled rollout gates pass.
+
+## 8. Commands planned but not implemented
+
+The following are roadmap commands, not current working package scripts:
+- `npm run eval:routerarena`
+- `npm run eval:llmrouterbench`
+- `npm run eval:autobench`
+- `npm run eval:agents -- --benchmark <name>`
+- `npm run eval:report:rank`
+
+Use dry-run and fixture-only tests in CI. Never place live model inference or large dataset downloads in ordinary CI.
