@@ -626,24 +626,66 @@ describe('no key leakage', () => {
 // ============================================================
 
 describe('CORS policy', () => {
-  it('defaults to wildcard only on loopback binds', async () => {
-    const { port } = await startServer({ A3M_API_KEY: GATEWAY_KEY });
-    const res = await request(port, { path: '/health', headers: { Origin: 'https://any.example' } });
-    expect(res.status).toBe(200);
-    expect(res.headers['access-control-allow-origin']).toBe('*');
+  it('rejects cross-origin requests by default with no API key (reported vulnerability scenario)', async () => {
+    const { port } = await startServer({});
+    const res = await request(port, { path: '/health', headers: { Origin: 'https://evil.example' } });
+    expect(res.status).toBe(403);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.body).toMatch(/origin_not_allowed/);
+
+    // Non-browser client (no Origin) still works.
+    const plain = await request(port, { path: '/health' });
+    expect(plain.status).toBe(200);
+    expect(plain.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  it('explicit allowlist echoes only allowed origins and omits others', async () => {
+  it('rejects cross-origin requests by default (cross-origin access is off)', async () => {
+    const { port } = await startServer({ A3M_API_KEY: GATEWAY_KEY });
+    const res = await request(port, { path: '/health', headers: { Origin: 'https://any.example' } });
+    expect(res.status).toBe(403);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.body).toMatch(/origin_not_allowed/);
+  });
+
+  it('still allows non-browser requests without an Origin header', async () => {
+    const { port } = await startServer({ A3M_API_KEY: GATEWAY_KEY });
+    const res = await request(port, { path: '/health' });
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('allows same-origin requests (Origin matches Host)', async () => {
+    const { port } = await startServer({ A3M_API_KEY: GATEWAY_KEY });
+    const res = await request(port, {
+      path: '/health',
+      headers: { Origin: `http://127.0.0.1:${port}` },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('explicit allowlist echoes only allowed origins and rejects others', async () => {
     const { port } = await startServer({
       A3M_API_KEY: GATEWAY_KEY,
       A3M_CORS_ORIGINS: 'https://good.example',
     });
 
     const good = await request(port, { path: '/health', headers: { Origin: 'https://good.example' } });
+    expect(good.status).toBe(200);
     expect(good.headers['access-control-allow-origin']).toBe('https://good.example');
 
     const evil = await request(port, { path: '/health', headers: { Origin: 'https://evil.example' } });
+    expect(evil.status).toBe(403);
     expect(evil.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('explicit wildcard A3M_CORS_ORIGINS=* still allows any origin (opt-in)', async () => {
+    const { port } = await startServer({
+      A3M_API_KEY: GATEWAY_KEY,
+      A3M_CORS_ORIGINS: '*',
+    });
+    const res = await request(port, { path: '/health', headers: { Origin: 'https://any.example' } });
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBe('*');
   });
 
   it('preflight honors the allowlist without requiring auth', async () => {
@@ -651,12 +693,20 @@ describe('CORS policy', () => {
       A3M_API_KEY: GATEWAY_KEY,
       A3M_CORS_ORIGINS: 'https://good.example',
     });
-    const res = await request(port, {
+    const good = await request(port, {
       path: '/v1/chat/completions',
       method: 'OPTIONS',
       headers: { Origin: 'https://good.example' },
     });
-    expect(res.status).toBe(204);
-    expect(res.headers['access-control-allow-origin']).toBe('https://good.example');
+    expect(good.status).toBe(204);
+    expect(good.headers['access-control-allow-origin']).toBe('https://good.example');
+
+    const evil = await request(port, {
+      path: '/v1/chat/completions',
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(evil.status).toBe(204);
+    expect(evil.headers['access-control-allow-origin']).toBeUndefined();
   });
 });

@@ -166,7 +166,7 @@ A3M_API_KEY=...                # Router key for every route except /health
 A3M_DEV_MODE=1                 # Explicit opt-in: allow unauthenticated non-loopback binds (dev only)
 A3M_MAX_BODY_BYTES=10485760    # Maximum request body size
 A3M_REQUEST_TIMEOUT_MS=120000  # Upstream request timeout
-A3M_CORS_ORIGINS=...           # Allowed browser origins
+A3M_CORS_ORIGINS=...           # Allowed browser origins (off by default; e.g. http://localhost:3000)
 ```
 
 ### Where your data goes

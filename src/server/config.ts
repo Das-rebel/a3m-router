@@ -78,14 +78,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   if (env.A3M_REQUIRE_AUTH === 'true' || env.A3M_REQUIRE_AUTH === '1') requireAuth = true;
   else if (env.A3M_REQUIRE_AUTH === 'false' || env.A3M_REQUIRE_AUTH === '0') requireAuth = false;
 
-  // CORS: an explicit A3M_CORS_ORIGINS wins; wildcard '*' is the default ONLY
-  // for loopback/dev binds — non-loopback production defaults to no CORS.
+  // CORS: cross-origin access is OFF by default. An explicit A3M_CORS_ORIGINS
+  // opts in: either '*' or a comma-separated allowlist. The old default of '*'
+  // for loopback/dev binds was removed because any website could reach a local
+  // gateway and read responses when no API key was configured.
   let corsOrigins: string[] | '*';
   const rawCors = (env.A3M_CORS_ORIGINS || '').trim();
   if (rawCors !== '') {
     corsOrigins = rawCors === '*' ? '*' : rawCors.split(',').map((s) => s.trim()).filter((s) => s !== '');
   } else {
-    corsOrigins = loopback || devMode || allowInsecure ? '*' : [];
+    corsOrigins = [];
   }
 
   return {
@@ -107,7 +109,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
  * no CORS header should be sent. '*' config allows any origin; an explicit
  * allowlist echoes only matching origins; requests without an Origin header
  * (non-browser SDKs) simply get no CORS header — CORS is browser-enforced,
- * so SDK usage is unaffected.
+ * so SDK usage is unaffected. The router also rejects non-allowed cross-origin
+ * requests with 403 before they can spend provider quota.
  */
 export function resolveCorsOrigin(cfg: GatewayConfig, originHeader: string | undefined): string | null {
   if (cfg.corsOrigins === '*') return '*';

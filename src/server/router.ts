@@ -332,6 +332,26 @@ export function createRequestHandler(): (req: http.IncomingMessage, res: http.Se
       return;
     }
 
+    // Cross-origin requests that are not explicitly allowed are rejected, not
+    // merely stripped of CORS headers. This blocks "simple" cross-origin POSTs
+    // (which browsers send without a preflight) from spending provider quota
+    // or mutating state. Same-origin (Origin matches Host) and non-browser
+    // clients (no Origin header) are unaffected.
+    const requestOrigin = typeof req.headers['origin'] === 'string' ? req.headers['origin'] : undefined;
+    const hostHeader = typeof req.headers['host'] === 'string' ? req.headers['host'] : '';
+    const sameOrigin = hostHeader !== '' && (requestOrigin === `http://${hostHeader}` || requestOrigin === `https://${hostHeader}`);
+    if (requestOrigin !== undefined && corsOrigin === null && !sameOrigin) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(
+        errorBody(
+          `Origin ${requestOrigin} is not allowed. Set A3M_CORS_ORIGINS to allow it explicitly.`,
+          'permission_error',
+          'origin_not_allowed'
+        )
+      );
+      return;
+    }
+
     // Find matching route
     let matched: Route | null = null;
     for (const route of routes) {

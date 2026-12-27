@@ -17,7 +17,7 @@ config file for gateway settings.
 | `A3M_MAX_BODY_BYTES` | `10485760` (10 MiB) | Max request body size; larger bodies get `413` |
 | `A3M_REQUEST_TIMEOUT_MS` | `120000` | Upstream provider call timeout |
 | `A3M_TRUST_PROXY` | `false` | Loaded into config; not currently consulted by any handler |
-| `A3M_CORS_ORIGINS` | `*` for loopback/dev binds, none otherwise | Comma-separated origin allowlist, or `*` for any origin |
+| `A3M_CORS_ORIGINS` | none (cross-origin access off) | Comma-separated origin allowlist, or `*` for any origin (explicit opt-in). Disallowed cross-origin requests are rejected with `403` (`origin_not_allowed`); same-origin and non-browser clients (no `Origin` header) are allowed |
 
 ## Authentication
 

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed (security: cross-origin access)
+- **CORS is now disabled by default.** Previously `A3M_CORS_ORIGINS` defaulted to `*`
+  for loopback/dev binds, so any website could call a local gateway (and read replies) when
+  no API key was configured. Now an explicit `A3M_CORS_ORIGINS` (allowlist or `*`) is
+  required to enable cross-origin access.
+- Cross-origin requests whose `Origin` is not allowed are rejected with HTTP 403
+  (`origin_not_allowed`) *before* routing/provider spend, not merely stripped of CORS
+  headers. Same-origin requests (`Origin` matching `Host`) and non-browser clients
+  (no `Origin` header) are unaffected.
+- `tests/security/gatewaySecurity.test.ts` CORS policy tests updated/expanded (default
+  rejection, non-browser allowed, same-origin allowed, allowlist, explicit `*`, preflight).
+
+
 ### Added (PWE-1: corpus -> tournament bridge, and Pi timestamp fix)
 - `src/benchmark/corpusTournament.ts` + `scripts/pi_corpus_to_tournament.mjs`:
   converts the privacy-safe Pi replay corpus into a `modelTournament` bundle (tasks,
