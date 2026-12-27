@@ -14,12 +14,38 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   selectWithMemoryChallenger,
+  parseChallengerConstraintOverrides,
+  CHALLENGER_CONSTRAINT_ENV_VARS,
   type ChallengerConstraints,
+  type ChallengerConstraintOverrides,
   type MemoryChallengerCandidate,
 } from '../learning/memoryChallenger';
 import type { Episode } from '../learning/episodeStore';
 
 export const MEMORY_CHALLENGER_SHADOW_SCHEMA_VERSION = 'memory-challenger-shadow-v1';
+
+let _cachedEnvSignature: string | null = null;
+let _cachedOverrides: ChallengerConstraintOverrides = { constraints: {}, invalid: [] };
+
+/**
+ * Resolve challenger constraints from the environment.
+ *
+ * The parsed result is memoised against the raw env values so the hot routing
+ * path does not re-parse on every request. Invalid values are ignored and
+ * surfaced to the caller for warning.
+ */
+export function resolveChallengerConstraintsFromEnv(
+  env: Record<string, string | undefined> = process.env
+): ChallengerConstraintOverrides {
+  const signature = JSON.stringify(
+    Object.values(CHALLENGER_CONSTRAINT_ENV_VARS).map((key) => env[key] ?? null)
+  );
+  if (signature !== _cachedEnvSignature) {
+    _cachedOverrides = parseChallengerConstraintOverrides(env);
+    _cachedEnvSignature = signature;
+  }
+  return _cachedOverrides;
+}
 
 export interface MemoryChallengerShadowRecord {
   schemaVersion: typeof MEMORY_CHALLENGER_SHADOW_SCHEMA_VERSION;

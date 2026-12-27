@@ -96,6 +96,100 @@ export const DEFAULT_CHALLENGER_CONSTRAINTS = {
   requireKnownCost: false,
 } as const;
 
+/**
+ * Environment variables that override the memory challenger constraints.
+ *
+ * The quality bar (`minVerifiedQuality`) is the operator-facing knob: a
+ * candidate is only selectable when the lower bound of its independently
+ * verified quality reaches the bar.
+ */
+export const CHALLENGER_CONSTRAINT_ENV_VARS = {
+  minVerifiedQuality: 'A3M_MEMORY_MIN_VERIFIED_QUALITY',
+  minTransportReliability: 'A3M_MEMORY_MIN_TRANSPORT_RELIABILITY',
+  minUsabilityRate: 'A3M_MEMORY_MIN_USABILITY_RATE',
+  minVerifiedVerdicts: 'A3M_MEMORY_MIN_VERIFIED_VERDICTS',
+  maxP95LatencyMs: 'A3M_MEMORY_MAX_P95_LATENCY_MS',
+  budgetUsd: 'A3M_MEMORY_BUDGET_USD',
+  maxAgeMs: 'A3M_MEMORY_MAX_AGE_MS',
+} as const;
+
+export interface ChallengerConstraintOverrides {
+  /** Validated constraint overrides. Absent keys keep the built-in default. */
+  constraints: ChallengerConstraints;
+  /** Environment variables that were present but invalid (ignored, not clamped). */
+  invalid: string[];
+}
+
+/**
+ * Parse challenger constraint overrides from environment variables.
+ *
+ * Pure and deterministic: invalid values are ignored (never clamped) and
+ * reported so operators can see the misconfiguration instead of silently
+ * inheriting a different policy than they asked for.
+ */
+export function parseChallengerConstraintOverrides(
+  env: Record<string, string | undefined>
+): ChallengerConstraintOverrides {
+  const constraints: ChallengerConstraints = {};
+  const invalid: string[] = [];
+
+  const unit = (name: string): number | undefined => {
+    const raw = env[name];
+    if (raw === undefined || raw.trim() === '') return undefined;
+    const value = Number(raw.trim());
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      invalid.push(`${name}="${raw}" is not a number in [0, 1]`);
+      return undefined;
+    }
+    return value;
+  };
+
+  const nonNegative = (name: string): number | undefined => {
+    const raw = env[name];
+    if (raw === undefined || raw.trim() === '') return undefined;
+    const value = Number(raw.trim());
+    if (!Number.isFinite(value) || value < 0) {
+      invalid.push(`${name}="${raw}" is not a non-negative number`);
+      return undefined;
+    }
+    return value;
+  };
+
+  const integer = (name: string): number | undefined => {
+    const raw = env[name];
+    if (raw === undefined || raw.trim() === '') return undefined;
+    const value = Number(raw.trim());
+    if (!Number.isInteger(value) || value < 0) {
+      invalid.push(`${name}="${raw}" is not a non-negative integer`);
+      return undefined;
+    }
+    return value;
+  };
+
+  const minVerifiedQuality = unit(CHALLENGER_CONSTRAINT_ENV_VARS.minVerifiedQuality);
+  if (minVerifiedQuality !== undefined) constraints.minVerifiedQuality = minVerifiedQuality;
+
+  const minTransportReliability = unit(CHALLENGER_CONSTRAINT_ENV_VARS.minTransportReliability);
+  if (minTransportReliability !== undefined) constraints.minTransportReliability = minTransportReliability;
+
+  const minUsabilityRate = unit(CHALLENGER_CONSTRAINT_ENV_VARS.minUsabilityRate);
+  if (minUsabilityRate !== undefined) constraints.minUsabilityRate = minUsabilityRate;
+
+  const minVerifiedVerdicts = integer(CHALLENGER_CONSTRAINT_ENV_VARS.minVerifiedVerdicts);
+  if (minVerifiedVerdicts !== undefined) constraints.minVerifiedVerdicts = minVerifiedVerdicts;
+
+  const maxP95LatencyMs = nonNegative(CHALLENGER_CONSTRAINT_ENV_VARS.maxP95LatencyMs);
+  if (maxP95LatencyMs !== undefined) constraints.maxP95LatencyMs = maxP95LatencyMs;
+
+  const budgetUsd = nonNegative(CHALLENGER_CONSTRAINT_ENV_VARS.budgetUsd);
+  if (budgetUsd !== undefined) constraints.budgetUsd = budgetUsd;
+
+  const maxAgeMs = nonNegative(CHALLENGER_CONSTRAINT_ENV_VARS.maxAgeMs);
+  if (maxAgeMs !== undefined) constraints.maxAgeMs = maxAgeMs;
+
+  return { constraints, invalid };
+}
+
 export interface MemoryChallengerInput {
   requestId?: string;
   prompt?: string;

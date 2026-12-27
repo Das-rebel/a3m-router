@@ -17,7 +17,7 @@ import { logScaleCostScore } from "../utils/costUtils";
 import { quickselectTopK } from "../utils/sorting";
 import { globalEcosystemRouter } from "./ecosystemRouter";
 import { decisionEngineMode, recordShadow, shadowCandidateIdentity, shadowCandidateModel, type ShadowCandidateInput } from "./shadowDecision";
-import { recordMemoryChallengerShadow } from "./memoryChallengerShadow";
+import { recordMemoryChallengerShadow, resolveChallengerConstraintsFromEnv } from "./memoryChallengerShadow";
 import { getGatewayMemory } from "../learning/durableMemory";
 import type { MemoryChallengerCandidate } from "../learning/memoryChallenger";
 
@@ -1405,12 +1405,19 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
       }
       const legacyInput = decision.primary_model ? byLegacyId.get(decision.primary_model) : undefined;
       const mem = getGatewayMemory();
+      const overrides = resolveChallengerConstraintsFromEnv();
+      if (overrides.invalid.length > 0) {
+        console.warn(
+          `[a3m-router] Ignoring invalid memory challenger configuration: ${overrides.invalid.join('; ')}`
+        );
+      }
       recordMemoryChallengerShadow({
         requestId: `memory-${Date.now()}-${++_memorySeq}`,
         prompt,
         legacyCandidateId: legacyInput ? legacyInput.candidateId : decision.primary_model,
         candidates,
         episodes: mem ? mem.episodes() : [],
+        constraints: overrides.constraints,
         nowMs: Date.now(),
       });
     } catch {

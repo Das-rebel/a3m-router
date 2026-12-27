@@ -98,6 +98,26 @@ Entries with a `providers` key override or add provider definitions:
 | `A3M_SHADOW_LOG` | unset | File path for shadow-decision JSONL records. Unset keeps them in memory only |
 | `A3M_CHALLENGER_LOG` | unset | File path for memory-challenger shadow JSONL records (`A3M_DECISION_ENGINE=memory`). Unset keeps them in memory only |
 
+### Memory challenger constraints (quality bar)
+
+These variables tighten or relax the eligibility constraints the memory challenger applies when
+`A3M_DECISION_ENGINE=memory` evaluates candidates. They affect the **shadow recommendation only** —
+the legacy selection is unchanged until the memory challenger is promoted.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `A3M_MEMORY_MIN_VERIFIED_QUALITY` | `0.5` | Quality bar. A candidate is selectable only when the lower bound of its independently verified quality reaches this value (0..1). Raise it to demand stronger evidence; lower it to allow candidates with less verification history |
+| `A3M_MEMORY_MIN_TRANSPORT_RELIABILITY` | `0.6` | Minimum lower-bound transport reliability (0..1) |
+| `A3M_MEMORY_MIN_USABILITY_RATE` | `0.6` | Minimum lower-bound response usability rate (0..1) |
+| `A3M_MEMORY_MIN_VERIFIED_VERDICTS` | `1` | Minimum number of scored verification verdicts before a candidate is selectable |
+| `A3M_MEMORY_MAX_P95_LATENCY_MS` | unset | Hard ceiling on observed p95 latency, ms |
+| `A3M_MEMORY_BUDGET_USD` | unset | Per-request budget ceiling against expected cost, USD |
+| `A3M_MEMORY_MAX_AGE_MS` | unset | Maximum age of evidence considered current, ms |
+
+Invalid values are **ignored, not clamped**, and logged as a warning at request time — an invalid
+value leaves the built-in default in force rather than silently applying a different policy than
+the operator configured.
+
 ## Durable memory (V4 Phase 2)
 
 The gateway records a logical request and every provider attempt (retry/fallback) in durable

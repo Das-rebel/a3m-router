@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Added (memory challenger quality bar is now operator-configurable)
+- `parseChallengerConstraintOverrides()` in `src/learning/memoryChallenger.ts`: pure, validated
+  parsing of challenger constraint overrides from the environment. Invalid values are ignored
+  (never clamped) and reported, so a misconfiguration cannot silently apply a different policy
+  than the operator asked for.
+- Environment variables (documented in `docs/CONFIGURATION.md`):
+  `A3M_MEMORY_MIN_VERIFIED_QUALITY` (quality bar, default `0.5`),
+  `A3M_MEMORY_MIN_TRANSPORT_RELIABILITY`, `A3M_MEMORY_MIN_USABILITY_RATE`,
+  `A3M_MEMORY_MIN_VERIFIED_VERDICTS`, `A3M_MEMORY_MAX_P95_LATENCY_MS`,
+  `A3M_MEMORY_BUDGET_USD`, `A3M_MEMORY_MAX_AGE_MS`.
+- `resolveChallengerConstraintsFromEnv()` in `src/routing/memoryChallengerShadow.ts`: memoised
+  resolution used by the routing path so the hot path does not re-parse per request.
+- `test/memoryChallengerConfig.test.ts` covers parsing, validation, boundaries, blank values and
+  memoisation.
+
+These constraints affect the **shadow recommendation only**; the legacy selection is unchanged.
+
+### Fixed (CodeQL findings introduced by the benchmark PR)
+- `src/benchmark/llmRouterBenchAdapter.ts`: the regex-based model-name sanitiser is replaced by an
+  explicit character scanner, removing the super-linear matching surface on pathological inputs.
+- `src/providers/providerConfig.ts`: the CLI health probe calls `execFileSync('which', [cmd])`
+  without a shell instead of string-concatenated `execSync`.
+- `src/server/proxyServer.ts`: unhandled-error responses no longer return raw internal error
+  messages to clients; the detail is still logged server-side.
+
 ### Added (LLMRouterBench offline outcome-table adapter)
 - `scripts/llmrouterbench_outcome_table.mjs` (`npm run bench:llmrouterbench:outcomes`): streams the
   LLMRouterBench release tarball and emits a privacy-safe outcome table (dataset, split, model,

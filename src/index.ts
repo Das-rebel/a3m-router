@@ -278,12 +278,15 @@ export {
   buildCapabilityProjection,
   betaEstimate,
   DEFAULT_CHALLENGER_CONSTRAINTS,
+  CHALLENGER_CONSTRAINT_ENV_VARS,
+  parseChallengerConstraintOverrides,
   MEMORY_CHALLENGER_SCHEMA_VERSION,
 } from './learning/memoryChallenger';
 export type {
   MemoryChallengerCandidate,
   MemoryChallengerDecision,
   ChallengerConstraints,
+  ChallengerConstraintOverrides,
 } from './learning/memoryChallenger';
 
 export {
