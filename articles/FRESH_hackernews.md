@@ -1,14 +1,22 @@
-Show HN: A3M Router — 96.77% LLM routing accuracy with zero ML, 47+ providers, semantic cache
+# Withdrawn Hacker News draft
 
-A3M Router is a TypeScript LLM routing library that classifies query complexity using 5 keyword-based signals (domain detection, task indicators, query structure, action verb intensity, specificity) instead of neural networks. The weighted signal sum maps queries to one of 5 complexity tiers (free → enterprise), which routes to the cheapest provider that can handle the query.
+**WITHDRAWN. Do not publish, distribute or quote this draft.**
 
-On a 2,500-query benchmark: 96.77%  accuracy, 96.77% RouterArena accuracy tier match, 0.3ms routing latency. The entire routing classifier is ~200 lines of TypeScript with zero runtime dependencies and a 19.5 KB gzipped package size. 61.6% cost savings vs. sending everything to premium providers.
+This historical material contains RouterArena placement, accuracy, cost or competitor-comparison
+claims that are not supported by an accepted official evaluation. The old A3M proposal
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without
+being merged. The upstream public ranking table inspected on 2026-12-27 did not list A3M.
 
-Supports 47+ providers (OpenAI, Anthropic, Google, Groq, Cerebras, Mistral, DeepSeek, etc.) across 5 tiers. Includes a semantic cache (trigram Jaccard similarity), 17-pattern prompt injection detection, PII redaction, and cost analytics. Available as TypeScript SDK, Python SDK, CLI, REST API, OpenAI-compatible proxy, and LangChain adapter. MIT license, self-hosted, no account required.
+All former RouterArena ranking, accuracy, composite-score, cost-per-query, savings-multiplier,
+"first open-source" and competitor-positioning claims in this draft are withdrawn. They must
+not be reused in launch copy, investor materials, social posts, outreach, demos or product pages.
 
-The core insight is that keyword-based routing is within  of BERT-based routing for nearly all queries, at zero infrastructure cost. The routing signals are composable and adjustable — if a particular domain routes poorly, you add domain-specific patterns without retraining anything.
+A fresh, evaluation-only-compliant adapter is being prepared. The current adapter generates
+route predictions only; it has not yet been validated on the official `sub_10` split, and no
+official inference or scoring run has taken place.
 
-Repo: https://github.com/Das-rebel/a3m-router
-npm: https://www.npmjs.com/package/adaptive-memory-multi-model-router
-
-Caveat: the 96.77% figure is self-benchmarked. We'd welcome independent evaluation, especially on non-English or creative writing query distributions where the keyword signals may be weaker.
+Current source of truth:
+- [A3M Product Vision](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/PRODUCT_VISION.md)
+- [Benchmark Strategy V1](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [Current Benchmark Status](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK.md)
