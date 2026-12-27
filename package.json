@@ -85,7 +85,7 @@
   "devDependencies": {
     "@types/blessed": "^0.1.25",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "eslint": "^10.17.0",
     "nanoid": "^6.0.2",
     "typescript": "^5.9.3",
