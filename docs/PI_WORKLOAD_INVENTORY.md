@@ -204,3 +204,64 @@ observations JSONL: 1437 rows, 0 forbidden fields
 durable SQLite: 1437 requests, 1437 attempts, 6755 events, 0 invalid events
 replay(events): applied 2601, skipped 4154, duplicates 0, 32 quality keys, 46 transport keys
 ```
+
+---
+
+## Reproducible replay corpus (`scripts/pi_replay_corpus.mjs`, `npm run pi:corpus`)
+
+PWE-1 deliverable 4. Metadata only; never prints or writes prompt text, command text, command output, file contents, tool arguments or tool results.
+
+```
+node scripts/pi_replay_corpus.mjs \
+  [--dir <sessions>] [--home <home-dir>] [--out <corpus.jsonl>] \
+  [--summary <summary.json>] [--limit-sessions N] [--pretty]
+```
+
+For each active-branch task segment (a substantive user message plus following assistant/tool
+turns) it records:
+- task signature (derived features + SHA-256 fingerprint),
+- repository snapshot: git repository basename + commit at task time
+  (`git rev-list -1 --before=<task timestamp> HEAD`),
+- acceptance-command kinds detected in memory from bash tool calls
+  (`tests`, `build`, `lint`, `typecheck`) and whether the last one errored,
+- turn/tool/bash/tool-error counts, stop reasons, models, timestamp.
+
+Repository resolution: use the session `cwd` if it is a real project repo root (the home
+directory is explicitly rejected because it is an accidental git repo); otherwise infer the
+repository from git repo paths referenced by the task's bash commands (single unambiguous
+reference or a clear majority, in memory only). `repoSource` records which method was used.
+
+Groups are **provenance candidates, not proof of clean replay**:
+- `reproducible`: repo commit known AND an acceptance-command kind observed
+- `partially_reproducible`: one of the two
+- `observational`: neither
+
+Explicit approval is still required before any replay uses actual prompts or repository contents;
+this tool emits neither.
+
+### Full-history summary run (2026-12-27, local)
+
+```
+sessionsScanned: 1725
+tasksTotal:      7548
+groups:           reproducible 306, partially_reproducible 1959, observational 5283
+withRepoCommit:  2169
+withAcceptance:  402
+both:             306
+repoSources:     session_cwd 1, inferred_from_bash 2168, none 5379
+acceptanceKinds: build 254, typecheck 87, lint 43, tests 174
+```
+
+Top repositories by tasks (all have commits; reproducible count in parentheses):
+`job_pipeline` 1070 (40), `omniclaw` 427 (49), `ChuckleNet` 184 (98),
+`a3m-router` 115 (54), `marketic` 57 (8), `autonomous_laughter_prediction_essential` 50 (0),
+`growth-workflow-os` 41 (1), `a3m-router-local` 35 (3), `quay` 33 (9), `remo-video` 22 (8),
+`adaptive-memory-multi-model-router` 15 (4), `RouterArena` 13 (2).
+
+Caveats:
+- Commit at task time is inferred from timestamp (`--before`), not from Pi itself.
+- Repo inference from commands is heuristic (2,168 tasks across 241+ home-cwd sessions).
+- Acceptance-command detection is keyword-based (`npm test`, `vitest`, `npm run build`, `tsc`,
+  `eslint`, …); it does not prove the suite actually passed or that the task succeeded.
+- The corpus records a task fingerprint, not the prompt; a replay runner must request explicit
+  approval before retrieving prompt text and repository contents.
