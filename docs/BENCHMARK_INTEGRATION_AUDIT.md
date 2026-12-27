@@ -1,18 +1,20 @@
 # External Benchmark Integration Audit
 
-Status: engineering audit for P0 adapter implementation.
+Status: implementation audit updated after the first RouterArena adapter slice.
 Date: 2026-12-27.
 Target branch: `implementation/router-memory-phase-0-1`.
 
 ## Executive conclusion
 
-A3M can integrate directly with RouterArena's router plugin contract, but a naïve adapter would produce a misleading result. Three constraints must be solved first:
+A3M now has a RouterArena selection-only adapter core, an official `BaseRouter` plugin, a JSONL Node bridge, a pinned-price manifest builder, and tests for the manifest and Python bridge. The adapter has **not yet been run against a local RouterArena checkout or its `sub_10` dataset**, and no official prediction artifact, leaderboard submission, model inference, or scored result exists.
 
-1. RouterArena model aliases must map explicitly to A3M's configured provider/model keys.
-2. A3M's legacy scoring currently derives cost percentiles from its entire configured provider profile set, not only the benchmark candidate pool. A benchmark run therefore needs a strictly isolated candidate/pricing context or an explicit candidate-profile API.
-3. `A3M_DECISION_ENGINE=memory` does not make `routeQuery` return a memory decision. The current public wrapper always returns the legacy choice and records the challenger as shadow telemetry. A benchmark adapter must call the challenger as a separate offline policy, using a frozen, pre-existing memory snapshot.
+Three constraints remain decisive:
 
-Do not run paid inference until these constraints and the model-coverage manifest are validated. No paid inference or leaderboard submission was performed during this audit.
+1. Every RouterArena model alias must map explicitly to an available A3M profile and canonical provider/model/version identity. Incomplete or ambiguous cohorts fail closed.
+2. Price parity is checked between the exact pinned RouterArena YAML and A3M's loaded `MODEL_PROFILES`. A candidate cohort that A3M cannot represent at the same rates must be excluded and reported, not approximated.
+3. `A3M_DECISION_ENGINE=memory` does not make `routeQuery` return a memory decision. The V1 RouterArena adapter intentionally evaluates the legacy selector only. A memory-policy submission needs a separate frozen-snapshot adapter trained only from allowed non-RouterArena data.
+
+No paid inference or leaderboard submission has been performed.
 
 ## 1. Existing A3M evaluation assets
 
@@ -169,24 +171,24 @@ These are model/workflow benchmarks, not pure router leaderboards. They must be 
 
 Do not headline SWE-bench Verified as a frontier coding score; use SWE-Bench Pro V2. Do not compare A3M plus one agent harness with another vendor's full proprietary agent.
 
-## 6. Additional A3M code changes required before RouterArena
+## 6. Implementation status and remaining constraints
 
-### 6.1 Candidate-scoped profile evaluation
+### 6.1 Candidate-pool isolation: implemented
 
-Refactor the legacy decision path so its cost percentiles and diversity state are scoped to the actual eligible candidate pool, not the full global profile catalogue. Preserve current production behavior when no explicit candidate pool is supplied.
+`src/routing/advancedRouter.ts` now scopes:
+- cost percentiles to eligible models from the explicit candidate list;
+- budget reference to that same requested candidate list;
+- adaptive provider statistics to eligible candidates;
+- diversity-history reset identity to the configured candidate pool, not the complete local catalogue.
 
-Add a pure evaluation entry point accepting:
-- task prompt;
-- candidate profiles with explicit provider/model/version, cost, latency and capabilities;
-- policy parameters;
-- optional frozen memory episodes for the memory challenger.
+Regression tests in `tests/routing/routerScoring.test.ts` cover out-of-pool high-cost models and diversity-state isolation. This is also a general route correctness fix, not a RouterArena-only workaround.
 
-It must not mutate the provider catalogue, read arbitrary local API keys, or depend on the developer's machine configuration when called in benchmark mode.
+A separate pure candidate-profile API is still a possible follow-up. The current RouterArena adapter deliberately uses the real legacy selector and a dedicated temporary A3M provider configuration, while failing closed when its exact model/price mapping is not represented.
 
 ### 6.2 Separate policies honestly
 
 - `legacy`: run the legacy selector over the benchmark candidate manifest.
-- `memory`: call `selectWithMemoryChallenger` directly with the frozen memory snapshot and candidate manifest. Do not use `A3M_DECISION_ENGINE=memory` as if it made `routeQuery` return the challenger choice.
+- `memory`: call `selectWithMemoryChallenger` directly with the frozen memory snapshot and candidate manifest. Do not use `A3M_DECISION_ENGINE=memory` as if it made `routeQuery` return the challenger choice. The initial RouterArena adapter supports `legacy-stateless` only.
 - `global`, `cheapest`, `random`: benchmark-only baselines with frozen/seeded definitions.
 
 No benchmark task or test outcome may be written back to training memory during evaluation. Record a snapshot hash and open the memory store read-only, or load/export an immutable snapshot before evaluation.
@@ -197,20 +199,21 @@ Each run records A3M commit, upstream commit, dataset split/hash, candidate mani
 
 Do not persist raw benchmark prompts or completions in A3M's default durable evidence memory. Any raw artifacts required by an upstream evaluator stay in its approved local benchmark directory with its own access controls and retention policy.
 
-## 7. Implementation order
+## 7. Implementation status and next steps
 
-1. Complete this audit and confirm the licensing/data-access constraints.
-2. Define the common external benchmark contracts and immutable run manifest.
-3. Refactor candidate-scoped profile evaluation and add tests proving out-of-pool catalogue models cannot influence a decision.
-4. Add a frozen-memory, read-only challenger evaluation adapter.
-5. Add RouterArena decision adapter and official `sub_10` prediction generation (no paid inference).
-6. Validate alias coverage, prediction file shape, official config validation and policy determinism.
-7. Prepare an inference cost estimate; obtain explicit approval before any API calls.
-8. Add LLMRouterBench offline outcome-table adapter and train/test/OOD controls.
-9. Reproduce AutoBench only if exact protocol/data access is verified; otherwise label it independent replication.
-10. Add BFCL V4 and Terminal-Bench 3.0 adapters; then SWE-Bench Pro V2 and tau-bench 2.0.
-11. Publish per-benchmark results separately, with confidence intervals and common-pool coverage.
-12. Keep production routing legacy until independent, representative evaluation and controlled rollout gates pass.
+1. [Done] Confirm upstream RouterArena BaseRouter, prediction generator, official prediction checker, model price schema and evaluation-only restriction.
+2. [Done] Correct candidate-pool cost/budget/score/diversity isolation and add regression tests.
+3. [Done] Add TypeScript RouterArena manifest validation and stateless legacy selection adapter.
+4. [Done] Add Node JSONL bridge, Python BaseRouter plugin, explicit candidate-mapping example and manifest builder.
+5. [Done] Add TypeScript manifest/selection tests and Python manifest-builder/plugin tests.
+6. [Pending local integration] Install the plugin into a pinned local RouterArena checkout, construct a supported common candidate cohort, build the manifest and generate/validate `sub_10` predictions with `--no-optimality`.
+7. [Pending] Inspect output coverage, selection distribution, model-name validity, candidate-pool hash and determinism. No provider inference is needed for this stage.
+8. [Approval required] Estimate the exact call count and spend before RouterArena's separate inference/evaluation stages.
+9. Add LLMRouterBench offline outcome-table adapter with prompt-level train/test/OOD isolation and reuse `src/benchmark/modelTournament.ts`.
+10. Reproduce AutoBench only if exact protocol/data access is verified; otherwise label it an independent replication.
+11. Add BFCL V4 and Terminal-Bench 3.0 adapters; then SWE-Bench Pro V2 and tau-bench 2.0.
+12. Publish per-benchmark scorecards separately, with confidence intervals and common-pool coverage.
+13. Keep production routing legacy until independent, representative evaluation and controlled rollout gates pass.
 
 ## 8. Commands planned but not implemented
 
