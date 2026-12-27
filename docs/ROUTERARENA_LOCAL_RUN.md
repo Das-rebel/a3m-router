@@ -68,6 +68,25 @@ These are estimates, not billing: RouterArena's actual cost comes from real toke
 - `robustness/a3m-router-robustness.json`, `robustness/analysis.json`
 - `sub_10/routerarena-a3m-manifest.json`, `sub_10/routerarena-candidate-mapping.json`, `sub_10/a3m-router-config.json`, `sub_10/a3m-selection-only-providers.json`
 
+## Reproducibility envelopes generated
+
+The shared `BenchmarkRun` envelope (see `docs/BENCHMARK_STRATEGY_V1.md` §4.4) was generated for
+each local split with `scripts/routerarena_benchmark_run.mjs`
+(`npm run bench:routerarena:run-manifest`):
+
+```
+HOME=/tmp/a3m-ra-home node scripts/routerarena_benchmark_run.mjs   --manifest /tmp/routerarena-a3m-manifest.json   --out /Users/Subho/RouterArena/a3m_submission/<split>/benchmark-run.json   --split <split> --dataset-hash <sha256 of dataset JSON>   --a3m-commit 5d26484 --run-id routerarena-<split>-local --seed 0 --repeats 1
+```
+
+| Split | Dataset SHA-256 | Source manifest hash | Candidate pool hash |
+|---|---|---|---|
+| sub_10 | `53ecb8128c647ca229556aad994a6de0a7c590e0630442e555cb25d74ae94365` | `09db519e82f6e539cd0af5cbda521259b6296ad7ab3177a58d89b619515a2cf3` | `20aec11c0a1590fc8ac9e3b3132eb0c080512958f03622cda13b6b5c9c423940` |
+| full | `2477938c5b0c0642e114d3a092f5811f0728f55231eb2174bc4f39fac32dc2ef` | `b989f9fa859213f73e612ba816ffc4def39b48c3dc1d560a102cbfdf3a4b7ac2` | `54df889603078b50f7892e319f4e19e2533965f2b1df0aab542da5d21ca338f5` |
+| robustness | `e4ad97113a26e2b2ec17adb9c193bb20b54404efc1b65e4d2bcba72366b9ebda` | `fa1b2f4aa1bdd5a183aa3c00c7bf6e56425e826830d8116695d87f38ac04214b` | `5fbfff1ac467b9fa0d7f8b8527ce079de9df91bbbc69d5e39882b1cc23bf249b` |
+
+Envelope files are saved next to each prediction file as `benchmark-run.json` under
+`/Users/Subho/RouterArena/a3m_submission/<split>/`.
+
 ## Not done
 - Official RouterArena evaluation (requires paid model inference with real provider keys and explicit approval).
 - LLMRouterBench, AutoBench, BFCL V4, Terminal-Bench 3.0, SWE-Bench Pro V2, tau-bench 2.0.

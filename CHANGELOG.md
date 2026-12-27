@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added (RouterArena BenchmarkRun CLI)
+- `scripts/routerarena_benchmark_run.mjs` (`npm run bench:routerarena:run-manifest`): reads a
+  RouterArena manifest, validates it against the live A3M `MODEL_PROFILES`, and writes a
+  validated `BenchmarkRun` JSON (embedded `BenchmarkSourceManifest` +
+  `CandidatePoolManifest`). Exits non-zero on price drift or missing inputs.
+- Generated envelopes for local `sub_10`, `full` and `robustness` runs under
+  `~/RouterArena/a3m_submission/<split>/benchmark-run.json`; recorded dataset/pool hashes
+  in `docs/ROUTERARENA_LOCAL_RUN.md`.
+- Tests: `tests/tools/routerArenaBenchmarkRunCli.test.ts` (2 tests).
+
+
 ### Added (RouterArena -> shared benchmark envelope)
 - `src/benchmark/routerArenaRun.ts`: `buildRouterArenaBenchmarkRun()` converts a validated
   RouterArena manifest into the shared reproducibility envelope (`BenchmarkSourceManifest`,

@@ -1,7 +1,7 @@
 {
   "name": "adaptive-memory-multi-model-router",
   "version": "2.18.0",
-  "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API \u2014 semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
+  "description": "Self-hosted multi-provider LLM routing gateway with an OpenAI-compatible API — semantic caching, cost/latency-aware routing, failover and circuit breaking. 83 providers configured; 3 have dedicated request paths (see docs/provider-catalogue.md).",
   "main": "dist/index.js",
   "bin": {
     "a3m-router": "./dist/cli.js",
@@ -39,7 +39,8 @@
     "pi:corpus": "node scripts/pi_replay_corpus.mjs",
     "pi:import": "node scripts/pi_feedback_import.mjs",
     "bench:routerarena:manifest": "python3 benchmarks/routerarena/build_manifest.py",
-    "bench:routerarena:profiles": "node scripts/routerarena_list_profiles.mjs"
+    "bench:routerarena:profiles": "node scripts/routerarena_list_profiles.mjs",
+    "bench:routerarena:run-manifest": "node scripts/routerarena_benchmark_run.mjs"
   },
   "keywords": [
     "llm-router",
