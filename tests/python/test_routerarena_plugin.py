@@ -37,6 +37,12 @@ class FakeProcess:
         self.stdin = FakePipe()
         self.stdout = FakePipe(
             json.dumps({
+                "ready": True,
+                "policy": "legacy-stateless",
+                "candidateCount": 1,
+                "candidatePoolSha256": "a" * 64,
+            }) + "\n"
+            + json.dumps({
                 "selected_model": "gpt-4o-mini",
                 "selected_a3m_model": "openrouter/openai/gpt-4o-mini",
             }) + "\n"
