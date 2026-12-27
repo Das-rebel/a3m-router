@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added (live learning projection from real gateway outcomes)
+- `src/learning/learningProjection.ts`: derived, rebuildable `LearningProjection`
+  (PosteriorStore + EcologicalMemory) that replays durable ledger events using the
+  same deterministic `applyLearningEvent` as offline `replay()` and then applies
+  each newly recorded event, so real transport/usability/verification outcomes
+  update the learning models. Never used by production selection.
+- `GatewayMemory` rebuilds the projection from the durable event log on startup
+  and updates it on every newly stored event; exposes `getProjection()`,
+  `projectionStats()` and `projectionState()`. Configurable via
+  `A3M_MEMORY_PROJECTION` (default on; `0` disables).
+- `src/index.ts` exports `LearningProjection` and `LearningProjectionStats`.
+- `test/liveLearningProjection.test.ts`: verifies live updates equal offline
+  `replay(events)`, restart rebuild from SQLite, idempotency/continuation,
+  opt-out, and that transport failures train transport but never quality.
+
+
 ### Fixed (quality gates: full type check + lint)
 - Full-project `tsc --noEmit -p tsconfig.json` is now clean (was 37 errors in CLI/TUI/setup-wizard/integrations/service files).
   - `src/cli/setupWizard.ts`: typed `API_KEY_ENV_MAP`, `PROVIDER_INFO`, `DetectedKey`, readline interface, config objects and sets.

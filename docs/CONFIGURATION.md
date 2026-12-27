@@ -112,6 +112,7 @@ See `docs/DURABLE_MEMORY_STORAGE.md` for the storage trade-offs.
 | `A3M_MEMORY_BACKEND` | `auto` | `auto` \| `sqlite` \| `jsonl` \| `memory`. `auto` uses built-in `node:sqlite` (Node >= 22.5, WAL) and falls back to lock-protected JSONL |
 | `A3M_MEMORY_RETENTION_DAYS` | `30` | Request record expiry in days (`0` = no automatic expiry). Expired records are pruned at startup and periodically |
 | `A3M_MEMORY_PRUNE_INTERVAL_MS` | `3600000` (1h) | Interval between retention pruning runs (`0` disables the timer; startup pruning still runs) |
+| `A3M_MEMORY_PROJECTION` | `1` | Maintain the derived posterior/ecology projection from durable gateway events (rebuilt from the event log at startup, updated as real outcomes are recorded). `0` disables it. It never affects production selection |
 | `A3M_ROUTER_VERSION` | `2.18.0` | Router version stored in request records (override) |
 | `A3M_DECISION_POLICY_VERSION` | `legacy-policy-v1` | Decision policy label stored in request records and events |
 

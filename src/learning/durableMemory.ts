@@ -46,6 +46,7 @@ import {
   type RequestRecord,
 } from './episodeStore';
 import { TASK_SIGNATURE_SCHEMA_VERSION, deriveTaskSignature, type TaskSignature } from './taskSignature';
+import { LearningProjection, type LearningProjectionStats } from './learningProjection';
 import { VERSION } from '../version';
 
 // ============================================================
@@ -526,6 +527,8 @@ export interface MemoryConfig {
   dir: string;
   retentionDays: number;
   prefer: MemoryPreference;
+  /** Maintain the derived posterior/ecology projection from durable events. */
+  projectionEnabled: boolean;
 }
 
 function envBool(v: string | undefined): boolean | undefined {
@@ -544,7 +547,9 @@ export function loadMemoryConfig(env: NodeJS.ProcessEnv = process.env): MemoryCo
   const backend = (env.A3M_MEMORY_BACKEND ?? 'auto').trim().toLowerCase();
   const prefer: MemoryPreference =
     backend === 'sqlite' || backend === 'jsonl' || backend === 'memory' ? backend : 'auto';
-  return { enabled, dir, retentionDays, prefer };
+  const projectionRaw = envBool(env.A3M_MEMORY_PROJECTION);
+  const projectionEnabled = projectionRaw !== undefined ? projectionRaw : true;
+  return { enabled, dir, retentionDays, prefer, projectionEnabled };
 }
 
 export interface RequestRecordInput {
@@ -596,6 +601,13 @@ export interface GatewayMemoryOptions {
   routerVersion: string;
   decisionPolicyVersion: string;
   retentionDays?: number;
+  /**
+   * Maintain a derived PosteriorStore/EcologicalMemory projection from the
+   * durable ledger events (default true). Rebuilt from the event log on
+   * construction, then updated as new events are recorded. Never affects
+   * production selection.
+   */
+  enableProjection?: boolean;
   onError?: (message: string) => void;
 }
 
@@ -609,6 +621,7 @@ export class GatewayMemory {
   private readonly decisionPolicyVersion: string;
   private readonly retentionDays: number;
   private readonly onError?: (message: string) => void;
+  private readonly projection: LearningProjection | null;
   private errorCount = 0;
   private warned = false;
 
@@ -618,6 +631,31 @@ export class GatewayMemory {
     this.decisionPolicyVersion = opts.decisionPolicyVersion;
     this.retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
     this.onError = opts.onError;
+    this.projection = opts.enableProjection === false ? null : new LearningProjection();
+    if (this.projection) {
+      try {
+        // Derived projection: rebuild from the durable event log on startup.
+        this.projection.rebuild(this.store.all());
+      } catch (err) {
+        this.degrade('projectionRebuild', err);
+      }
+    }
+  }
+
+  /**
+   * Derived posterior/ecology state from real gateway outcomes, or null when
+   * projections are disabled. Rebuildable from the durable event log.
+   */
+  getProjection(): LearningProjection | null {
+    return this.projection;
+  }
+
+  projectionStats(): LearningProjectionStats | null {
+    return this.projection?.stats() ?? null;
+  }
+
+  projectionState(): ReturnType<LearningProjection['exportState']> | null {
+    return this.projection?.exportState() ?? null;
   }
 
   private degrade(where: string, err: unknown): void {
@@ -662,7 +700,15 @@ export class GatewayMemory {
     try {
       const errors = validateLearningEvent(event);
       if (errors.length > 0) throw new InvalidLearningEventError(errors);
-      this.store.append(event);
+      const added = this.store.append(event);
+      // Keep the derived learning projection in step with new real outcomes.
+      if (added && this.projection) {
+        try {
+          this.projection.apply(event);
+        } catch (err) {
+          this.degrade(`projection.apply(${event.type})`, err);
+        }
+      }
     } catch (err) {
       this.degrade(`appendEvent(${event.type})`, err);
     }
@@ -1033,6 +1079,7 @@ export function getGatewayMemory(env: NodeJS.ProcessEnv = process.env): GatewayM
       routerVersion: env.A3M_ROUTER_VERSION?.trim() || DEFAULT_ROUTER_VERSION,
       decisionPolicyVersion: env.A3M_DECISION_POLICY_VERSION?.trim() || DEFAULT_DECISION_POLICY_VERSION,
       retentionDays: cfg.retentionDays,
+      enableProjection: cfg.projectionEnabled,
       onError: (msg) => console.error(msg),
     });
     gatewayMemorySingleton = mem;
@@ -1049,8 +1096,12 @@ export function getGatewayMemory(env: NodeJS.ProcessEnv = process.env): GatewayM
       }, intervalMs);
       if (typeof (retentionTimer as any).unref === 'function') (retentionTimer as any).unref();
     }
+    const pStats = mem.projectionStats();
     console.log(
-      `[a3m-memory] durable memory enabled (${store.kind}) at ${store.path ?? '<memory>'} retention=${cfg.retentionDays}d`
+      `[a3m-memory] durable memory enabled (${store.kind}) at ${store.path ?? '<memory>'} retention=${cfg.retentionDays}d` +
+        (pStats
+          ? ` learningProjection={applied:${pStats.applied},skipped:${pStats.skipped},duplicates:${pStats.duplicates}}`
+          : '')
     );
     return mem;
   } catch (err) {

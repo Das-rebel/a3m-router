@@ -379,6 +379,9 @@ describe('GatewayMemory', () => {
   it('degrades safely when the store throws', () => {
     const errors: string[] = [];
     const broken = {
+      // A valid empty MemoryStore whose write operations fail.
+      all: () => [],
+      has: () => false,
       appendRequest: () => {
         throw new Error('disk full');
       },

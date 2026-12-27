@@ -295,7 +295,36 @@ for prompt/repository replay; none was run here.
   `~/.vault_api_key`) returned `status: ok` with 10,043 bookmarks (7,395 twitter,
   2,494 instagram) and 117,275 relationships; search for A3M/RouterArena topics works.
 
-## 9. Known bugs and unresolved risks
+## 8d. Live learning projection from real gateway outcomes (2026-12-27)
+
+Addresses the review item "real outcomes don't train the new models":
+- `src/learning/learningProjection.ts`: a derived, rebuildable projection holding a
+  `PosteriorStore` + `EcologicalMemory`.
+It replays the durable ledger events with the same
+  deterministic `applyLearningEvent` used by `replay()`, then applies each newly
+  recorded event (transport success/failure, usability, deterministic verification).
+- `GatewayMemory` (<code>src/learning/durableMemory.ts</code>) owns the projection by default:
+  it rebuilds from `store.all()` on startup, updates after every newly stored event,
+  and exposes `getProjection()`, `projectionStats()` and `projectionState()`.
+- Opt-out: `A3M_MEMORY_PROJECTION=0` (default on).
+It is a projection only: production selection
+  remains the legacy router (`A3M_DECISION_ENGINE=legacy`), and it can be discarded and
+  rebuilt from durable events at any time.
+- `test/liveLearningProjection.test.ts` (4 tests): live state equals `replay(store.all())`;
+  restart rebuild from SQLite; incremental continuation without double counting; disabled
+  mode; transport failure updates transport only (never quality).
+
+### Validation on this tree (2026-12-27 UTC)
+```
+npm run build                 -> exit 0
+npm run typecheck             -> exit 0 (tsc --noEmit -p tsconfig.json)
+npm run lint                  -> exit 0 (eslint src/)
+npx vitest run tests/ test/  -> Test Files 52 passed (52); Tests 694 passed (694)
+npm run eval:golden          -> Golden route check PASSED (16 cases)
+git diff --check              -> exit 0
+```
+
+
 
 - Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.
 - No provider declares `modelVersions`; identities use `unknown`.

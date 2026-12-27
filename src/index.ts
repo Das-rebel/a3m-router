@@ -361,3 +361,6 @@ export type {
   CorpusTournamentBundle,
   CorpusToTournamentOptions,
 } from './benchmark/corpusTournament';
+
+export { LearningProjection } from './learning/learningProjection';
+export type { LearningProjectionStats } from './learning/learningProjection';
