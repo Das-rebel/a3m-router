@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-27
+
 ### Added (memory challenger quality bar is now operator-configurable)
 - `parseChallengerConstraintOverrides()` in `src/learning/memoryChallenger.ts`: pure, validated
   parsing of challenger constraint overrides from the environment. Invalid values are ignored
