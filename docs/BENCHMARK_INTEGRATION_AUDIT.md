@@ -6,7 +6,10 @@ Target branch: `implementation/router-memory-phase-0-1`.
 
 ## Executive conclusion
 
-A3M now has a RouterArena selection-only adapter core, an official `BaseRouter` plugin, a JSONL Node bridge, a pinned-price manifest builder, and tests for the manifest and Python bridge. The adapter has **not yet been run against a local RouterArena checkout or its `sub_10` dataset**, and no official prediction artifact, leaderboard submission, model inference, or scored result exists.
+A3M now has a RouterArena selection-only adapter core, an official `BaseRouter` plugin,
+a JSONL Node bridge with startup handshake and exact candidate-pool parity checks, a pinned-price
+manifest builder, and a read-only A3M profile inventory command (`npm run bench:routerarena:profiles`).
+The Python and TypeScript adapters have fixture tests. The adapter has **not yet been run against a local RouterArena checkout or its `sub_10` dataset**, and no official prediction artifact, leaderboard submission, model inference, or scored result exists.
 
 Three constraints remain decisive:
 
@@ -204,8 +207,8 @@ Do not persist raw benchmark prompts or completions in A3M's default durable evi
 1. [Done] Confirm upstream RouterArena BaseRouter, prediction generator, official prediction checker, model price schema and evaluation-only restriction.
 2. [Done] Correct candidate-pool cost/budget/score/diversity isolation and add regression tests.
 3. [Done] Add TypeScript RouterArena manifest validation and stateless legacy selection adapter.
-4. [Done] Add Node JSONL bridge, Python BaseRouter plugin, explicit candidate-mapping example and manifest builder.
-5. [Done] Add TypeScript manifest/selection tests and Python manifest-builder/plugin tests.
+4. [Done] Add Node JSONL bridge, Python BaseRouter plugin, startup handshake, exact RouterArena model-pool parity, explicit candidate-mapping example and manifest builder.
+5. [Done] Add read-only A3M profile inventory (`bench:routerarena:profiles`) and tests for TypeScript selection, manifest building, malformed aliases/date formats, Python bridge startup and pool mismatch.
 6. [Pending local integration] Install the plugin into a pinned local RouterArena checkout, construct a supported common candidate cohort, build the manifest and generate/validate `sub_10` predictions with `--no-optimality`.
 7. [Pending] Inspect output coverage, selection distribution, model-name validity, candidate-pool hash and determinism. No provider inference is needed for this stage.
 8. [Approval required] Estimate the exact call count and spend before RouterArena's separate inference/evaluation stages.
