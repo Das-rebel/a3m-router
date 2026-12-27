@@ -1,52 +1,22 @@
-# IndieHackers Post
+# Withdrawn Indie Hackers draft
 
-## Title
-I was spending $800/month on LLM APIs. So I built a router that cut it to $5.
+**WITHDRAWN. Do not publish, distribute or quote this draft.**
 
-## Body
-Hey IH 👋
+This historical material contains RouterArena placement, accuracy, cost or competitor-comparison
+claims that are not supported by an accepted official evaluation. The old A3M proposal
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without
+being merged. The upstream public ranking table inspected on 2026-12-27 did not list A3M.
 
-I kept watching my LLM apps send "what is 2+2?" to GPT-4o at $0.03/query.
+All former RouterArena ranking, accuracy, composite-score, cost-per-query, savings-multiplier,
+"first open-source" and competitor-positioning claims in this draft are withdrawn. They must
+not be reused in launch copy, investor materials, social posts, outreach, demos or product pages.
 
-That's like calling an Uber to check the mail.
+A fresh, evaluation-only-compliant adapter is being prepared. The current adapter generates
+route predictions only; it has not yet been validated on the official `sub_10` split, and no
+official inference or scoring run has taken place.
 
-So I built a router that calls multiple providers at the same time and picks the best answer. The cheapest provider often wins — because simple questions don't need expensive models.
-
-It just ranked #1 on RouterArena (the official LLM routing benchmark), beating Microsoft Azure and OpenAI GPT-5.
-
-**The numbers:**
-
-| | A3M Router | GPT-5 | Your current setup |
-|---|---|---|---|
-| **Score** | **96.77%** | 64.32 | ??? |
-| **Cost/1K** | **$0.0768** | $10.02 | Probably $5-10 |
-| **Size** | 19.5KB | N/A | N/A |
-
-If you're spending $1,000/month on LLM APIs, this can get you the same quality for ~$5.
-
-**How it works:**
-
-Instead of: Send to GPT-4o → fail → Send to Claude → fail → Send to Groq
-
-It does: Send to all three at once → pick the best answer
-
-Simple queries go to free/cheap providers (Groq, Cerebras). Complex queries go to premium (GPT-4o, Claude). The router figures out which is which.
-
-**Try it:**
-```
-npx a3m-router route "Explain quantum computing"
-```
-
-Auto-detects your API keys. No config needed. 19.5KB install.
-
-**Growth (zero marketing):**
-- Day 1: 552 downloads
-- Day 2: 320 downloads  
-- Day 3: 1,903 downloads (245% growth)
-- Now: 6,800+ weekly downloads
-
-**Business model:** Open source (MIT). The savings speak for themselves. Thinking about a hosted version for teams that don't want to manage API keys.
-
-GitHub: https://github.com/Das-rebel/a3m-router
-
-What do you think — is open source + cost savings enough, or should I add a hosted tier?
+Current source of truth:
+- [A3M Product Vision](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/PRODUCT_VISION.md)
+- [Benchmark Strategy V1](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [Current Benchmark Status](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK.md)
