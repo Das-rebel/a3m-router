@@ -92,6 +92,21 @@ class A3MRouter(BaseRouter):
                 raise RuntimeError("A3M RouterArena bridge reported an empty candidate pool.")
             if not isinstance(ready.get("candidatePoolSha256"), str):
                 raise RuntimeError("A3M RouterArena bridge did not report a candidate-pool hash.")
+            manifest_models = ready.get("routerArenaModels")
+            if not isinstance(manifest_models, list) or not all(
+                isinstance(model, str) and model for model in manifest_models
+            ):
+                raise RuntimeError("A3M RouterArena bridge did not report its exact model aliases.")
+            if len(set(self.models)) != len(self.models):
+                raise RuntimeError("RouterArena config contains duplicate model aliases.")
+            if set(self.models) != set(manifest_models):
+                missing = sorted(set(self.models) - set(manifest_models))
+                extra = sorted(set(manifest_models) - set(self.models))
+                raise RuntimeError(
+                    "RouterArena model pool must exactly match the A3M candidate manifest. "
+                    + "Missing from manifest: " + repr(missing)
+                    + "; not configured in RouterArena: " + repr(extra)
+                )
             self.candidate_pool_sha256 = ready["candidatePoolSha256"]
             self.candidate_count = ready["candidateCount"]
         except Exception:
