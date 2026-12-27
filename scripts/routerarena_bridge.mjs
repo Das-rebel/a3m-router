@@ -90,6 +90,14 @@ try {
   globalEcosystemRouter?.disable?.();
 
   const validated = validateRouterArenaManifest(manifest, profiles);
+  // The first stdout frame is a startup handshake. The Python plugin refuses
+  // to send benchmark prompts until the manifest, prices and candidate IDs validate.
+  process.stdout.write(JSON.stringify({
+    ready: true,
+    policy: 'legacy-stateless',
+    candidateCount: validated.candidates.length,
+    candidatePoolSha256: validated.candidatePoolSha256,
+  }) + '\n');
   console.error(
     'A3M RouterArena decision bridge ready: candidates=' +
     validated.candidates.length +
