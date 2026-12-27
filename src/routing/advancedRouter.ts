@@ -1009,24 +1009,19 @@ interface ScoringCandidate {
 }
 
 function routeQueryLegacy(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
-  // Use cached profiles instead of rebuilding every time (5-10ms savings)
+  // Use cached profiles instead of rebuilding on every routeQuery call.
   const profiles = getModelProfiles();
 
-  // === ADAPTIVE: Compute cost percentiles from available providers ===
-  // This makes tier detection dynamic based on what the user has configured
-  const allCosts = Object.values(profiles).map(p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2).sort((a, b) => a - b);
-  _costPercentiles = {
-    p25: allCosts[Math.floor(allCosts.length * 0.25)] || 0,
-    p50: allCosts[Math.floor(allCosts.length * 0.50)] || 0.5,
-    p75: allCosts[Math.floor(allCosts.length * 0.75)] || 1.0,
-  };
-
   const features = extractQueryFeatures(prompt);
-  const candidate_names = available_models || Object.keys(profiles);
-
-  // Diversity window auto-reset: if the available provider pool changed since
-  // the last decision, stale traffic shares must not penalise the new pool.
-  maybeResetForPoolChange(Object.keys(profiles).sort().join(','));
+  // The explicit candidate pool is the complete decision universe for this
+  // request. Deduplicate it so duplicate aliases cannot distort percentiles,
+  // provider counts, budget references or diagnostics.
+  const candidate_names = available_models
+    ? [...new Set(available_models)]
+    : Object.keys(profiles);
+  const candidateProfiles = candidate_names
+    .map(name => profiles[name])
+    .filter((profile): profile is ModelProfile => profile !== undefined);
 
   // Roster hygiene: safety/moderation classifiers (e.g. nemotron content-safety)
   // must never be chat candidates — they answer "User Safety: safe" to prompts.
@@ -1071,11 +1066,12 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   }
 
   // === BUDGET CAP (see BUDGET POLICY block above) ===
-  // reference = most expensive model in the current fleet; cap scales it.
-  const fleetAvgCosts = Object.values(profiles).map(
+  // Reference only the declared candidate pool. Unoffered catalogue models
+  // must not inflate the budget available to this request.
+  const candidateAvgCosts = candidateProfiles.map(
     p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2
   );
-  const budgetReference = fleetAvgCosts.length > 0 ? Math.max(...fleetAvgCosts) : 0;
+  const budgetReference = candidateAvgCosts.length > 0 ? Math.max(...candidateAvgCosts) : 0;
   const budgetCap = budget_multiplier * budgetReference;
   const withinBudget = (name: string) =>
     (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
@@ -1111,7 +1107,14 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
     return null;
   }).filter((d): d is CandidateDiagnostic => d !== null);
 
+  // Diversity history is scoped to the actual eligible pool. Adding or
+  // configuring an unrelated provider must not reset this request pool's
+  // learned traffic-share window.
+  const poolKey = [...eligibleNames].sort().join(',');
+  maybeResetForPoolChange(poolKey);
+
   if (eligibleNames.length === 0) {
+    _costPercentiles = { p25: 0, p50: 0.5, p75: 1.0 };
     return {
       primary_model: null,
       fallback_models: [],
@@ -1122,12 +1125,23 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
     };
   }
 
-  // === ADAPTIVE SCORING: Dynamic tier boundaries based on available providers ===
-  // Instead of fixed complexity thresholds, we analyze the actual provider landscape
-  // and adjust scoring to make the best use of what's available.
+  // Adaptive cost tiers are computed only from eligible candidates. This
+  // keeps model ranking invariant to unrelated models in the global catalogue.
+  const eligibleProfiles = eligibleNames.map(name => profiles[name]);
+  const allCosts = eligibleProfiles
+    .map(p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2)
+    .sort((a, b) => a - b);
+  _costPercentiles = {
+    p25: allCosts[Math.floor(allCosts.length * 0.25)] ?? 0,
+    p50: allCosts[Math.floor(allCosts.length * 0.50)] ?? 0.5,
+    p75: allCosts[Math.floor(allCosts.length * 0.75)] ?? 1.0,
+  };
+
+  // === ADAPTIVE SCORING: Dynamic tier boundaries based on eligible providers ===
+  // Instead of fixed complexity thresholds, analyze only the actual eligible pool.
 
   // Gather provider statistics for adaptive scoring
-  const allProfiles = Object.values(profiles);
+  const allProfiles = eligibleProfiles;
   const freeModels = allProfiles.filter(p => (p.cost_per_1k_input + p.cost_per_1k_output) === 0);
   const paidModels = allProfiles.filter(p => (p.cost_per_1k_input + p.cost_per_1k_output) > 0);
   const maxQuality = Math.max(...allProfiles.map(p => p.quality_score), 0.95);
