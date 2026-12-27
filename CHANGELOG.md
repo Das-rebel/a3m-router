@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+### Added (LLMRouterBench offline outcome-table adapter)
+- `scripts/llmrouterbench_outcome_table.mjs` (`npm run bench:llmrouterbench:outcomes`): streams the
+  LLMRouterBench release tarball and emits a privacy-safe outcome table (dataset, split, model,
+  task index, score, cost, token counts) + task signatures.
+Never writes or prints prompts,
+  predictions, raw outputs, origin_query or ground_truth.
+Full local release: 700 files, 548,059
+  outcome rows, 27,203 tasks, 27 dataset/split groups, 40 models.
+- `src/benchmark/llmRouterBenchAdapter.ts`: complete-coverage slice selection (incomplete models
+  dropped, never imputed), explicit score semantics (1 = verified success, 0 = verified failure,
+  partial/missing = unverified), slice summary (accuracy, cost per verified success, random
+  expectation, best single model, oracle gap), `BenchmarkRun` envelope builder, and a bridge into
+  `src/benchmark/modelTournament.ts`.
+- `eval/run_llmrouterbench_eval.js` (`npm run eval:llmrouterbench`) plus
+  `test/llmRouterBenchAdapter.test.ts` and `tests/tools/llmRouterBenchEvalCli.test.ts`.
+- Measured `aime/hybrid` slice: 60 tasks × 38 complete models; random 0.4640, best single `gpt-5`
+  0.8833, oracle 0.9667; tournament holdout 24 tasks: global baseline 0.8750, hybrid memory 0.8750
+  (cost/verified success 0.00814 vs 0.00733), gate `insufficient_evidence`.
+No benchmark improvement
+  is claimed.
+- `docs/LLMROUTERBENCH_ADAPTER.md` added.
+
+### Fixed (benchmark licence/provenance metadata)
+- `BenchmarkSourceManifest` now has separate `repositoryLicense` and `datasetLicense` fields
+  (replacing the ambiguous `license`).
+RouterArena records Apache-2.0 (repo) and CC-BY-4.0
+  (dataset), with an original-source-terms caveat; LLMRouterBench records MIT (repo) and
+  per-dataset terms.
+- `BenchmarkRun` now has optional `selectorCommit` and `envelopeCommit` fields so the commit that
+  produced routing decisions is distinct from the commit that generated the metadata envelope.
+  The RouterArena run CLI records both.
+
+
 ### Added (RouterArena BenchmarkRun CLI)
 - `scripts/routerarena_benchmark_run.mjs` (`npm run bench:routerarena:run-manifest`): reads a
   RouterArena manifest, validates it against the live A3M `MODEL_PROFILES`, and writes a

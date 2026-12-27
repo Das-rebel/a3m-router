@@ -40,7 +40,9 @@
     "pi:import": "node scripts/pi_feedback_import.mjs",
     "bench:routerarena:manifest": "python3 benchmarks/routerarena/build_manifest.py",
     "bench:routerarena:profiles": "node scripts/routerarena_list_profiles.mjs",
-    "bench:routerarena:run-manifest": "node scripts/routerarena_benchmark_run.mjs"
+    "bench:routerarena:run-manifest": "node scripts/routerarena_benchmark_run.mjs",
+    "bench:llmrouterbench:outcomes": "node scripts/llmrouterbench_outcome_table.mjs",
+    "eval:llmrouterbench": "node eval/run_llmrouterbench_eval.js"
   },
   "keywords": [
     "llm-router",

@@ -406,10 +406,40 @@ export {
   ROUTERARENA_ADAPTER_VERSION,
   ROUTERARENA_BENCHMARK_ID,
   ROUTERARENA_DEFAULT_SOURCE_URL,
-  ROUTERARENA_LICENSE,
+  ROUTERARENA_REPOSITORY_LICENSE,
+  ROUTERARENA_DATASET_LICENSE,
   buildRouterArenaBenchmarkRun,
 } from './benchmark/routerArenaRun';
 export type {
   BuildRouterArenaBenchmarkRunInput,
   RouterArenaBenchmarkRunEnvelope,
 } from './benchmark/routerArenaRun';
+
+export {
+  LLMROUTERBENCH_BENCHMARK_ID,
+  LLMROUTERBENCH_ADAPTER_VERSION,
+  LLMROUTERBENCH_SOURCE_URL,
+  LLMROUTERBENCH_REPOSITORY_LICENSE,
+  LLMROUTERBENCH_DATASET_LICENSE,
+  LLMROUTERBENCH_VERIFIER_ID,
+  LLMROUTERBENCH_VERIFIER_VERSION,
+  candidateIdForLlmRouterBenchModel,
+  selectLlmRouterBenchSlice,
+  scoreToVerification,
+  outcomeRowToTaskOutcome,
+  summarizeLlmRouterBenchSlice,
+  buildLlmRouterBenchEnvelope,
+  runLlmRouterBenchTournament,
+  formatLlmRouterBenchSummary,
+} from './benchmark/llmRouterBenchAdapter';
+export type {
+  LlmRouterBenchOutcomeRow,
+  LlmRouterBenchTaskRow,
+  LlmRouterBenchSliceSelection,
+  LlmRouterBenchModelSummary,
+  LlmRouterBenchSliceSummary,
+  BuildLlmRouterBenchEnvelopeInput,
+  LlmRouterBenchEnvelope,
+  RunLlmRouterBenchTournamentInput,
+  LlmRouterBenchTournamentResult,
+} from './benchmark/llmRouterBenchAdapter';
