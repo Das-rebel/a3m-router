@@ -2,9 +2,16 @@
 
 > **Provenance labels used in this document:**
 > **[artifact]** — number is backed by a file committed in this repo; you can check it.
-> **[external]** — number came from an outside evaluation (leaderboard submission or
-> third-party tool run); it is **not** reproducible from this repo and raw output is
-> not committed here. Treat it as a claim, not a fact.
+> **[external]** — number came from an outside evaluation; it is not reproducible from this
+> repo and raw output is not committed here. Treat it as a claim, not a fact.
+>
+> **RouterArena correction (2026-12-27):** A3M's historical RouterArena PR #144 was closed
+> without being merged. The submission PR described expected performance around 76% accuracy;
+> it did not provide an accepted official evaluation result. The later A3M marketing drafts
+> that called 0.9404 / 96.77% an official RouterArena result are withdrawn and must not be
+> quoted. The current RouterArena public leaderboard inspected on 2026-12-27 does not list
+> A3M. See [PR #144](https://github.com/RouteWorks/RouterArena/pull/144). A fresh,
+> compliant submission and official evaluation are required before A3M can claim a rank.
 
 A3M Router is evaluated on three dimensions:
 
@@ -13,10 +20,8 @@ A3M Router is evaluated on three dimensions:
 2. **Routing accuracy** [artifact] — committed in
    [`benchmark-results.json`](../benchmark-results.json) (v2.14.26, 2026-06-03,
    200 queries). See section 2.
-3. **Cost & robustness** [external] — an external RouterArena leaderboard
-   submission (PR #144) reported 96.77% accuracy, $0.0768/1K, 1.0000 robustness.
-   Those scores are not reproducible from this repo and are quoted nowhere else in
-   this document as fact.
+3. **RouterArena** [not currently established] — a historical submission was attempted in
+   PR #144 but was closed unmerged. No current A3M leaderboard position is claimed.
 
 ---
 
@@ -47,9 +52,9 @@ Through A3M auto (routed):    ──▸ 374ms  (+140ms = routing decision)
 |:---------|:----:|:-----------------|
 | **Direct to Groq** | **138ms** | One HTTP call. No protection. No routing. No cost tracking. Every query uses the same expensive model. |
 | **Through A3M (forced route)** | **234ms** | Request hits A3M proxy. Guardrails scan for prompt injection (17 patterns) and PII. Cache checks for semantic duplicates. Cost tracker logs the call. Request forwarded to Groq. Response logged. |
-| **Through A3M (auto route)** | **374ms** | Everything above, plus: A3M's router extracts 12 signals from the query text — domain, task type, complexity, verb intensity, multi-step structure. Scores it. Assigns a tier. Selects the cheapest capable model. Forwards the request. |
+| **Through A3M (auto route)** | **374ms** | Everything above, plus: A3M extracts query signals, scores candidate models and selects a route. |
 
-**The extra 140ms for auto-routing buys tier classification and cheapest-capable-provider selection.**
+**The extra 140ms for auto-routing buys tier classification and model selection.**
 
 ### The Trade-Off
 
@@ -63,12 +68,8 @@ Provider failures:      Manual retry                 Health-aware fallback chain
 Cost visibility:        End-of-month surprise        Per-query tracking + budget caps
 ```
 
-**236ms of overhead is the trade-off for production routing.** It enables guardrails, cache, provider health, cost tracking, and cost-aware model selection.
-
-### Why Publish This At All
-
-Every gateway adds latency. These numbers are published with their methodology so
-you can reproduce them (below) — and so the overhead is explicit instead of hidden.
+**236ms of overhead is the trade-off for production routing.** These figures are historical,
+machine/provider-specific external measurements, not a current guarantee.
 
 ### Reproduce This
 
@@ -101,7 +102,7 @@ python3 -m llm_gateway_bench.cli run custom \
 models, on the committed 200-query run in
 [`benchmark-results.json`](../benchmark-results.json) (v2.14.26, 2026-06-03).
 
-Methodology: RouteLLM-inspired (arXiv:2404.06035), 4-tier classification
+Methodology: RouteLLM-inspired (arXiv:2404.06035), 4-tier classification.
 
 ### Results
 
@@ -113,71 +114,18 @@ Methodology: RouteLLM-inspired (arXiv:2404.06035), 4-tier classification
 | Over-routing (waste) | 6.5% (13/200) | benchmark-results.json |
 | Under-routing (risk) | 26.5% (53/200) | benchmark-results.json |
 | Free tier recall | 96.0% (48/50) | benchmark-results.json |
-| Cheap tier recall | 75.0% (45/60) | benchmark-results.json |
-| Mid tier recall | 36.0% (18/50) | benchmark-results.json |
-| Premium tier recall | 57.5% (23/40) | benchmark-results.json |
 
-Read the accuracy numbers honestly: the router sends roughly a third of queries to
-the exact expected tier and roughly half to the expected or an adjacent tier. It is
-biased toward cheaper tiers — that is where the 62.9% savings come from, and the
-fallback chain covers the under-routing cases, but it is not near-perfect tier
-classification.
+These are historical routing-tier metrics, not a RouterArena ranking and not verified task-success
+measurements.
 
-### Confusion Matrix
+---
 
-From `benchmark-results.json` (`confusion` key):
+## 3. RouterArena: next official evaluation
 
-```
-Expected \\ Routed   free    cheap    mid   premium
-──────────────────────────────────────────────────
-free                 48✓       2       0       0
-cheap                13       45✓      1       1
-mid                   1       22      18✓      9
-premium               2        4      11      23✓
-```
+The current benchmark plan is in [BENCHMARK_STRATEGY_V1.md](BENCHMARK_STRATEGY_V1.md) and
+the upstream integration audit is in [BENCHMARK_INTEGRATION_AUDIT.md](BENCHMARK_INTEGRATION_AUDIT.md).
 
-### Complexity Score Distribution [external]
-
-Recorded alongside the 2026-05-28 run; the summary stats below were not committed
-to the artifact, only the aggregate results in `benchmark-results.json` were.
-
-```
-free         avg=0.125  range=[0.100, 0.270]
-cheap        avg=0.275  range=[0.100, 0.575]
-mid          avg=0.477  range=[0.230, 0.710]
-premium      avg=0.690  range=[0.430, 1.000]
-```
-
-### Test Set
-
-- **50 simple** — trivia, basic math, yes/no (target: free)
-- **60 medium** — code snippets, summarization, translation (target: cheap)
-- **50 complex** — reasoning, analysis, system design (target: mid)
-- **40 expert** — legal, medical, security, finance (target: premium)
-
-### Third-Party Cross-Validation
-
-A3M's tier assignments align with **MMLU accuracy rankings**:
-
-```
-Provider          MMLU    A3M Tier    Source
-────────────────────────────────────────────────
-gpt-4o            88.7%   premium     MMLU Leaderboard
-claude-3.5-sonnet  88.4%   premium     MMLU Leaderboard
-gemini-1.5-pro     85.7%   premium     MMLU Leaderboard
-mistral-large      84.2%   mid         MMLU Leaderboard
-llama-3.3-70b      82.5%   mid         MMLU Leaderboard
-deepseek-v2        78.3%   mid         MMLU Leaderboard
-llama-3.1-8b       68.3%   cheap       MMLU Leaderboard
-```
-
-**References:** [MMLU Leaderboard](https://paperswithcode.com/sota/multi-task-language-understanding-on-mmlu), [RouteLLM arXiv:2404.06035](https://arxiv.org/abs/2404.06035)
-
-### Reproduce This
-
-```bash
-cd /path/to/a3m-router
-node scripts/routing-benchmark-v2.js
-```
-
-Outputs `benchmark-results.json` with full breakdown.
+The first step is to create and validate official RouterArena `sub_10` route predictions
+without model inference. A full result requires the official inference and scoring stages.
+No paid inference should start until the candidate pool, dated prices, expected API-call count
+and spend estimate are reviewed and explicitly approved.
