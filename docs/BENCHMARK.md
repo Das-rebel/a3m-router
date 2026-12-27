@@ -5,13 +5,12 @@
 > **[external]** — number came from an outside evaluation; it is not reproducible from this
 > repo and raw output is not committed here. Treat it as a claim, not a fact.
 >
-> **RouterArena correction (2026-12-27):** A3M's historical RouterArena PR #144 was closed
-> without being merged. The submission PR described expected performance around 76% accuracy;
-> it did not provide an accepted official evaluation result. The later A3M marketing drafts
-> that called 0.9404 / 96.77% an official RouterArena result are withdrawn and must not be
-> quoted. The current RouterArena public leaderboard inspected on 2026-12-27 does not list
-> A3M. See [PR #144](https://github.com/RouteWorks/RouterArena/pull/144). A fresh,
-> compliant submission and official evaluation are required before A3M can claim a rank.
+> **RouterArena correction (2026-12-27):** The historical proposal was not merged and
+> is not an official result. Earlier publicity statements have been removed and are no
+> longer claimed. The upstream public ranking table inspected on 2026-12-27 does not list
+> A3M. [Review the historical proposal record](https://github.com/RouteWorks/RouterArena/pull/144).
+> A fresh, compliant submission and official evaluation are required before A3M can report
+> a leaderboard position.
 
 A3M Router is evaluated on three dimensions:
 
