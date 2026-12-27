@@ -1,29 +1,22 @@
-Title: Show HN: I built an open-source LLM router that costs $0.0768/1K queries — same quality as GPT-5 at $10/1K
+# Withdrawn Show HN final draft
 
-I was spending $800/month on LLM API calls. Half of them were overkill — GPT-4o for "what is 2+2?" That's like taking a helicopter to buy milk.
+**WITHDRAWN. Do not publish, distribute or quote this draft.**
 
-So I built a router that calls multiple providers at the same time and picks the best answer. The cheapest provider often wins.
+This historical material contains RouterArena placement, accuracy, cost or competitor-comparison
+claims that are not supported by an accepted official evaluation. The old A3M proposal
+[RouterArena PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without
+being merged. The upstream public ranking table inspected on 2026-12-27 did not list A3M.
 
-The result: #1 on RouterArena benchmark (arXiv:2510.00202), and the cheapest router on the market.
+All former RouterArena ranking, accuracy, composite-score, cost-per-query, savings-multiplier,
+"first open-source" and competitor-positioning claims in this draft are withdrawn. They must
+not be reused in launch copy, investor materials, social posts, outreach, demos or product pages.
 
-    A3M Router:   96.77%   $0.0768/1K
-    Sqwish:        75.27   $0.18/1K
-    Azure:         71.87   $0.22/1K
-    GPT-5:         64.32   $10.02/1K
-    RouteLLM:      48.07   $0.27/1K
+A fresh, evaluation-only-compliant adapter is being prepared. The current adapter generates
+route predictions only; it has not yet been validated on the official `sub_10` split, and no
+official inference or scoring run has taken place.
 
-Try it right now:
-
-    npx a3m-router route "Explain quantum computing"
-
-It detects your API keys automatically. No config needed.
-
-How it works: instead of trying providers one-by-one (expensive, slow), it calls them all at once and picks the best response. Simple idea. Turns out it works — especially for straightforward queries where the cheapest model gives the same answer as the expensive one.
-
-It's 19.5KB. No ML dependencies. No GPU. Runs on any VPS.
-
-Other stuff it does: semantic caching (30%+ hit rate), budget enforcement, circuit breakers, and quality scores that persist across sessions.
-
-The benchmark: RouterArena (arXiv:2510.00202), 8,400 queries, 9 domains. Results: https://github.com/Das-rebel/RouterArena
-
-GitHub: https://github.com/Das-rebel/a3m-router
+Current source of truth:
+- [A3M Product Vision](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/PRODUCT_VISION.md)
+- [Benchmark Strategy V1](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_STRATEGY_V1.md)
+- [Benchmark Integration Audit](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK_INTEGRATION_AUDIT.md)
+- [Current Benchmark Status](https://github.com/Das-rebel/a3m-router/blob/implementation/router-memory-phase-0-1/docs/BENCHMARK.md)
