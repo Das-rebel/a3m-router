@@ -82,6 +82,8 @@ class RouterArenaPluginTests(unittest.TestCase):
         self.manifest.write_text("{}", encoding="utf-8")
         self.price_file = root / "model_profiles.yaml"
         self.price_file.write_text("models: {}\n", encoding="utf-8")
+        manifest_path = self.manifest
+        price_path = self.price_file
 
         base_module = types.ModuleType("router_inference.router.base_router")
 
@@ -91,8 +93,8 @@ class RouterArenaPluginTests(unittest.TestCase):
                 self.config = {
                     "pipeline_params": {
                         "a3m_repo_root": str(root),
-                        "a3m_manifest": str(self.manifest),
-                        "a3m_price_file": str(self.price_file),
+                        "a3m_manifest": str(manifest_path),
+                        "a3m_price_file": str(price_path),
                         "a3m_node": "node-test",
                     }
                 }
