@@ -314,6 +314,21 @@ export type {
 } from './benchmark/memoryBenchmark';
 
 export {
+  ROUTERARENA_MANIFEST_SCHEMA_VERSION,
+  validateRouterArenaManifest,
+  selectRouterArenaModel,
+} from './benchmark/routerArenaAdapter';
+export type {
+  RouterArenaPriceManifest,
+  RouterArenaCandidateMapping,
+  RouterArenaManifest,
+  RouterArenaA3MProfile,
+  ValidatedRouterArenaManifest,
+  RouterArenaSelection,
+  RouterArenaAdapterDependencies,
+} from './benchmark/routerArenaAdapter';
+
+export {
   TOURNAMENT_PLAN_SCHEMA_VERSION,
   TOURNAMENT_RESULT_SCHEMA_VERSION,
   TOURNAMENT_POLICIES,
