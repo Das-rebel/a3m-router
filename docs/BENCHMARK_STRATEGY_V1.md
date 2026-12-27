@@ -35,6 +35,12 @@ domains, 44 categories and easy/medium/hard difficulty, with five router-critica
 accuracy, cost, optimality, robustness and latency. It offers an automated evaluation
 framework and a live leaderboard.
 
+**Historical A3M status correction:** A3M's old [PR #144](https://github.com/RouteWorks/RouterArena/pull/144)
+was closed without merging. Its submission description gave expected performance around 76%
+accuracy, not an accepted official score. Later A3M marketing drafts that labelled 0.9404 /
+96.77% as an official accuracy result are withdrawn. The current public RouterArena leaderboard
+checked on 2026-12-27 does not list A3M. Treat the new submission as a fresh benchmark run.
+
 Important compliance constraint: RouterArena explicitly labels its dataset evaluation-only.
 Do not train, fit, calibrate, tune or construct router data from its prompts, labels, templates
 or evaluation configuration. A3M may build an adapter and submit the frozen router, but must
