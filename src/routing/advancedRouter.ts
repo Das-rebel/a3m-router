@@ -385,6 +385,34 @@ export interface QueryFeatures {
   risk_profile: 'low' | 'medium' | 'high';  // Game-theoretic risk classification
 }
 
+/**
+ * Multimodal keyword check.
+ *
+ * Behaviour-equivalent to the historical
+ * `/image|video|audio|generate.*picture|generate.*image|transcribe|voice/i`
+ * but WITHOUT the polynomial-backtracking `generate.*picture` alternative
+ * (CodeQL js/polynomial-redos on a user-controlled prompt). `generate.*image`
+ * was already subsumed by the `image` alternative. `.` never crossed line
+ * terminators, so each line is checked independently.
+ */
+export function isMultimodalPrompt(text: string): boolean {
+  const lowerText = typeof text === 'string' ? text.toLowerCase() : '';
+  if (
+    lowerText.includes('image') ||
+    lowerText.includes('video') ||
+    lowerText.includes('audio') ||
+    lowerText.includes('transcribe') ||
+    lowerText.includes('voice')
+  ) {
+    return true;
+  }
+  for (const line of lowerText.split(/[\n\r\u2028\u2029]/)) {
+    const firstGenerate = line.indexOf('generate');
+    if (firstGenerate >= 0 && line.lastIndexOf('picture') > firstGenerate) return true;
+  }
+  return false;
+}
+
 export function extractQueryFeatures(prompt: string): QueryFeatures {
   const lower = prompt.toLowerCase();
   const words = prompt.split(/\s+/);
@@ -635,7 +663,7 @@ export function extractQueryFeatures(prompt: string): QueryFeatures {
   const isSecurity = /penetration testing|security audit|vulnerability|exploit|malware|ransomware|zero.trust|owasp|sql injection|xss|cross.site|csrf|brute.force|authentication bypass|cwe.\d+|authentication|authorization|oauth|saml|jwt|secure.*protocol|cryptograph|ssl|tls|https.*cert|security.*system/i.test(lower);
   const isCreative = /write a story|write a poem|creative|imagination|artistic/i.test(lower) || isTranslation;
   const isDevops = /docker|kubernetes|terraform|ansible|ci.cd|pipeline|sql|nosql|database|sqlserver|mysql|postgres|deploy|container|orchestrat/i.test(lower);
-  const isMultimodal = /image|video|audio|generate.*picture|generate.*image|transcribe|voice/i.test(lower);
+  const isMultimodal = isMultimodalPrompt(lower);
 
   // === ARCHITECTURAL COMPLEXITY SIGNALS ===
   // Boost complexity for system design / architecture queries
@@ -1461,6 +1489,7 @@ export async function getProviderHealth() {
 
 module.exports = {
   extractQueryFeatures,
+  isMultimodalPrompt,
   routeQuery,
   routeBatch,
   recommendForTask,
