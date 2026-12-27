@@ -1,17 +1,17 @@
-Title: Show HN: A3M Router — #1 on RouterArena, open-source LLM router
+# Withdrawn draft: A3M RouterArena launch announcement
 
-We built an open-source LLM router at https://github.com/Das-rebel/a3m-router and it just scored #1 on the official RouterArena benchmark (96.77%) — beating Microsoft Azure (71.87), OpenAI GPT-5 (64.32), and every other commercial and academic router.
+**Do not publish this draft.** Its former claim that A3M was number one on the official
+RouterArena leaderboard is unsupported.
 
-The secret: parallel multi-LLM execution. Every other router does sequential model selection (try model A, if it fails try B). A3M runs providers simultaneously and scores results by confidence — so you get the best answer with zero sequential latency.
+The historical A3M submission
+[PR #144](https://github.com/RouteWorks/RouterArena/pull/144) was closed without merging.
+It did not establish an official evaluation result. The current RouterArena leaderboard
+inspected on 2026-12-27 does not list A3M.
 
-RouterArena results:
-- A3M Router: 96.77% at $0.0768/1K queries  
-- Sqwish (#2): 75.27 at $0.18/1K (4x more expensive)
-- Azure-Model-Router: 71.87
-- NotDiamond: 57.29
-- RouteLLM (Berkeley): 48.07
+The previous 96.77% claim is withdrawn. It should not be used in press, social posts, README
+copy or investor materials until a new official evaluation confirms a result.
 
-Also fully open-source — run it yourself:
-  npx a3m-router route "your query"
-
-Documentation + benchmark: https://das-rebel.github.io/a3m-router/
+See:
+- [A3M benchmark status](../docs/BENCHMARK.md)
+- [Benchmark strategy](../docs/BENCHMARK_STRATEGY_V1.md)
+- [Integration audit](../docs/BENCHMARK_INTEGRATION_AUDIT.md)
