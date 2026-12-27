@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -25,6 +26,8 @@ def resolve_price_profile(models: dict[str, Any], model_alias: str) -> tuple[str
         if not isinstance(profile, dict):
             continue
         aliases = profile.get("aliases") or []
+        if not isinstance(aliases, list) or not all(isinstance(alias, str) for alias in aliases):
+            raise ValueError(f"Price profile {profile_name!r} aliases must be a list of strings")
         if model_alias == profile_name or model_alias in aliases:
             matches.append((profile_name, profile))
 
@@ -56,6 +59,8 @@ def build_manifest(
     source: str,
 ) -> dict[str, Any]:
     """Pure manifest builder, separated from YAML file parsing for testability."""
+    if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", as_of):
+        raise ValueError("--as-of must use the exact YYYY-MM-DD format")
     try:
         date.fromisoformat(as_of)
     except ValueError as exc:
