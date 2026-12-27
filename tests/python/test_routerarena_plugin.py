@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 class FakePipe:
     def __init__(self, response: str | None = None):
-        self.response = response
+        self.responses = response.splitlines(keepends=True) if response else []
         self.writes: list[str] = []
         self.closed = False
         self.flushed = False
@@ -24,7 +24,7 @@ class FakePipe:
         self.flushed = True
 
     def readline(self) -> str:
-        return self.response or ""
+        return self.responses.pop(0) if self.responses else ""
 
     def close(self) -> None:
         self.closed = True
