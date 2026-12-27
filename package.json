@@ -36,7 +36,8 @@
     "pi:taxonomy": "node scripts/pi_workload_taxonomy.mjs",
     "pi:adapter": "node scripts/pi_history_adapter.mjs",
     "pi:corpus": "node scripts/pi_replay_corpus.mjs",
-    "pi:import": "node scripts/pi_feedback_import.mjs"
+    "pi:import": "node scripts/pi_feedback_import.mjs",
+    "bench:routerarena:manifest": "python3 benchmarks/routerarena/build_manifest.py"
   },
   "keywords": [
     "llm-router",
