@@ -267,6 +267,10 @@ Summary of conclusions (full report in `docs/MEMORY_EVALUATION_DIAGNOSTICS.md`):
 - PR #67 is unmerged and the implementation PR may be blocked by local `gh` token permissions.
 - Pre-existing type diagnostics in `advancedRouter.ts` under the non-build tsconfig remain
   untouched (`npm run build` passes).
+- CodeQL workflow run `51995350338` succeeded, but a CodeQL check annotation flags a
+  pre-existing polynomial-regex (ReDoS) finding at `src/routing/advancedRouter.ts:638`
+  (`isMultimodal` regex, commit `0a619cad`, 2026-06-05). It is not introduced by this branch
+  and was not changed here.
 
 ## 10. Task 9 — Integrated implementation PR
 
@@ -311,4 +315,4 @@ was opened through the user's logged-in GitHub session in Brave:
 | `6f86163` | Diagnostics: explain memory evaluation gap without tuning holdout |
 | `3c5a9c5` | Extract Anthropic non-stream `tool_use` blocks in no-body fallback |
 | `42b92b8` | docs: stabilisation validation report, Node compatibility matrix, diagnostics date |
-| `(this commit)` | docs: add integrated PR #69 link and stabilisation changelog |
+| `b629b6a` | docs: add integrated PR #69 link and stabilisation changelog |
