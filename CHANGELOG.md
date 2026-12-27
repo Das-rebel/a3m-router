@@ -9,8 +9,8 @@
   `embeddingsHandler`, `healthHandler`, `modelsHandler`, `metricsHandler`). The
   router (`src/server/router.ts`) is now the single place that emits CORS
   headers according to `A3M_CORS_ORIGINS`.
-- `src/tui/dashboard.ts` banner no longer claims "62% Cost Savings"
-  (unsupported static claim); it now reads "Evidence-Driven".
+- `src/tui/dashboard.ts` banner no longer shows an unsupported static savings
+  percentage; it now reads "Evidence-Driven".
 - `tests/security/gatewaySecurity.test.ts`: added dashboard-handler CORS tests
   (no wildcard on GET, no headers on OPTIONS).
 

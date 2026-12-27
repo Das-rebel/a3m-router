@@ -334,7 +334,7 @@ Removed all hardcoded `Access-Control-Allow-Origin: *` headers from
 completions / embeddings / health / models / metrics handlers. The router
 (`src/server/router.ts`) is now the single authority that emits CORS headers according to
 `A3M_CORS_ORIGINS` (default: none; disallowed origins get HTTP 403). Also replaced the
-static "62% Cost Savings" TUI banner claim with "Evidence-Driven". Tests added in
+unsupported static savings-percentage TUI banner claim with "Evidence-Driven". Tests added in
 `tests/security/gatewaySecurity.test.ts` (33 tests in the file).
 
 ## 8f. CodeQL `js/insufficient-password-hash` fixed (2026-12-27)
