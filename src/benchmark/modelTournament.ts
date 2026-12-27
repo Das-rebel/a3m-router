@@ -265,6 +265,37 @@ export interface TournamentPolicyMetrics {
   costPerVerifiedSuccessUsd: number | null;
   backoffTrials: number;
   selectionCounts: Record<string, number>;
+  /**
+   * Trials where the policy itself chose the candidate, excluding backoff
+   * trials. Backoff trials reuse another policy's choice (legacy selector or
+   * the historical model), so including them would let a policy that never
+   * decides anything inherit another policy's score.
+   */
+  selectedTrials: number;
+  selectedVerifiedSuccesses: number;
+  selectedVerifiedFailures: number;
+  selectedVerifiedSuccessRate: number | null;
+  selectedTotalCostUsd: number;
+  selectedCostPerVerifiedSuccessUsd: number | null;
+  /** Same-task comparison against the global baseline on the tasks this policy chose. */
+  comparisonVsGlobalBaseline: PolicySubsetComparison | null;
+  /** Same-task comparison against the historical model on the tasks this policy chose. */
+  comparisonVsHistoricalModel: PolicySubsetComparison | null;
+}
+
+/**
+ * Comparison between a policy and a baseline policy, restricted to the tasks
+ * where the policy made its own choice. Comparing on the same task subset
+ * avoids crediting a policy for tasks it declined to answer.
+ */
+export interface PolicySubsetComparison {
+  tasks: number;
+  policyRate: number | null;
+  baselineRate: number | null;
+  lift: number | null;
+  policyCostPerVerifiedSuccessUsd: number | null;
+  baselineCostPerVerifiedSuccessUsd: number | null;
+  costRatio: number | null;
 }
 
 export interface TournamentGates {
@@ -469,15 +500,27 @@ function emptyMetrics(policy: TournamentPolicyName, available = true): Tournamen
     costPerVerifiedSuccessUsd: null,
     backoffTrials: 0,
     selectionCounts: {},
+    selectedTrials: 0,
+    selectedVerifiedSuccesses: 0,
+    selectedVerifiedFailures: 0,
+    selectedVerifiedSuccessRate: null,
+    selectedTotalCostUsd: 0,
+    selectedCostPerVerifiedSuccessUsd: null,
+    comparisonVsGlobalBaseline: null,
+    comparisonVsHistoricalModel: null,
   };
 }
 
 function finalizeMetrics(m: TournamentPolicyMetrics): TournamentPolicyMetrics {
   const denom = m.verifiedSuccesses + m.verifiedFailures;
+  const selectedDenom = m.selectedVerifiedSuccesses + m.selectedVerifiedFailures;
   return {
     ...m,
     verifiedSuccessRate: denom > 0 ? m.verifiedSuccesses / denom : null,
     costPerVerifiedSuccessUsd: m.verifiedSuccesses > 0 ? m.totalCostUsd / m.verifiedSuccesses : null,
+    selectedVerifiedSuccessRate: selectedDenom > 0 ? m.selectedVerifiedSuccesses / selectedDenom : null,
+    selectedCostPerVerifiedSuccessUsd:
+      m.selectedVerifiedSuccesses > 0 ? m.selectedTotalCostUsd / m.selectedVerifiedSuccesses : null,
   };
 }
 
@@ -501,42 +544,71 @@ export function evaluateTournamentGates(
     passed: result.holdoutIds.length >= gates.minHoldoutTasks,
   });
 
-  const hRate = hybrid?.verifiedSuccessRate ?? null;
+  // Memory-policy numbers are measured on the tasks where the policy itself
+  // chose the candidate. Backoff trials reuse another policy's choice, so
+  // including them would let a policy that never decides anything inherit
+  // another policy's score and pass the gate.
+  const hybridSelectedRate = hybrid?.selectedVerifiedSuccessRate ?? null;
+  const hybridComparisonGlobal = hybrid?.comparisonVsGlobalBaseline ?? null;
+  const hybridComparisonHistorical = hybrid?.comparisonVsHistoricalModel ?? null;
+
+  const hRate = hybridSelectedRate ?? hybrid?.verifiedSuccessRate ?? null;
   add({
     name: 'memory_verified_success_rate',
     available: true,
     actual: hRate,
     threshold: gates.minMemoryVerifiedSuccessRate,
     passed: hRate != null && hRate >= gates.minMemoryVerifiedSuccessRate,
+    note:
+      hybrid && hybrid.selectedTrials === 0
+        ? 'memory policy made no selection of its own; rate falls back to backoff-inflated value'
+        : undefined,
   });
 
-  const gRate = global?.verifiedSuccessRate ?? null;
-  const liftGlobal = hRate != null && gRate != null ? hRate - gRate : null;
+  // Same-task comparison against the global baseline on the memory policy's
+  // own selections. Falls back to the whole-holdout difference only when no
+  // same-task comparison is possible.
+  const liftGlobal = hybridComparisonGlobal?.lift ?? null;
   add({
     name: 'lift_over_global_baseline',
-    available: true,
+    available: liftGlobal != null,
     actual: liftGlobal,
     threshold: gates.minLiftOverGlobalBaseline,
     passed: liftGlobal != null && liftGlobal >= gates.minLiftOverGlobalBaseline,
+    note: hybridComparisonGlobal
+      ? `same-task comparison over ${hybridComparisonGlobal.tasks} selected task(s)`
+      : 'no same-task comparison against the global baseline was possible',
   });
 
   const histRate = historical?.verifiedSuccessRate ?? null;
   const histAvailable = !!historical?.available && histRate != null;
+  const liftHistorical = hybridComparisonHistorical?.lift ?? null;
   add({
     name: 'lift_over_historical_model',
-    available: histAvailable,
-    actual: histAvailable && hRate != null ? hRate - histRate! : null,
+    available: histAvailable && liftHistorical != null,
+    actual: liftHistorical,
     threshold: gates.minLiftOverHistoricalModel,
-    passed: histAvailable && hRate != null && hRate - histRate! >= gates.minLiftOverHistoricalModel,
-    note: histAvailable ? undefined : 'historical model baseline unavailable for this corpus',
+    passed:
+      histAvailable &&
+      liftHistorical != null &&
+      liftHistorical >= gates.minLiftOverHistoricalModel,
+    note: histAvailable
+      ? hybridComparisonHistorical
+        ? `same-task comparison over ${hybridComparisonHistorical.tasks} selected task(s)`
+        : 'no same-task comparison against the historical model was possible'
+      : 'historical model baseline unavailable for this corpus',
   });
 
-  const hCost = hybrid?.costPerVerifiedSuccessUsd ?? null;
-  const gCost = global?.costPerVerifiedSuccessUsd ?? null;
+  const hCost =
+    hybrid?.selectedCostPerVerifiedSuccessUsd ?? hybrid?.costPerVerifiedSuccessUsd ?? null;
+  const gCost =
+    hybridComparisonGlobal?.baselineCostPerVerifiedSuccessUsd ??
+    global?.costPerVerifiedSuccessUsd ??
+    null;
   const costRatio = hCost != null && gCost != null && gCost > 0 ? hCost / gCost : null;
   add({
     name: 'cost_per_verified_success_ratio_vs_global_baseline',
-    available: true,
+    available: costRatio != null,
     actual: costRatio,
     threshold: gates.maxCostPerVerifiedSuccessRatioVsGlobalBaseline,
     passed: costRatio != null && costRatio <= gates.maxCostPerVerifiedSuccessRatioVsGlobalBaseline,
@@ -546,14 +618,18 @@ export function evaluateTournamentGates(
   const oracleGap = oRate != null && hRate != null ? oRate - hRate : null;
   add({
     name: 'oracle_gap',
-    available: true,
+    available: oracleGap != null,
     actual: oracleGap,
     threshold: gates.maxOracleGap,
     passed: oracleGap != null && oracleGap <= gates.maxOracleGap,
   });
 
   const insufficient =
-    result.holdoutIds.length < gates.minHoldoutTasks || hRate == null || !histAvailable;
+    result.holdoutIds.length < gates.minHoldoutTasks ||
+    hRate == null ||
+    !histAvailable ||
+    liftGlobal == null ||
+    liftHistorical == null;
   const passed = !insufficient && criteria.every((c) => c.passed);
   return {
     passed,
@@ -683,19 +759,32 @@ export async function runModelTournament(
   }
 
   // ---- 4. Evaluate policies on the locked holdout ----
+  interface TaskOutcomeSummary {
+    successes: number;
+    failures: number;
+    costUsd: number;
+    backoff: boolean;
+  }
+  const perTaskByPolicy = new Map<TournamentPolicyName, Map<string, TaskOutcomeSummary>>();
+
   const evaluateChooser = (
     policy: TournamentPolicyName,
     choose: (task: TournamentTask) => { candidateId: string | null; backoff?: boolean }
   ): TournamentPolicyMetrics => {
     const metrics = emptyMetrics(policy);
+    const perTask = new Map<string, TaskOutcomeSummary>();
+    perTaskByPolicy.set(policy, perTask);
     metrics.tasks = split.holdout.length;
     for (const task of split.holdout) {
       const choice = choose(task);
-      if (choice.backoff) metrics.backoffTrials++;
+      const isBackoff = choice.backoff === true;
+      if (isBackoff) metrics.backoffTrials++;
       if (choice.candidateId) metrics.selectionCounts[choice.candidateId] =
         (metrics.selectionCounts[choice.candidateId] ?? 0) + 1;
+      const summary: TaskOutcomeSummary = { successes: 0, failures: 0, costUsd: 0, backoff: isBackoff };
       for (let repeat = 0; repeat < repeats; repeat++) {
         metrics.trials++;
+        if (!isBackoff) metrics.selectedTrials++;
         if (!choice.candidateId) {
           metrics.unobservedTrials++;
           continue;
@@ -710,7 +799,16 @@ export async function runModelTournament(
         if (o.success) metrics.verifiedSuccesses++;
         else metrics.verifiedFailures++;
         metrics.totalCostUsd += o.cost;
+        summary.costUsd += o.cost;
+        if (o.success) summary.successes++;
+        else summary.failures++;
+        if (!isBackoff) {
+          if (o.success) metrics.selectedVerifiedSuccesses++;
+          else metrics.selectedVerifiedFailures++;
+          metrics.selectedTotalCostUsd += o.cost;
+        }
       }
+      perTask.set(task.taskId, summary);
     }
     return finalizeMetrics(metrics);
   };
@@ -789,6 +887,62 @@ export async function runModelTournament(
   // Mark unavailable for policies with no observable trials.
   byPolicy.historical_model.available = byPolicy.historical_model.observedTrials > 0;
   byPolicy.legacy_a3m.available = byPolicy.legacy_a3m.observedTrials > 0;
+
+  // Same-task comparisons, restricted to the tasks where the policy itself
+  // made the choice. Without this, a policy that always backs off inherits
+  // the baseline's score and the gate cannot tell the difference.
+  const compareOnSelectedTasks = (
+    policy: TournamentPolicyName,
+    baseline: TournamentPolicyName
+  ): PolicySubsetComparison | null => {
+    const policyTasks = perTaskByPolicy.get(policy);
+    const baselineTasks = perTaskByPolicy.get(baseline);
+    if (!policyTasks || !baselineTasks) return null;
+    let tasks = 0;
+    let policySuccesses = 0;
+    let policyFailures = 0;
+    let policyCost = 0;
+    let baselineSuccesses = 0;
+    let baselineFailures = 0;
+    let baselineCost = 0;
+    for (const [taskId, p] of policyTasks) {
+      if (p.backoff) continue;
+      if (p.successes + p.failures === 0) continue;
+      const b = baselineTasks.get(taskId);
+      if (!b || b.successes + b.failures === 0) continue;
+      tasks++;
+      policySuccesses += p.successes;
+      policyFailures += p.failures;
+      policyCost += p.costUsd;
+      baselineSuccesses += b.successes;
+      baselineFailures += b.failures;
+      baselineCost += b.costUsd;
+    }
+    if (tasks === 0) return null;
+    const policyRate = policySuccesses / (policySuccesses + policyFailures);
+    const baselineRate = baselineSuccesses / (baselineSuccesses + baselineFailures);
+    const policyCps =
+      policySuccesses > 0 ? policyCost / policySuccesses : Number.POSITIVE_INFINITY;
+    const baselineCps =
+      baselineSuccesses > 0 ? baselineCost / baselineSuccesses : Number.POSITIVE_INFINITY;
+    return {
+      tasks,
+      policyRate,
+      baselineRate,
+      lift: policyRate - baselineRate,
+      policyCostPerVerifiedSuccessUsd:
+        policySuccesses > 0 ? policyCps : null,
+      baselineCostPerVerifiedSuccessUsd:
+        baselineSuccesses > 0 ? baselineCps : null,
+      costRatio:
+        policySuccesses > 0 && baselineSuccesses > 0 ? policyCps / baselineCps : null,
+    };
+  };
+
+  for (const policy of ['structured_memory', 'hybrid_memory'] as const) {
+    byPolicy[policy].comparisonVsGlobalBaseline = compareOnSelectedTasks(policy, 'global_baseline');
+    byPolicy[policy].comparisonVsHistoricalModel = compareOnSelectedTasks(policy, 'historical_model');
+  }
 
   const policies = TOURNAMENT_POLICIES.map((p) => byPolicy[p]);
   const gates = evaluateTournamentGates(

@@ -67,6 +67,12 @@ export interface LlmRouterBenchOutcomeRow {
   promptTokens?: number | null;
   completionTokens?: number | null;
   hasPrediction?: boolean;
+  /**
+   * When this model's run was recorded (ISO-8601), derived from the benchmark
+   * result filename. Used to derive the historical-model baseline; carries no
+   * prompt or prediction content.
+   */
+  runTimestamp?: string | null;
 }
 
 export interface LlmRouterBenchTaskRow {
@@ -215,6 +221,98 @@ export function scoreToVerification(
     evidenceProvenance: `llmrouterbench://bench-release/${ctx.dataset}/${ctx.split}`,
     evidenceReferences: [`task:${ctx.taskIndex}`],
   };
+}
+
+/**
+ * Historical-model baseline derived from run timestamps.
+ *
+ * LLMRouterBench records each model's run with a timestamp, so the table has a
+ * real temporal dimension even though it is offline. For every task this picks
+ * the model that had **already solved the task in an earlier run** than the
+ * slice's evaluation moment (the latest recorded run).
+ *
+ * This is a time-ordered reference, not a production history baseline: it
+ * answers "who solved this task first, historically", and it is deliberately
+ * not the oracle (which picks the best model per task regardless of time).
+ * Tasks first solved by the evaluation run itself have no historical solver
+ * and are left unmapped.
+ */
+export interface LlmRouterBenchHistoricalBaseline {
+  /** taskId -> candidateId of the earliest verified solver before the cutoff. */
+  candidateIdByTaskId: Map<string, string>;
+  /** Evaluation moment: the latest run timestamp in the slice (ISO-8601). */
+  cutoffIso: string | null;
+  /** Tasks that had no verified solver before the cutoff. */
+  unmappedTaskIds: string[];
+  /** Models that contributed at least one historical solver. */
+  contributingModels: string[];
+}
+
+export function buildLlmRouterBenchHistoricalBaseline(
+  rows: LlmRouterBenchOutcomeRow[],
+  options: {
+    dataset: string;
+    split: string;
+    /** Restrict to these models (the tournament candidate pool). */
+    models?: string[];
+  }
+): LlmRouterBenchHistoricalBaseline {
+  const modelFilter = options.models ? new Set(options.models) : null;
+  const scoped = rows.filter(
+    (r) =>
+      r.dataset === options.dataset &&
+      r.split === options.split &&
+      (!modelFilter || modelFilter.has(r.model))
+  );
+
+  let cutoffMs = Number.NEGATIVE_INFINITY;
+  for (const r of scoped) {
+    const ms = r.runTimestamp ? Date.parse(r.runTimestamp) : Number.NaN;
+    if (Number.isFinite(ms) && ms > cutoffMs) cutoffMs = ms;
+  }
+  const cutoffIso = Number.isFinite(cutoffMs) ? new Date(cutoffMs).toISOString() : null;
+
+  // Earliest verified solver per task, considering only runs before the cutoff.
+  const best: Map<string, { candidateId: string; model: string; tsMs: number }> = new Map();
+  for (const r of scoped) {
+    const verification = scoreToVerification(r.score, {
+      dataset: options.dataset,
+      split: options.split,
+      taskIndex: r.taskIndex,
+    });
+    if (!verification || verification.outcome !== 'success') continue;
+    const tsMs = r.runTimestamp ? Date.parse(r.runTimestamp) : Number.NaN;
+    // Runs without a timestamp cannot be ordered historically, so they are not
+    // eligible as historical solvers.
+    if (!Number.isFinite(tsMs)) continue;
+    if (cutoffIso && tsMs >= Date.parse(cutoffIso)) continue;
+    const taskId = `${r.dataset}:${r.split}:${r.taskIndex}`;
+    const candidateId = candidateIdForLlmRouterBenchModel(r.model);
+    const current = best.get(taskId);
+    if (
+      !current ||
+      tsMs < current.tsMs ||
+      (tsMs === current.tsMs && candidateId < current.candidateId)
+    ) {
+      best.set(taskId, { candidateId, model: r.model, tsMs });
+    }
+  }
+
+  const candidateIdByTaskId = new Map<string, string>();
+  for (const [taskId, entry] of best) candidateIdByTaskId.set(taskId, entry.candidateId);
+
+  const unmappedTaskIds: string[] = [];
+  const taskIds = new Set<string>();
+  for (const r of scoped) taskIds.add(`${r.dataset}:${r.split}:${r.taskIndex}`);
+  for (const taskId of [...taskIds].sort()) {
+    if (!candidateIdByTaskId.has(taskId)) unmappedTaskIds.push(taskId);
+  }
+
+  const contributingModels = [
+    ...new Set([...best.values()].map((entry) => entry.model)),
+  ].sort();
+
+  return { candidateIdByTaskId, cutoffIso, unmappedTaskIds, contributingModels };
 }
 
 /** Convert an outcome row into the shared TaskOutcome schema. */
@@ -600,6 +698,13 @@ export interface RunLlmRouterBenchTournamentInput {
 export interface LlmRouterBenchTournamentResult {
   summary: LlmRouterBenchSliceSummary;
   tournament: ModelTournamentResult;
+  /** Time-ordered historical-model baseline used by the gate. */
+  historicalBaseline: {
+    cutoffIso: string | null;
+    mappedTasks: number;
+    unmappedTasks: number;
+    contributingModels: string[];
+  };
 }
 
 /**
@@ -636,6 +741,11 @@ export async function runLlmRouterBenchTournament(
   }
 
   const timestamp = input.createdAt ?? new Date(input.nowMs ?? Date.now()).toISOString();
+  const historicalBaseline = buildLlmRouterBenchHistoricalBaseline(input.rows || [], {
+    dataset: input.dataset,
+    split: input.split,
+    models: selection.completeModels,
+  });
   const tournamentTasks: TournamentTask[] = [];
   for (const idx of selection.taskIndices) {
     const taskRow = taskRowMap.get(`${idx}`);
@@ -650,7 +760,8 @@ export async function runLlmRouterBenchTournament(
       repoCommit: null,
       taskSignature: taskRow.taskSignature,
       acceptanceKinds: [],
-      historicalCandidateId: null,
+      historicalCandidateId:
+        historicalBaseline.candidateIdByTaskId.get(`${input.dataset}:${input.split}:${idx}`) ?? null,
       timestamp,
     });
   }
@@ -714,7 +825,16 @@ export async function runLlmRouterBenchTournament(
     includeTrainingEpisodes: input.includeTrainingEpisodes ?? false,
   });
 
-  return { summary, tournament };
+  return {
+    summary,
+    tournament,
+    historicalBaseline: {
+      cutoffIso: historicalBaseline.cutoffIso,
+      mappedTasks: historicalBaseline.candidateIdByTaskId.size,
+      unmappedTasks: historicalBaseline.unmappedTaskIds.length,
+      contributingModels: historicalBaseline.contributingModels,
+    },
+  };
 }
 
 /** Compact report formatter for a slice summary. */

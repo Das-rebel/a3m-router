@@ -395,6 +395,7 @@ describe('all-candidate tournament execution', () => {
 
 describe('tournament gates', () => {
   function policy(name: TournamentPolicyName, rate: number, cost: number) {
+    const successes = Math.round(rate * 30);
     return {
       policy: name,
       available: true,
@@ -402,13 +403,49 @@ describe('tournament gates', () => {
       trials: 30,
       observedTrials: 30,
       unobservedTrials: 0,
-      verifiedSuccesses: Math.round(rate * 30),
-      verifiedFailures: 30 - Math.round(rate * 30),
+      verifiedSuccesses: successes,
+      verifiedFailures: 30 - successes,
       verifiedSuccessRate: rate,
       totalCostUsd: cost * 30,
       costPerVerifiedSuccessUsd: cost,
       backoffTrials: 0,
       selectionCounts: {},
+      selectedTrials: 30,
+      selectedVerifiedSuccesses: successes,
+      selectedVerifiedFailures: 30 - successes,
+      selectedVerifiedSuccessRate: rate,
+      selectedTotalCostUsd: cost * 30,
+      selectedCostPerVerifiedSuccessUsd: cost,
+      comparisonVsGlobalBaseline: null,
+      comparisonVsHistoricalModel: null,
+    };
+  }
+
+  function withComparisons(
+    metrics: ReturnType<typeof policy>,
+    baselineRate: number,
+    baselineCost: number
+  ) {
+    return {
+      ...metrics,
+      comparisonVsGlobalBaseline: {
+        tasks: 30,
+        policyRate: metrics.verifiedSuccessRate,
+        baselineRate,
+        lift: (metrics.verifiedSuccessRate ?? 0) - baselineRate,
+        policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
+        baselineCostPerVerifiedSuccessUsd: baselineCost,
+        costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
+      },
+      comparisonVsHistoricalModel: {
+        tasks: 30,
+        policyRate: metrics.verifiedSuccessRate,
+        baselineRate,
+        lift: (metrics.verifiedSuccessRate ?? 0) - baselineRate,
+        policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
+        baselineCostPerVerifiedSuccessUsd: baselineCost,
+        costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
+      },
     };
   }
 
@@ -419,8 +456,12 @@ describe('tournament gates', () => {
         historical_model: policy('historical_model', 0.6, 0.02),
         global_baseline: policy('global_baseline', 0.6, 0.02),
         legacy_a3m: policy('legacy_a3m', 0.5, 0.02),
-        structured_memory: policy('structured_memory', rate - 0.05, cost),
-        hybrid_memory: policy('hybrid_memory', rate, cost),
+        structured_memory: withComparisons(
+          policy('structured_memory', rate - 0.05, cost),
+          0.6,
+          0.02
+        ),
+        hybrid_memory: withComparisons(policy('hybrid_memory', rate, cost), 0.6, 0.02),
         oracle: policy('oracle', 0.75, 0.018),
       },
     };
@@ -456,6 +497,33 @@ describe('tournament gates', () => {
   it('uses documented defaults', () => {
     expect(DEFAULT_TOURNAMENT_GATES.minHoldoutTasks).toBe(20);
     expect(DEFAULT_TOURNAMENT_GATES.maxCostPerVerifiedSuccessRatioVsGlobalBaseline).toBe(1.25);
+  });
+
+  it('does not let a policy that only backs off pass the gate', () => {
+    const base = resultWith(0.7, 0.02);
+    const hybrid = base.byPolicy.hybrid_memory;
+    // Every trial was a backoff: the verified successes came from another
+    // policy's choice, so the memory policy itself selected nothing.
+    const backoffOnly = {
+      ...hybrid,
+      selectedTrials: 0,
+      selectedVerifiedSuccesses: 0,
+      selectedVerifiedFailures: 0,
+      selectedVerifiedSuccessRate: null,
+      selectedTotalCostUsd: 0,
+      selectedCostPerVerifiedSuccessUsd: null,
+      comparisonVsGlobalBaseline: null,
+      comparisonVsHistoricalModel: null,
+    };
+    const result = evaluateTournamentGates({
+      holdoutIds: base.holdoutIds,
+      byPolicy: { ...base.byPolicy, hybrid_memory: backoffOnly },
+    });
+    expect(result.verdict).not.toBe('pass');
+    expect(result.passed).toBe(false);
+    expect(result.canaryAllowed).toBe(false);
+    const rate = result.criteria.find((c) => c.name === 'memory_verified_success_rate');
+    expect(rate?.note).toMatch(/no selection of its own/);
   });
 });
 

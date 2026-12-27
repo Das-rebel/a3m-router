@@ -113,6 +113,14 @@ the legacy selection is unchanged until the memory challenger is promoted.
 | `A3M_MEMORY_MAX_P95_LATENCY_MS` | unset | Hard ceiling on observed p95 latency, ms |
 | `A3M_MEMORY_BUDGET_USD` | unset | Per-request budget ceiling against expected cost, USD |
 | `A3M_MEMORY_MAX_AGE_MS` | unset | Maximum age of evidence considered current, ms |
+| `A3M_MEMORY_OBJECTIVE` | `cost_per_verified_success` | Selection objective. `cost_per_verified_success` picks the eligible candidate with the lowest expected cost per verified success; `verified_success` picks the one with the highest verified-quality lower bound (ties broken on transport reliability, then usability, then lower cost) |
+
+`A3M_MEMORY_OBJECTIVE` matters because the two objectives optimise different things. The default
+optimises spend, and will happily accept a lower task-success rate. The benchmark rollout gates
+measure success-rate lift, so a success-maximising challenger is the one that is comparable to a
+training-best single model. Measured on the LLMRouterBench slices, switching the objective moved
+the challenger from −0.1364 to `0.0000` lift on `humaneval/test` (see
+`docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`).
 
 Invalid values are **ignored, not clamped**, and logged as a warning at request time — an invalid
 value leaves the built-in default in force rather than silently applying a different policy than
