@@ -350,3 +350,14 @@ export type {
   TournamentGateResult,
   ModelTournamentResult,
 } from './benchmark/modelTournament';
+
+export {
+  CORPUS_TOURNAMENT_SCHEMA_VERSION,
+  bundleTournamentFromCorpus,
+  parseCorpusModelKey,
+} from './benchmark/corpusTournament';
+export type {
+  ReplayCorpusRecord,
+  CorpusTournamentBundle,
+  CorpusToTournamentOptions,
+} from './benchmark/corpusTournament';
