@@ -101,6 +101,16 @@ function sha256(s) {
   return createHash("sha256").update(s).digest("hex");
 }
 
+/** Pi timestamps may be epoch milliseconds (number) or ISO strings. */
+function toIsoString(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
+  if (typeof value === "string" && value) {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  }
+  return null;
+}
+
 const CONTROL_MESSAGE_RE =
   /^(continue|contnue|cont\.?|proceed|go on|next|yes|no|ok|okay|done|retry|recheck|test|test it|say ok|say hi|hi|hello|\d+)[\s.!?]*$/i;
 
@@ -297,7 +307,7 @@ async function walk(dir) {
         if (trimmed.length <= 24 && CONTROL_MESSAGE_RE.test(trimmed)) continue; // control reply continues the task
         finalize();
         taskIndex++;
-        const ts = msg.timestamp || row.timestamp || new Date().toISOString();
+        const ts = toIsoString(msg.timestamp ?? row.timestamp) || new Date().toISOString();
         segment = {
           taskIndex,
           userId: row.id,

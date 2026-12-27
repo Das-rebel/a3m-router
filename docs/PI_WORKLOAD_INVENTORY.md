@@ -349,3 +349,49 @@ Tests: `tests/tools/piFeedbackImport.test.ts` (2 tests) — explicit memory dir 
 watermark skip on re-run, append-only change imports only the changed session, `--force`
 stays idempotent, durable SQLite events all validate and contain no sentinel secrets, and
 no secrets appear in stdout/summary/watermark.
+
+---
+
+## Corpus -> tournament bridge (`src/benchmark/corpusTournament.ts`, `scripts/pi_corpus_to_tournament.mjs`)
+
+Converts the privacy-safe replay corpus (deliverable 4) into an all-candidate tournament bundle
+(deliverable 5): tasks, candidate fleet and a `planModelTournament` plan (no execution).
+
+```
+node scripts/pi_corpus_to_tournament.mjs --corpus <corpus.jsonl> \
+  [--candidates <candidates.json>] [--groups reproducible] [--repeats 3] [--max-tasks N] \
+  [--out-tasks <tasks.jsonl>] [--out-candidates <candidates.json>] [--out-plan <plan.json>]
+```
+
+Mapping:
+- Tasks keep only derived task-signature features (intent, language, niche, complexity, risk,
+  context size, output contract, tools, execution mode, SHA-256 fingerprint), `repoCommit`,
+  `acceptanceKinds` and timestamps. Extra fields such as prompt/content are never copied.
+- Candidate fleet is derived from `models` keys in the corpus as canonical
+  `provider/model@unknown`, or supplied from an explicit candidate catalog (which may carry real
+  model versions and pricing).
+- `historicalCandidateId` is the task's most-used observed model mapped to the candidate fleet.
+- Numeric epoch-ms Pi timestamps are normalised to ISO strings.
+
+### Measured run on the full local corpus (2026-12-27, metadata only)
+
+```
+corpusRecords: 7556 (malformed: 0)
+groups: ["reproducible"]
+tasks: 315
+candidates: 71 (derived from observed model keys; version unknown; no pricing)
+plan:
+  totalRuns: 67095            (315 tasks x 71 candidates x 3 repeats)
+  trainingTasks: 189
+  holdoutTasks: 126
+  holdoutHash: 9f8bd922283279aa332c3e8444165aff26b1c24093f9ab055f4458bd2f7865db
+  estimatedCostUsd: null     (pricing unknown for all 71 derived candidates — reported, not guessed)
+tasksWithHistoricalModel: 315
+```
+
+The bundle is ready for `runModelTournament` once a live executor and prompt/repository replay
+approval are available. No model calls were made.
+
+Tests: `test/corpusTournament.test.ts` (5 tests) — group filtering, candidate derivation,
+explicit catalog versions/pricing, historical-model mapping, signature reconstruction,
+order independence, malformed keys, empty corpus and numeric-timestamp normalisation.

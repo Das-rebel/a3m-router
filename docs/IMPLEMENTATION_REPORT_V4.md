@@ -270,6 +270,8 @@ PWE-1 deliverables implemented on this branch:
   `activationAllowed` always false).
 - `scripts/pi_feedback_import.mjs` (`npm run pi:import`) — watermark-based incremental Pi ->
   A3M durable memory import (explicit `--memory-dir`, unchanged sessions skipped, idempotent).
+- `src/benchmark/corpusTournament.ts` + `scripts/pi_corpus_to_tournament.mjs` — corpus -> tournament
+  bundle bridge (315 reproducible tasks, 71 candidates, plan of 67,095 runs; no prompts/content).
 - `docs/PI_WORKLOAD_INVENTORY.md` — measured aggregates, limitations and usage.
 
 Running an actual all-candidate model tournament still requires a live executor and explicit approval

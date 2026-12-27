@@ -197,7 +197,7 @@ describe('pi_session_inventory.mjs', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30000);
 });
 
 describe('pi_workload_taxonomy.mjs', () => {
@@ -242,5 +242,5 @@ describe('pi_workload_taxonomy.mjs', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30000);
 });

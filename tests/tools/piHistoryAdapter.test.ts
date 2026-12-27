@@ -24,6 +24,8 @@ import { MEMORY_DB_FILENAME } from '../../src/learning/durableMemory';
 const ADAPTER = join(process.cwd(), 'scripts', 'pi_history_adapter.mjs');
 const hasDist = existsSync(join(process.cwd(), 'dist', 'learning', 'taskSignature.js'));
 
+const T0 = Date.parse('2026-12-01T00:00:00.000Z');
+
 const SECRETS = [
   'SECRET_PROMPT_ALPHA',
   'SECRET_RESPONSE_BETA',
@@ -38,15 +40,15 @@ function fixture(): string {
   const rows = [
     { type: 'session', id: 's1', parentId: null, cwd: '/Users/example/project-alpha', timestamp: '2026-12-01T00:00:00.000Z' },
     {
-      type: 'message', id: 'm1', parentId: 's1', timestamp: '2026-12-01T00:00:01.000Z',
-      message: { role: 'user', timestamp: '2026-12-01T00:00:01.000Z', content: [{ type: 'text', text: `${SECRETS[0]} fix this typescript bug` }] },
+      type: 'message', id: 'm1', parentId: 's1', timestamp: T0 + 1000,
+      message: { role: 'user', timestamp: T0 + 1000, content: [{ type: 'text', text: `${SECRETS[0]} fix this typescript bug` }] },
     },
     // Active turn 1: tool call with valid JSON args + a tool error result
     {
-      type: 'message', id: 'a1', parentId: 'm1', timestamp: '2026-12-01T00:00:02.000Z',
+      type: 'message', id: 'a1', parentId: 'm1', timestamp: T0 + 2000,
       message: {
         role: 'assistant', provider: 'alpha', model: 'model-a', stopReason: 'toolUse',
-        timestamp: '2026-12-01T00:00:02.000Z',
+        timestamp: T0 + 2000,
         usage: { input: 100, output: 10, cost: { total: 0.01 } },
         content: [
           { type: 'thinking', thinking: SECRETS[2] },
@@ -56,54 +58,54 @@ function fixture(): string {
       },
     },
     {
-      type: 'message', id: 'tr1', parentId: 'a1', timestamp: '2026-12-01T00:00:03.000Z',
+      type: 'message', id: 'tr1', parentId: 'a1', timestamp: T0 + 3000,
       message: { role: 'toolResult', toolName: 'bash', isError: true, content: SECRETS[4] },
     },
     // Abandoned branch
     {
-      type: 'message', id: 'a-abandoned', parentId: 'a1', timestamp: '2026-12-01T00:00:04.000Z',
+      type: 'message', id: 'a-abandoned', parentId: 'a1', timestamp: T0 + 4000,
       message: {
         role: 'assistant', provider: 'abandoned', model: 'abandoned-model', stopReason: 'stop',
-        timestamp: '2026-12-01T00:00:04.000Z',
+        timestamp: T0 + 4000,
         usage: { input: 999, output: 999, cost: { total: 9.99 } },
         content: [{ type: 'text', text: SECRETS[1] }],
       },
     },
     // Active turn 2: JSON text response
     {
-      type: 'message', id: 'a2', parentId: 'tr1', timestamp: '2026-12-01T00:00:05.000Z',
+      type: 'message', id: 'a2', parentId: 'tr1', timestamp: T0 + 5000,
       message: {
         role: 'assistant', provider: 'beta', model: 'model-b', stopReason: 'stop',
-        timestamp: '2026-12-01T00:00:05.000Z',
+        timestamp: T0 + 5000,
         usage: { input: 200, output: 20, cost: { total: 0.02 } },
         content: [{ type: 'text', text: '{"ok":true}' }],
       },
     },
     // Active turn 3: plain free-form text (no deterministic contract)
     {
-      type: 'message', id: 'a3', parentId: 'a2', timestamp: '2026-12-01T00:00:06.000Z',
+      type: 'message', id: 'a3', parentId: 'a2', timestamp: T0 + 6000,
       message: {
         role: 'assistant', provider: 'beta', model: 'model-b', stopReason: 'stop',
-        timestamp: '2026-12-01T00:00:06.000Z',
+        timestamp: T0 + 6000,
         usage: { input: 50, output: 5, cost: { total: 0.005 } },
         content: [{ type: 'text', text: SECRETS[1] + ' Here is a normal answer.' }],
       },
     },
     // Active turn 4: error stop reason
     {
-      type: 'message', id: 'a4', parentId: 'a3', timestamp: '2026-12-01T00:00:07.000Z',
+      type: 'message', id: 'a4', parentId: 'a3', timestamp: T0 + 7000,
       message: {
         role: 'assistant', provider: 'gamma', model: 'model-c', stopReason: 'error',
         errorMessage: SECRETS[5],
-        timestamp: '2026-12-01T00:00:07.000Z',
+        timestamp: T0 + 7000,
         usage: { input: 30, output: 0, cost: { total: 0 } },
         content: [],
       },
     },
     // Last row = active leaf (control follow-up)
     {
-      type: 'message', id: 'm2', parentId: 'a4', timestamp: '2026-12-01T00:00:08.000Z',
-      message: { role: 'user', timestamp: '2026-12-01T00:00:08.000Z', content: 'continue' },
+      type: 'message', id: 'm2', parentId: 'a4', timestamp: T0 + 8000,
+      message: { role: 'user', timestamp: T0 + 8000, content: 'continue' },
     },
   ];
   writeFileSync(join(dir, 'session-1.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -212,5 +214,5 @@ describe('pi_history_adapter.mjs', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30000);
 });

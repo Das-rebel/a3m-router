@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added (PWE-1: corpus -> tournament bridge, and Pi timestamp fix)
+- `src/benchmark/corpusTournament.ts` + `scripts/pi_corpus_to_tournament.mjs`:
+  converts the privacy-safe Pi replay corpus into a `modelTournament` bundle (tasks,
+  candidate fleet from observed models or an explicit catalog, locked-holdout plan).
+  Never copies prompt/content fields; extra fields are dropped.
+- Fixed numeric epoch-ms Pi timestamps: `pi_history_adapter.mjs`, `pi_replay_corpus.mjs`
+  and the bridge now normalise numbers or ISO strings to ISO timestamps (previously
+  `Date.parse(number)` fell back to `Date.now()`).
+- Measured on the full local corpus: 7,556 records -> 315 reproducible tasks x 71
+  observed candidates x 3 repeats = 67,095 planned runs (189 train / 126 holdout,
+  holdout hash `9f8bd922...`); estimated cost null (no candidate pricing supplied).
+- Tests: `test/corpusTournament.test.ts` (5), plus numeric-timestamp coverage in
+  `tests/tools/piHistoryAdapter.test.ts` and `tests/tools/piReplayCorpus.test.ts`.
+
+
 ### Added (PWE-1 deliverable 7: incremental Pi -> A3M feedback loop)
 - `scripts/pi_feedback_import.mjs` (`npm run pi:import`): watermark-based incremental import of
   Pi sessions into A3M durable memory via the privacy-safe adapter. Requires an explicit

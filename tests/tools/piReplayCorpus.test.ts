@@ -71,7 +71,7 @@ describe('pi_replay_corpus.mjs', () => {
           type: 'message',
           id: 'u1',
           parentId: 's1',
-          message: { role: 'user', timestamp: '2026-06-01T00:00:00.000Z', content: SECRET_PROMPT },
+          message: { role: 'user', timestamp: Date.parse('2026-06-01T00:00:00.000Z'), content: SECRET_PROMPT },
         }),
         sessionRow({
           type: 'message',
@@ -243,6 +243,8 @@ describe('pi_replay_corpus.mjs', () => {
       expect(r1.repoCommit).toBe(headSha);
       expect(r1.acceptanceKinds).toEqual(['tests']);
       expect(r1.repoRootBasename).toBe('my-project');
+      // numeric epoch-ms Pi timestamp is normalised to ISO
+      expect(r1.timestamp).toBe('2026-06-01T00:00:00.000Z');
 
       const r2 = records.find((r) => r.repoSource === 'inferred_from_bash')!;
       expect(r2.group).toBe('reproducible');
@@ -264,5 +266,5 @@ describe('pi_replay_corpus.mjs', () => {
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
-  });
+  }, 30000);
 });

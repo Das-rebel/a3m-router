@@ -138,6 +138,16 @@ function sha256(s) {
   return createHash("sha256").update(s).digest("hex");
 }
 
+/** Pi timestamps may be epoch milliseconds (number) or ISO strings. */
+function toEpochMs(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value) {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 const summary = {
   schemaVersion: SCHEMA_VERSION,
   source: sessionsRoot.replace(homedir(), "~"),
@@ -322,22 +332,16 @@ async function walk(dir) {
         if (!isControl) {
           currentSignature = deriveTaskSignature({ prompt: text, streaming: false });
         }
-        const userTs = msg.timestamp || row.timestamp;
-        if (userTs) {
-          const parsed = Date.parse(userTs);
-          if (Number.isFinite(parsed)) prevTimestampMs = parsed;
-        }
+        const userMs = toEpochMs(msg.timestamp ?? row.timestamp);
+        if (userMs != null) prevTimestampMs = userMs;
         continue;
       }
 
       if (role !== "assistant") {
         // toolResult (and other non-assistant) rows advance the latency clock so
         // assistant latency approximates time since the previous message.
-        const rowTs = msg.timestamp || row.timestamp;
-        if (rowTs) {
-          const parsed = Date.parse(rowTs);
-          if (Number.isFinite(parsed)) prevTimestampMs = parsed;
-        }
+        const rowMs = toEpochMs(msg.timestamp ?? row.timestamp);
+        if (rowMs != null) prevTimestampMs = rowMs;
         continue;
       }
 
@@ -355,8 +359,8 @@ async function walk(dir) {
       const candidateId = `${provider}/${model}@${modelVersion}`;
       const requestId = `${workflowId}:r${turnIndex}`;
       const attemptId = `${requestId}:a1`;
-      const tsMs = msg.timestamp ? Date.parse(msg.timestamp) : row.timestamp ? Date.parse(row.timestamp) : null;
-      const timestamp = new Date(Number.isFinite(tsMs) ? tsMs : Date.now()).toISOString();
+      const tsMs = toEpochMs(msg.timestamp ?? row.timestamp);
+      const timestamp = new Date(tsMs != null ? tsMs : Date.now()).toISOString();
 
       const content = extractText(msg.content);
       const toolCallBlocks = Array.isArray(msg.content)
@@ -589,7 +593,7 @@ async function walk(dir) {
         }
       }
 
-      prevTimestampMs = Number.isFinite(tsMs) ? tsMs : prevTimestampMs;
+      prevTimestampMs = tsMs != null ? tsMs : prevTimestampMs;
     }
 
     if (watermark) {
