@@ -26,11 +26,14 @@ class A3MRouter(BaseRouter):
         super().__init__(router_name)
         params = self.config["pipeline_params"]
 
-        repo_root = Path(
+        repo_root_value = (
             params.get("a3m_repo_root")
-            or os.environ.get("A3M_REPO_ROOT", "")
-        ).expanduser().resolve()
-        if not str(repo_root) or not (repo_root / "package.json").is_file():
+            or os.environ.get("A3M_REPO_ROOT")
+        )
+        if not repo_root_value:
+            raise RuntimeError("Set pipeline_params.a3m_repo_root or A3M_REPO_ROOT to the A3M repository.")
+        repo_root = Path(repo_root_value).expanduser().resolve()
+        if not (repo_root / "package.json").is_file():
             raise RuntimeError(
                 "Set pipeline_params.a3m_repo_root or A3M_REPO_ROOT to the A3M repository."
             )
