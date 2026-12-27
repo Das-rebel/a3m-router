@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "routerarena-a3m-manifest-v1",
+  "decisionPolicy": "legacy-stateless",
+  "priceManifest": {
+    "source": "RouterArena/model_cost/model_profiles.yaml",
+    "asOf": "YYYY-MM-DD",
+    "sha256": "REPLACE_WITH_SHA256_OF_THE_EXACT_ROUTERARENA_PRICE_FILE",
+    "currency": "USD",
+    "unit": "USD per 1M tokens"
+  },
+  "candidates": [
+    {
+      "routerArenaModel": "REPLACE_WITH_EXACT_ROUTERARENA_MODEL_ALIAS",
+      "a3mModelKey": "REPLACE_WITH_EXACT_A3M_MODEL_PROFILE_KEY",
+      "candidateId": "provider/model@version-or-unknown",
+      "costPerMillionUsd": {
+        "input": -1,
+        "output": -1
+      }
+    }
+  ]
+}
