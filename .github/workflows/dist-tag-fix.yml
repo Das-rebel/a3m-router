@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           registry-url: https://registry.npmjs.org/
       - name: dist-tag add
         run: npm dist-tag add adaptive-memory-multi-model-router@${{ inputs.version }} ${{ inputs.tag }}
