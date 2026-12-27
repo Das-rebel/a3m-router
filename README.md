@@ -1,15 +1,25 @@
-# A3M Router — Self-Hosted LLM Routing Gateway
+# A3M Router — Self-Hosted, Evidence-Driven AI Gateway
 
-> An OpenAI-compatible proxy evolving into an experience-driven model router: it learns from
-> the workloads it serves and exposes the evidence behind routing decisions. The gateway
-> currently uses heuristic routing; durable memory-driven routing is the accepted V4 direction.
-> Self-hosted. MIT licensed.
+> A self-hosted, OpenAI-compatible gateway building toward the **evidence layer for multi-model AI operations**. A3M is designed to learn which provider and exact model versions complete your tasks, using customer-controlled execution memory and verifiable outcomes. Production selection remains heuristic; memory-driven routing is currently shadow-only.
+> MIT licensed.
 
 [![npm version](https://img.shields.io/npm/v/adaptive-memory-multi-model-router)](https://www.npmjs.com/package/adaptive-memory-multi-model-router)
 [![PyPI](https://img.shields.io/pypi/v/a3m-router)](https://pypi.org/project/a3m-router/)
 [![License MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
+
+## 🎯 Why A3M: evidence from your workload
+
+**Stop guessing which model is best. Learn what works for your workload.**
+
+A3M's long-term aim is to become the **evidence layer for multi-model AI operations**: a self-hosted system that connects task-specific success criteria to real provider/model attempts, verified outcomes and explainable routing decisions.
+
+The intended differentiator is not another routing formula. It is **customer-owned, version-aware execution memory**: a durable record of which provider and exact model version completed which kind of work, under which constraints, at what cost, and with what evidence. Customers should be able to inspect, export and delete that memory.
+
+Provider breadth, price/latency routing, semantic classification and adaptive algorithms are useful capabilities, but they are not our moat. The product thesis and competitive boundaries are documented in [Product Vision](docs/PRODUCT_VISION.md).
+
+**Status today:** the gateway records privacy-safe request/attempt memory and includes a memory challenger, but the challenger is logging-only. The legacy heuristic remains the production selector. A3M has not yet demonstrated a memory-driven lift on representative real customer workloads.
 
 ## ⚡ What it does
 
@@ -195,23 +205,22 @@ have been removed. This section lists every number the README still stands behin
 
 ---
 
-## 🧠 Router Memory: accepted direction
+## 🧠 How the evidence moat compounds
 
-A3M is moving toward an experience-driven router. Durable episodes and typed evidence will be
-its source of truth; semantic retrieval and a capability graph will connect related tasks,
-models, versions and outcomes. Any fast task-to-model projection will be generated from that
-memory and remain rebuildable. See the [accepted architecture](docs/ROUTER_MEMORY_ARCHITECTURE.md)
-and [ADR-001](docs/decisions/ADR-001-experience-driven-router.md).
+A3M's target memory links a logical request to every provider attempt, retry and fallback; the exact candidate version; the task signature; and any verification or feedback evidence. Estimates and routing projections are derived from that history and remain rebuildable.
 
-**Current status:** the legacy heuristic remains the production selector
-(`A3M_DECISION_ENGINE=legacy` by default). V4 Phases 0-5 are implemented and documented in the
-[V4 implementation report](docs/IMPLEMENTATION_REPORT_V4.md): canonical candidate identity,
-versioned memory events, durable request/attempt memory recorded by the gateway, progressive
-retrieval and evidence aggregation, the memory-driven challenger (logging-only shadow mode via
-`A3M_DECISION_ENGINE=memory`), and offline evaluation gates with a documented rollback plan.
-The offline gates currently do **not** pass on the synthetic benchmark
-(`canaryAllowed=false`, `activationAllowed=false`), so memory-driven selection is not active.
-The separate memory components below remain standalone SDK building blocks.
+The intended learning loop is:
+
+1. Capture the task, constraints, candidate set and decision.
+2. Record each actual provider/model attempt, including retries and fallbacks.
+3. Verify the outcome against an appropriate task contract where one exists.
+4. Retain evidence with its scope, source, verifier, reliability and freshness.
+5. Retrieve relevant prior work and explain the recommendation with uncertainty.
+6. Evaluate against simple baselines before allowing learned selection to influence production.
+
+See [Product Vision](docs/PRODUCT_VISION.md), [Router Memory Architecture](docs/ROUTER_MEMORY_ARCHITECTURE.md) and [ADR-001](docs/decisions/ADR-001-experience-driven-router.md).
+
+**Current implementation status:** V4 foundations include canonical candidate identity, versioned memory events, durable request/attempt recording, structured/lexical/fuzzy retrieval, scoped evidence aggregation, deterministic verification for supported structured contracts and a memory challenger. The challenger is logging-only via `A3M_DECISION_ENGINE=memory`; `A3M_DECISION_ENGINE=legacy` remains the production default. Semantic vector retrieval and general free-form verification are not implemented. The synthetic benchmark currently fails its global-baseline lift gate, and representative real-workload advantage has not been established. See the [V4 implementation report](docs/IMPLEMENTATION_REPORT_V4.md).
 
 ### Existing adaptive-memory SDK
 

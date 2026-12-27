@@ -5,21 +5,25 @@ Marketing and launch content are non-canonical; if there is a conflict, this fil
 
 ## Product direction
 
-A3M is moving toward an **experience-driven, memory-based model router**. It should build
-and maintain a routing policy from the workload it actually serves and show the evidence
-behind its decisions.
+A3M's product thesis is to become the **evidence layer for multi-model AI operations**:
+a self-hosted, customer-controlled system that learns which provider and exact model versions
+complete which kinds of work, using task-specific success contracts and provenance-bearing
+execution evidence.
 
-Durable episodic memory and typed, scoped evidence will be authoritative. Semantic task
-retrieval and a capability graph will relate prior experiences. Posterior statistics and
-any task-to-model table are derived, rebuildable projections, not the source of truth.
+The intended moat is customer-owned, version-aware workload memory, not provider count,
+classification, generic adaptive routing or a particular selection algorithm. The product
+vision, competitive boundary, initial use-case wedges and proof criteria are in
+[PRODUCT_VISION.md](PRODUCT_VISION.md).
 
-The accepted target design, rollout gates and Sfoltire-inspired adaptations are in
-[docs/ROUTER_MEMORY_ARCHITECTURE.md](ROUTER_MEMORY_ARCHITECTURE.md) and
-[ADR-001](decisions/ADR-001-experience-driven-router.md).
+The technical target is the [Router Memory Architecture](ROUTER_MEMORY_ARCHITECTURE.md)
+and [ADR-001](decisions/ADR-001-experience-driven-router.md). Durable episodes and typed,
+scoped evidence are authoritative; retrieval, statistical summaries, capability graphs and
+any task-to-model table are derived, rebuildable projections.
 
-**Implementation status:** this is an accepted direction, not a claim that the gateway is
-already memory-driven. Production routing remains the legacy heuristic until the new learning
-path is durable, verified, evaluated and safely rolled out.
+**Implementation status:** the V4 branch records durable request/attempt memory and contains
+a logging-only memory challenger. Production routing remains the legacy heuristic. The
+challenger is not activated until independently verified real-workload evaluation passes
+pre-registered gates.
 
 ## Current production routing contract
 
