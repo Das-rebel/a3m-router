@@ -2,8 +2,14 @@
 
 These are **measured** results from the offline LLMRouterBench outcome table. Nothing here is
 projected, extrapolated, or carried over from another corpus. The V4 memory-routing hypothesis is
-**not supported** by this evidence, and the numbers below are reported as measured — including the
-harness defect that was found and fixed while measuring them.
+**not supported** on homogeneous corpora and **is supported** on a heterogeneous one; the numbers
+below are reported as measured, including the harness defect that was found and fixed while
+measuring them.
+
+The decisions these findings produced are recorded in the
+[decision graph](../decisions/README.md): ADR-002 (heterogeneous corpora), ADR-003 (the gate
+measures only decided tasks), ADR-004 (fingerprint as request identity), ADR-005 (objective must
+match the gate criterion).
 
 ## How this was measured
 

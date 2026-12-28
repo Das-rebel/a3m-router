@@ -4,6 +4,17 @@
 - Date: 2026-12-23
 - Supersedes: the assumption that a static task-to-model routing table is the target policy
 - Canonical architecture: [ROUTER_MEMORY_ARCHITECTURE.md](../ROUTER_MEMORY_ARCHITECTURE.md)
+- Decision graph: [README.md](README.md) (index and findings ledger)
+
+## Related decisions
+
+- [ADR-002](ADR-002-heterogeneous-benchmark-corpora.md) — how the policy this decision describes
+  must be measured.
+- [ADR-003](ADR-003-gate-measures-only-decided-tasks.md) — what the acceptance gates measure.
+- [ADR-004](ADR-004-fingerprint-is-request-identity.md) — request identity in retrieval.
+- [ADR-005](ADR-005-objective-must-match-gate.md) — the selection objective and the criterion it
+  is judged by.
+- [ADR-006](ADR-006-release-publishing-pipeline.md) — operational: how releases are published.
 
 ## Context
 

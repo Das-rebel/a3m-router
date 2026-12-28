@@ -218,9 +218,9 @@ The intended learning loop is:
 5. Retrieve relevant prior work and explain the recommendation with uncertainty.
 6. Evaluate against simple baselines before allowing learned selection to influence production.
 
-See [Product Vision](docs/PRODUCT_VISION.md), [Router Memory Architecture](docs/ROUTER_MEMORY_ARCHITECTURE.md) and [ADR-001](docs/decisions/ADR-001-experience-driven-router.md).
+See [Product Vision](docs/PRODUCT_VISION.md), [Router Memory Architecture](docs/ROUTER_MEMORY_ARCHITECTURE.md) and the [decision graph](docs/decisions/README.md).
 
-**Current implementation status:** V4 foundations include canonical candidate identity, versioned memory events, durable request/attempt recording, structured/lexical/fuzzy retrieval, scoped evidence aggregation, deterministic verification for supported structured contracts and a memory challenger. The challenger is logging-only via `A3M_DECISION_ENGINE=memory`; `A3M_DECISION_ENGINE=legacy` remains the production default. Semantic vector retrieval and general free-form verification are not implemented. The synthetic benchmark currently fails its global-baseline lift gate, and representative real-workload advantage has not been established. See the [V4 implementation report](docs/IMPLEMENTATION_REPORT_V4.md).
+**Current implementation status:** V4 foundations include canonical candidate identity, versioned memory events, durable request/attempt recording, structured/lexical/fuzzy retrieval, scoped evidence aggregation, deterministic verification for supported structured contracts and a memory challenger. The challenger is logging-only via `A3M_DECISION_ENGINE=memory`; `A3M_DECISION_ENGINE=legacy` remains the production default. Semantic vector retrieval and general free-form verification are not implemented. On real benchmark data the challenger reaches parity with a training-best single model on a single-dataset slice and beats it on a heterogeneous task mix, so representative real-workload advantage is not yet established and no promotion is authorised. See the [V4 implementation report](docs/IMPLEMENTATION_REPORT_V4.md), the [measured benchmark results](docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md) and the [decision graph](docs/decisions/README.md).
 
 ### Existing adaptive-memory SDK
 
