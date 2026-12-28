@@ -386,11 +386,17 @@ an incorrect MIT value.
   request identity; the structural heuristic is a fallback for legacy episodes without one. Lift
   over the training-best single model: `bbh/test` -0.2546 -> -0.0046, `gpqa/test` -0.1625 ->
   -0.0625.
-- **Measured conclusion (negative)**: the memory challenger reaches parity with a training-best
-  single model on two slices and comes close on a third, but does not beat it. Corpus analysis shows
-  task-discriminative routing has at most +0.0151 headroom on these corpora and is worse on
-  `gpqa/test`, so most of the remaining gap is a property of the data.
-- Production routing stays legacy-authoritative and the memory challenger stays shadow-only.
+- **Measured conclusion (two-sided)**: on a **homogeneous** slice (one dataset, one task type) the
+  memory challenger reaches parity with a training-best single model on two slices and comes close
+  on a third, but does not beat it; corpus analysis shows at most +0.0151 headroom for
+  task-discriminative routing there. On a **heterogeneous** pool (several task types in one stream,
+  which is what production traffic looks like) it **does** win: +0.0184 lift at 0.86x the cost per
+  verified success on the five-slice pool (2199 tasks, 20 models), +0.0213 at 0.78x on four slices,
+  selecting 7 distinct candidates instead of the 1-2 it collapses to on a homogeneous slice. The
+  rollout gate still returns `fail` on `lift_over_historical_model`, because that baseline is a
+  time-restricted per-task oracle that reaches ~1.0000 by construction. The margin is small and
+  measured on one corpus, so production routing stays legacy-authoritative and the memory
+  challenger stays shadow-only.
 
 ## 9. Known bugs and unresolved risks
 

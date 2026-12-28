@@ -127,6 +127,60 @@ export function sanitizeLlmRouterBenchModelName(model: string): string {
   return out.slice(start, end);
 }
 
+/**
+ * Combine several slices into one heterogeneous pool.
+ *
+ * Tasks are re-indexed so that task indices from different slices cannot
+ * collide, and the dataset/split labels are rewritten to the combined labels.
+ * Task signatures (and therefore fingerprints) are preserved, so evidence
+ * retrieval can still tell the source slices apart.
+ */
+export function combineLlmRouterBenchSlices(
+  rows: LlmRouterBenchOutcomeRow[],
+  tasks: LlmRouterBenchTaskRow[],
+  slices: { dataset: string; split: string }[],
+  labels: { dataset: string; split: string }
+): { rows: LlmRouterBenchOutcomeRow[]; tasks: LlmRouterBenchTaskRow[] } {
+  const combinedRows: LlmRouterBenchOutcomeRow[] = [];
+  const combinedTasks: LlmRouterBenchTaskRow[] = [];
+  // Original task index -> combined task index, per source slice.
+  const remap = new Map<string, number>();
+  const taskIndexByKey = new Map<string, number>();
+  let nextIndex = 0;
+  for (const slice of slices) {
+    const key = `${slice.dataset}:${slice.split}`;
+    for (const task of tasks) {
+      if (`${task.dataset}:${task.split}` !== key) continue;
+      const taskKey = `${key}:${task.taskIndex}`;
+      let combinedIndex = taskIndexByKey.get(taskKey);
+      if (combinedIndex === undefined) {
+        combinedIndex = nextIndex++;
+        taskIndexByKey.set(taskKey, combinedIndex);
+        remap.set(taskKey, combinedIndex);
+      }
+      combinedTasks.push({
+        ...task,
+        dataset: labels.dataset,
+        split: labels.split,
+        taskIndex: combinedIndex,
+      } as LlmRouterBenchTaskRow);
+    }
+    for (const row of rows) {
+      if (`${row.dataset}:${row.split}` !== key) continue;
+      const taskKey = `${key}:${row.taskIndex}`;
+      const combinedIndex = taskIndexByKey.get(taskKey);
+      if (combinedIndex === undefined) continue;
+      combinedRows.push({
+        ...row,
+        dataset: labels.dataset,
+        split: labels.split,
+        taskIndex: combinedIndex,
+      });
+    }
+  }
+  return { rows: combinedRows, tasks: combinedTasks };
+}
+
 /** Canonical candidate id for an LLMRouterBench model name. */
 export function candidateIdForLlmRouterBenchModel(model: string): string {
   const cleaned = sanitizeLlmRouterBenchModelName(model);
@@ -679,6 +733,14 @@ export interface RunLlmRouterBenchTournamentInput {
   tasks: LlmRouterBenchTaskRow[];
   dataset: string;
   split: string;
+  /**
+   * Additional slices to combine with the primary slice into one heterogeneous
+   * pool. A single slice of one dataset is homogeneous: every task shares a
+   * structural key, so evidence retrieval cannot discriminate between tasks and
+   * a task-conditioned router has nothing to condition on. Combining slices
+   * restores the heterogeneity that production traffic has.
+   */
+  combineSlices?: { dataset: string; split: string }[];
   models?: string[];
   a3mCommit?: string;
   runId?: string;
@@ -716,32 +778,43 @@ export interface LlmRouterBenchTournamentResult {
 export async function runLlmRouterBenchTournament(
   input: RunLlmRouterBenchTournamentInput
 ): Promise<LlmRouterBenchTournamentResult> {
-  const summary = summarizeLlmRouterBenchSlice(input.rows, {
+  // Optional heterogeneous pool: several slices combined into one.
+  const combined =
+    input.combineSlices && input.combineSlices.length > 0
+      ? combineLlmRouterBenchSlices(input.rows, input.tasks || [], [
+          { dataset: input.dataset, split: input.split },
+          ...input.combineSlices,
+        ], { dataset: input.dataset, split: input.split })
+      : null;
+  const effectiveRows = combined ? combined.rows : input.rows;
+  const effectiveTasks = combined ? combined.tasks : input.tasks || [];
+
+  const summary = summarizeLlmRouterBenchSlice(effectiveRows, {
     dataset: input.dataset,
     split: input.split,
     models: input.models,
   });
-  const selection = selectLlmRouterBenchSlice(input.rows, {
+  const selection = selectLlmRouterBenchSlice(effectiveRows, {
     dataset: input.dataset,
     split: input.split,
     models: input.models,
   });
 
   const taskRowMap = new Map<string, LlmRouterBenchTaskRow>();
-  for (const t of input.tasks || []) {
+  for (const t of effectiveTasks) {
     if (t.dataset === input.dataset && t.split === input.split) {
       taskRowMap.set(`${t.taskIndex}`, t);
     }
   }
   const rowMap = new Map<string, LlmRouterBenchOutcomeRow>();
-  for (const r of input.rows || []) {
+  for (const r of effectiveRows) {
     if (r.dataset === input.dataset && r.split === input.split) {
       rowMap.set(`${r.model}|${r.taskIndex}`, r);
     }
   }
 
   const timestamp = input.createdAt ?? new Date(input.nowMs ?? Date.now()).toISOString();
-  const historicalBaseline = buildLlmRouterBenchHistoricalBaseline(input.rows || [], {
+  const historicalBaseline = buildLlmRouterBenchHistoricalBaseline(effectiveRows, {
     dataset: input.dataset,
     split: input.split,
     models: selection.completeModels,

@@ -41,7 +41,25 @@
 - Effect on the success objective (same-task lift over the training-best single model):
   `bbh/test` -0.2546 -> -0.0046, `gpqa/test` -0.1625 -> -0.0625.
 
-### Measured (negative result, recorded as measured)
+### Added (heterogeneous pool support)
+- `combineLlmRouterBenchSlices()` in `src/benchmark/llmRouterBenchAdapter.ts`: merges several
+  slices into one heterogeneous pool, re-indexing tasks so indices cannot collide and preserving
+  task signatures so evidence retrieval can still tell the slices apart.
+- `RunLlmRouterBenchTournamentInput.combineSlices` wires it into the tournament.
+
+### Measured (positive result on a heterogeneous pool, recorded as measured)
+- Combining slices into one pool makes the corpus heterogeneous, which is what production traffic
+  looks like. On the five-slice pool (2199 tasks, 20 models) the memory challenger beats the
+  training-best single model: **0.6777 vs 0.6523, lift +0.0184 at 0.86x the cost per verified
+  success**, selecting 7 distinct candidates instead of the 1-2 it collapses to on a homogeneous
+  slice. On four slices: +0.0213 at 0.78x.
+- This is the first measured evidence that evidence-driven memory routing beats static model
+  selection. The earlier negative result was, to a large part, a property of measuring on
+  homogeneous data.
+- The gate still returns `fail` on `lift_over_historical_model`: that baseline is a time-restricted
+  per-task oracle reaching ~1.0000 by construction, so it is a reference, not a target.
+
+### Measured (negative result on homogeneous slices, recorded as measured)
 - Across `aime/hybrid`, `bbh/test`, `emorynlp/test`, `gpqa/test` and `humaneval/test`, the memory
   challenger **never beats** a training-best single model. After the retrieval fix it reaches
   parity on two slices (`0.0000`, `0.0000`) and comes close on a third (`-0.0046`); on

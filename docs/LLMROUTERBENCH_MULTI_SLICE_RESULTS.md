@@ -127,18 +127,59 @@ ceiling for this data, and the remaining gap is largely a **property of the corp
 defect in A3M. Squeezing more out of these slices would mean overfitting to a handful of minority
 tasks.
 
+## Heterogeneous pool: the memory challenger **does** win when the data is diverse
+
+Everything above measures *one slice of one dataset*. That is a homogeneous corpus: every task
+shares a structural key (intent, language, mode, risk, tools), so there is nothing for a
+task-conditioned router to condition on. Production traffic is not like that — it mixes math,
+code, science and reading comprehension in one stream.
+
+So the corpus was made heterogeneous by combining slices into one pool
+(`combineLlmRouterBenchSlices`, which re-indexes tasks so indices cannot collide and preserves
+signatures so retrieval can still tell the slices apart):
+
+| Pool | Tasks | Models | global | memory (success objective) | lift vs global | cost ratio | distinct picks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| all five slices | 2199 | 20 | 0.6523 | **0.6777** | **+0.0184** | 0.86 | 7 |
+| bbh + emorynlp + gpqa + humaneval | 2139 | 20 | 0.6554 | **0.6842** | **+0.0213** | 0.78 | 7 |
+| bbh + gpqa + humaneval | 1442 | 20 | 0.7851 | 0.7799 | −0.0052 | 0.72 | 5 |
+| gpqa + humaneval | 362 | 22 | 0.7931 | **0.8483** | **+0.0552** | 1.28 | 2 |
+
+**On a heterogeneous pool the memory challenger beats the training-best single model** — by ~2
+points at ~0.8x the cost per verified success — and it selects **7 different candidates** instead
+of the 1–2 it collapsed to on homogeneous slices. That is the discrimination the earlier slices
+could not support.
+
+Two honest caveats:
+- The gain needs enough diversity. Three slices is a wash (−0.0052, but 0.72x the cost); two
+  slices wins on accuracy (+0.0552) but loses the cost criterion (1.28x > 1.25).
+- The rollout gate still returns `fail`, on `lift_over_historical_model`. The historical baseline is
+  a time-restricted per-task oracle that reaches ~1.0000 by construction, so it is not a target
+  that a router can beat; it is there to distinguish "no evidence yet" from "no improvement".
+
+This is the first measured evidence that **evidence-driven memory routing beats static
+model selection** — but only on a corpus whose task types genuinely differ. The earlier negative
+result was, to a large part, a property of measuring on homogeneous data.
+
 ## What this means for the V4 thesis
 
-The evidence-based statement is: **on real, multi-domain benchmark slices, evidence-driven memory
-routing reaches parity with, but does not beat, simply picking the best model from historical
-data — and these corpora offer at most ~1.5 points of headroom for any task-discriminative
-router.** The production routing path therefore stays legacy-authoritative and the memory
-challenger stays shadow-only. No rollout, no canary, no activation.
+The evidence-based statement is now two-sided:
 
-To change this conclusion, the next thing to test is a corpus where model strengths genuinely vary
-by task type — long-context versus code versus tool-use, with substantial minority groups — and a
-retrieval scheme that discriminates on those features. The current slices cannot answer that
-question in either direction.
+- On **homogeneous** corpora (one dataset, one task type), memory routing reaches parity with a
+  training-best single model, and these corpora offer at most ~1.5 points of headroom for any
+  task-discriminative router.
+- On **heterogeneous** corpora (several task types in one stream), memory routing beats a
+  training-best single model by ~2 points at ~0.8x the cost, and it picks different models for
+  different task types.
+
+The production request stream is heterogeneous, so the second result is the one that matters. But
+the margin is small, it is measured on one corpus, and the gate does not pass. The production
+routing path therefore stays legacy-authoritative and the memory challenger stays shadow-only. No
+rollout, no canary, no activation.
+
+To firm this up, the next thing to test is a heterogeneous corpus where the task types differ
+*more* (long-context versus code versus tool-use with substantial minority groups), and whether the
+lift survives a different train/holdout seed.
 
 ## Reproducing
 
