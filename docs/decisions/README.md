@@ -1,0 +1,60 @@
+# Decision graph
+
+The decision records in this directory form A3M's **decision graph**: each ADR is a node, and the
+links between them (informs, refines, supersedes, responds-to) are the edges. `ADR-001` is the
+root decision that the rest of the graph hangs off.
+
+A finding is only allowed into the graph when it has an **evidence artifact**. Every node below
+names the artifact that justifies it.
+
+## Nodes
+
+| ADR | Title | Status | Date | Edges |
+|---|---|---|---|---|
+| [ADR-001](ADR-001-experience-driven-router.md) | Make A3M an experience-driven, memory-based router | Accepted | 2026-12-23 | root |
+| [ADR-002](ADR-002-heterogeneous-benchmark-corpora.md) | Measure routing policies on heterogeneous corpora | Accepted | 2026-12-28 | informs ADR-001 |
+| [ADR-003](ADR-003-gate-measures-only-decided-tasks.md) | The rollout gate measures a policy only on the tasks it decided | Accepted | 2026-12-28 | informs ADR-001, informs ADR-002 |
+| [ADR-004](ADR-004-fingerprint-is-request-identity.md) | The request fingerprint is the request identity | Accepted | 2026-12-28 | informs ADR-001, informs ADR-002 |
+| [ADR-005](ADR-005-objective-must-match-gate.md) | A router's selection objective must match the criterion it is judged by | Accepted | 2026-12-28 | informs ADR-001, informs ADR-003 |
+| [ADR-006](ADR-006-release-publishing-pipeline.md) | Publish from CI on Node 22 with a re-triggerable workflow | Accepted | 2026-12-28 | none (operational) |
+
+## Graph shape
+
+```
+                        ADR-001  experience-driven, memory-based router
+                            |
+        +-------------------+-------------------+-------------------+
+        |                   |                   |                   |
+    ADR-002             ADR-003             ADR-004             ADR-005
+ heterogeneous         gate measures       fingerprint is       objective must
+ corpora               only decided tasks  request identity     match the gate
+        |                   |                   |                   |
+        +-------------------+-------------------+-------------------+
+                            |
+                   measured outcome (2026-12-28)
+             memory routing beats static model selection
+                   on a heterogeneous pool, shadow-only
+```
+
+## Findings ledger
+
+The findings that produced these decisions, and the artifact that backs each one. All numbers are
+measured; none are projected.
+
+| Finding | Evidence artifact | Decision |
+|---|---|---|
+| A policy that always backs off inherited another policy's score and produced a `pass` verdict on `emorynlp/test` | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (gate corrections) | ADR-003 |
+| The historical-model baseline was unavailable, so every slice returned `insufficient_evidence` | `docs/LLMROUTERBENCH_ADAPTER.md` (run timestamps) | ADR-003 |
+| The near-duplicate test merged distinct requests: 118 training episodes collapsed to 11, so the quality estimate stopped discriminating and selection fell through to the cost tie-break | `src/learning/retrieval.ts`, `test/retrieval.test.ts` stages 6c/6d | ADR-004 |
+| The challenger's default objective (cost per verified success) was misaligned with the gate criterion (success-rate lift) | `docs/CONFIGURATION.md` (`A3M_MEMORY_OBJECTIVE`) | ADR-005 |
+| On a single-dataset slice the challenger reached parity only; per-intent routing on those corpora has at most +0.0151 headroom and is worse on `gpqa/test` | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (corpus headroom) | ADR-002 |
+| On a heterogeneous pool the challenger beat the training-best single model (0.6523 to 0.6777, lift +0.0184 at 0.86x the cost per verified success) and selected 7 distinct candidates instead of 1-2 | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (heterogeneous pool) | ADR-002 |
+| The publish workflow ran on Node 20, where Vitest's reporter needs `Map.groupBy` (Node 21+), so the test gate aborted the publish | `.github/workflows/npm-publish.yml` | ADR-006 |
+
+## What the graph does not yet contain
+
+- No decision authorises production routing on memory evidence. The measured margin is small and
+  comes from one corpus; the rollout gate still returns `fail` on
+  `lift_over_historical_model`. Legacy routing stays authoritative (ADR-001).
+- No decision authorises an npm publish from a web-login session token; npm's policy requires a
+  granular/automation token with 2FA bypass (ADR-006).
