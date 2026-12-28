@@ -32,8 +32,8 @@ names the artifact that justifies it.
         +-------------------+-------------------+-------------------+
                             |
                    measured outcome (2026-12-28)
-             memory routing beats static model selection
-                   on a heterogeneous pool, shadow-only
+        memory routing shows a small, not-yet-significant lift
+            on a heterogeneous pool, shadow-only
 ```
 
 ## Findings ledger
@@ -48,7 +48,8 @@ measured; none are projected.
 | The near-duplicate test merged distinct requests: 118 training episodes collapsed to 11, so the quality estimate stopped discriminating and selection fell through to the cost tie-break | `src/learning/retrieval.ts`, `test/retrieval.test.ts` stages 6c/6d | ADR-004 |
 | The challenger's default objective (cost per verified success) was misaligned with the gate criterion (success-rate lift) | `docs/CONFIGURATION.md` (`A3M_MEMORY_OBJECTIVE`) | ADR-005 |
 | On a single-dataset slice the challenger reached parity only; per-intent routing on those corpora has at most +0.0151 headroom and is worse on `gpqa/test` | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (corpus headroom) | ADR-002 |
-| On a heterogeneous pool the challenger beat the training-best single model (0.6523 to 0.6777, lift +0.0184 at 0.86x the cost per verified success) and selected 7 distinct candidates instead of 1-2 | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (heterogeneous pool) | ADR-002 |
+| On a heterogeneous pool the challenger showed a small positive lift (0.6523 to 0.6777, +0.0184 at 0.86x the cost) and selected 7 distinct candidates instead of 1-2 | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (heterogeneous pool) | ADR-002 |
+| That lift is **not statistically established**: the five-slice interval crosses zero ([-0.0103, 0.0460]) and only one of four pool compositions separates from zero | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (uncertainty), `src/evaluation/bootstrap.ts` | ADR-002 |
 | The publish workflow ran on Node 20, where Vitest's reporter needs `Map.groupBy` (Node 21+), so the test gate aborted the publish | `.github/workflows/npm-publish.yml` | ADR-006 |
 
 ## What the graph does not yet contain

@@ -426,25 +426,35 @@ describe('tournament gates', () => {
     baselineRate: number,
     baselineCost: number
   ) {
+    const lift = (metrics.verifiedSuccessRate ?? 0) - baselineRate;
+    const ci = {
+      lo: lift - 0.01,
+      hi: lift + 0.01,
+      confidence: 0.95,
+      samples: 2000,
+      seed: 1337,
+    };
     return {
       ...metrics,
       comparisonVsGlobalBaseline: {
         tasks: 30,
         policyRate: metrics.verifiedSuccessRate,
         baselineRate,
-        lift: (metrics.verifiedSuccessRate ?? 0) - baselineRate,
+        lift,
         policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
         baselineCostPerVerifiedSuccessUsd: baselineCost,
         costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
+        liftConfidence: ci,
       },
       comparisonVsHistoricalModel: {
         tasks: 30,
         policyRate: metrics.verifiedSuccessRate,
         baselineRate,
-        lift: (metrics.verifiedSuccessRate ?? 0) - baselineRate,
+        lift,
         policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
         baselineCostPerVerifiedSuccessUsd: baselineCost,
         costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
+        liftConfidence: ci,
       },
     };
   }
@@ -497,6 +507,16 @@ describe('tournament gates', () => {
   it('uses documented defaults', () => {
     expect(DEFAULT_TOURNAMENT_GATES.minHoldoutTasks).toBe(20);
     expect(DEFAULT_TOURNAMENT_GATES.maxCostPerVerifiedSuccessRatioVsGlobalBaseline).toBe(1.25);
+  });
+
+  it('reports a confidence interval for the lift in the gate notes', () => {
+    const base = resultWith(0.7, 0.02);
+    const result = evaluateTournamentGates({
+      holdoutIds: base.holdoutIds,
+      byPolicy: base.byPolicy,
+    });
+    const lift = result.criteria.find((c) => c.name === 'lift_over_global_baseline');
+    expect(lift?.note).toMatch(/95% CI \[/);
   });
 
   it('does not let a policy that only backs off pass the gate', () => {

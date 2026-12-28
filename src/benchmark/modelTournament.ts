@@ -34,6 +34,13 @@ import {
   type MemoryChallengerCandidate,
 } from '../learning/memoryChallenger';
 import type { ResponseUsability, TransportOutcome } from '../learning/eventLedger';
+import { bootstrapPairedCI } from '../evaluation/bootstrap';
+
+/** Seeded bootstrap configuration for reported lift intervals. */
+export const TOURNAMENT_BOOTSTRAP_SEED = 1337;
+export const TOURNAMENT_BOOTSTRAP_SAMPLES = 2000;
+const BOOTSTRAP_SEED = TOURNAMENT_BOOTSTRAP_SEED;
+const BOOTSTRAP_SAMPLES = TOURNAMENT_BOOTSTRAP_SAMPLES;
 
 export const TOURNAMENT_PLAN_SCHEMA_VERSION = 'model-tournament-plan-v1';
 export const TOURNAMENT_RESULT_SCHEMA_VERSION = 'model-tournament-result-v1';
@@ -296,6 +303,18 @@ export interface PolicySubsetComparison {
   policyCostPerVerifiedSuccessUsd: number | null;
   baselineCostPerVerifiedSuccessUsd: number | null;
   costRatio: number | null;
+  /**
+   * Seeded paired bootstrap interval for `lift`. A point estimate on its own
+   * cannot be told apart from measurement noise; this says how wide the
+   * uncertainty is around the reported difference.
+   */
+  liftConfidence: {
+    lo: number;
+    hi: number;
+    confidence: number;
+    samples: number;
+    seed: number;
+  } | null;
 }
 
 export interface TournamentGates {
@@ -569,6 +588,7 @@ export function evaluateTournamentGates(
   // own selections. Falls back to the whole-holdout difference only when no
   // same-task comparison is possible.
   const liftGlobal = hybridComparisonGlobal?.lift ?? null;
+  const liftGlobalCi = hybridComparisonGlobal?.liftConfidence ?? null;
   add({
     name: 'lift_over_global_baseline',
     available: liftGlobal != null,
@@ -576,7 +596,10 @@ export function evaluateTournamentGates(
     threshold: gates.minLiftOverGlobalBaseline,
     passed: liftGlobal != null && liftGlobal >= gates.minLiftOverGlobalBaseline,
     note: hybridComparisonGlobal
-      ? `same-task comparison over ${hybridComparisonGlobal.tasks} selected task(s)`
+      ? `same-task comparison over ${hybridComparisonGlobal.tasks} selected task(s)` +
+        (liftGlobalCi
+          ? `; 95% CI [${liftGlobalCi.lo.toFixed(4)}, ${liftGlobalCi.hi.toFixed(4)}]`
+          : '')
       : 'no same-task comparison against the global baseline was possible',
   });
 
@@ -594,7 +617,10 @@ export function evaluateTournamentGates(
       liftHistorical >= gates.minLiftOverHistoricalModel,
     note: histAvailable
       ? hybridComparisonHistorical
-        ? `same-task comparison over ${hybridComparisonHistorical.tasks} selected task(s)`
+        ? `same-task comparison over ${hybridComparisonHistorical.tasks} selected task(s)` +
+          (hybridComparisonHistorical.liftConfidence
+            ? `; 95% CI [${hybridComparisonHistorical.liftConfidence.lo.toFixed(4)}, ${hybridComparisonHistorical.liftConfidence.hi.toFixed(4)}]`
+            : '')
         : 'no same-task comparison against the historical model was possible'
       : 'historical model baseline unavailable for this corpus',
   });
@@ -905,6 +931,8 @@ export async function runModelTournament(
     let baselineSuccesses = 0;
     let baselineFailures = 0;
     let baselineCost = 0;
+    const policyRates: number[] = [];
+    const baselineRates: number[] = [];
     for (const [taskId, p] of policyTasks) {
       if (p.backoff) continue;
       if (p.successes + p.failures === 0) continue;
@@ -917,6 +945,8 @@ export async function runModelTournament(
       baselineSuccesses += b.successes;
       baselineFailures += b.failures;
       baselineCost += b.costUsd;
+      policyRates.push(p.successes / (p.successes + p.failures));
+      baselineRates.push(b.successes / (b.successes + b.failures));
     }
     if (tasks === 0) return null;
     const policyRate = policySuccesses / (policySuccesses + policyFailures);
@@ -925,6 +955,13 @@ export async function runModelTournament(
       policySuccesses > 0 ? policyCost / policySuccesses : Number.POSITIVE_INFINITY;
     const baselineCps =
       baselineSuccesses > 0 ? baselineCost / baselineSuccesses : Number.POSITIVE_INFINITY;
+    // Seeded paired bootstrap over the same task subset, so the reported lift
+    // carries an interval instead of a bare point estimate.
+    const ci = bootstrapPairedCI(policyRates, baselineRates, {
+      samples: BOOTSTRAP_SAMPLES,
+      seed: BOOTSTRAP_SEED,
+      confidence: 0.95,
+    });
     return {
       tasks,
       policyRate,
@@ -936,6 +973,9 @@ export async function runModelTournament(
         baselineSuccesses > 0 ? baselineCps : null,
       costRatio:
         policySuccesses > 0 && baselineSuccesses > 0 ? policyCps / baselineCps : null,
+      liftConfidence: Number.isFinite(ci.lo) && Number.isFinite(ci.hi)
+        ? { lo: ci.lo, hi: ci.hi, confidence: ci.confidence, samples: ci.samples, seed: BOOTSTRAP_SEED }
+        : null,
     };
   };
 
