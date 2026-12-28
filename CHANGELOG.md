@@ -47,6 +47,24 @@
   task signatures so evidence retrieval can still tell the slices apart.
 - `RunLlmRouterBenchTournamentInput.combineSlices` wires it into the tournament.
 
+### Added (uncertainty reporting)
+- `bootstrapPairedCI()` in `src/evaluation/bootstrap.ts`: paired bootstrap for a difference of
+  means. The pair is the resampling unit, so a shared task's difficulty cancels instead of adding
+  variance.
+- `PolicySubsetComparison.liftConfidence`: every reported lift now carries a seeded 95% interval
+  (seed 1337, 2000 samples) alongside the point estimate, and the rollout gate prints it in the
+  criterion note.
+
+### Measured (the heterogeneous-pool lift is NOT statistically established, recorded as measured)
+- Re-measured with intervals: the five-slice pool's lift of +0.0184 has a 95% CI of
+  [-0.0103, 0.0460], which **crosses zero**. Only one of four pool compositions tried separates
+  from zero (+0.0213, CI [0.0047, 0.0367]), and with four compositions tried that is roughly what
+  multiple comparisons produce by chance.
+- The earlier wording that called this "the first measured evidence that memory-driven routing
+  beats static model selection" was too strong and is corrected in the results document and
+  ADR-002. The honest statement is *suggestive, not established*.
+- Reporting the interval is what surfaced this: a bare +0.0184 reads as a win.
+
 ### Measured (positive result on a heterogeneous pool, recorded as measured)
 - Combining slices into one pool makes the corpus heterogeneous, which is what production traffic
   looks like. On the five-slice pool (2199 tasks, 20 models) the memory challenger beats the

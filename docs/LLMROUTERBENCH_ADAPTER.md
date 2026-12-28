@@ -124,12 +124,18 @@ therefore fingerprints) are preserved so retrieval can still tell the slices apa
 
 Measured effect (success objective, same-task lift over the training-best single model):
 
-| Pool | Tasks | Models | global | memory | lift | cost ratio | distinct picks |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| all five slices | 2199 | 20 | 0.6523 | 0.6777 | **+0.0184** | 0.86 | 7 |
-| four slices | 2139 | 20 | 0.6554 | 0.6842 | **+0.0213** | 0.78 | 7 |
-| three slices | 1442 | 20 | 0.7851 | 0.7799 | −0.0052 | 0.72 | 5 |
-| two slices | 362 | 22 | 0.7931 | 0.8483 | **+0.0552** | 1.28 | 2 |
+| Pool | Tasks | Models | global | memory | lift | 95% CI | cost ratio | distinct picks |
+|---|---:|---:|---:|---:|---:|---|---:|---:|
+| all five slices | 2199 | 20 | 0.6523 | 0.6777 | +0.0184 | [−0.0103, 0.0460] | 0.86 | 7 |
+| four slices | 2139 | 20 | 0.6554 | 0.6842 | +0.0213 | [0.0047, 0.0367] | 0.78 | 7 |
+| three slices | 1442 | 20 | 0.7851 | 0.7799 | −0.0052 | [−0.0399, 0.0312] | 0.72 | 5 |
+| two slices | 362 | 22 | 0.7931 | 0.8483 | +0.0552 | [0.0000, 0.1103] | 1.28 | 2 |
+
+The lift is small and **not statistically established**: the five-slice interval crosses zero, and
+only one of four compositions tried separates from zero. The challenger does demonstrably
+discriminate on a heterogeneous corpus (seven distinct candidates instead of one or two), and it
+is cheaper per verified success in three of the four compositions — but the accuracy advantage
+is suggestive, not established.
 
 ## Measured run: `aime` / `hybrid` (2026-12-27)
 

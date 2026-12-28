@@ -133,7 +133,7 @@ ceiling for this data, and the remaining gap is largely a **property of the corp
 defect in A3M. Squeezing more out of these slices would mean overfitting to a handful of minority
 tasks.
 
-## Heterogeneous pool: the memory challenger **does** win when the data is diverse
+## Heterogeneous pool: a small lift that only one pool composition separates from zero
 
 Everything above measures *one slice of one dataset*. That is a homogeneous corpus: every task
 shares a structural key (intent, language, mode, risk, tools), so there is nothing for a
@@ -145,47 +145,73 @@ So the corpus was made heterogeneous by combining slices into one pool
 signatures so retrieval can still tell the slices apart):
 
 | Pool | Tasks | Models | global | memory (success objective) | lift vs global | cost ratio | distinct picks |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| all five slices | 2199 | 20 | 0.6523 | **0.6777** | **+0.0184** | 0.86 | 7 |
-| bbh + emorynlp + gpqa + humaneval | 2139 | 20 | 0.6554 | **0.6842** | **+0.0213** | 0.78 | 7 |
+|---|---|---|---|---|---|---|---|
+| all five slices | 2199 | 20 | 0.6523 | 0.6777 | +0.0184 | 0.86 | 7 |
+| bbh + emorynlp + gpqa + humaneval | 2139 | 20 | 0.6554 | 0.6842 | +0.0213 | 0.78 | 7 |
 | bbh + gpqa + humaneval | 1442 | 20 | 0.7851 | 0.7799 | −0.0052 | 0.72 | 5 |
-| gpqa + humaneval | 362 | 22 | 0.7931 | **0.8483** | **+0.0552** | 1.28 | 2 |
+| gpqa + humaneval | 362 | 22 | 0.7931 | 0.8483 | +0.0552 | 1.28 | 2 |
 
-**On a heterogeneous pool the memory challenger beats the training-best single model** — by ~2
-points at ~0.8x the cost per verified success — and it selects **7 different candidates** instead
-of the 1–2 it collapsed to on homogeneous slices. That is the discrimination the earlier slices
-could not support.
+On a heterogeneous pool the memory challenger picks **seven different candidates** instead of the
+one or two it collapses to on a homogeneous slice, and it is cheaper per verified success in three
+of the four compositions.
 
-Two honest caveats:
+### Uncertainty: the lift is small, and mostly not separable from zero
+
+A point estimate cannot be told apart from measurement noise. The comparison is a *paired*
+difference on the same task subset (the tasks the policy itself chose), so it is bootstrapped with
+a seeded paired resample over those tasks (`bootstrapPairedCI`, seed 1337, 2000 samples):
+
+| Pool | lift | 95% CI | interval excludes zero? |
+|---|---:|---|---|
+| `aime/hybrid` (homogeneous) | 0.0000 | [0.0000, 0.0000] | no (identical choices) |
+| `bbh/test` (homogeneous) | −0.0046 | [−0.0139, 0.0023] | no |
+| `gpqa/test` (homogeneous) | −0.0625 | [−0.1500, 0.0250] | no |
+| `humaneval/test` (homogeneous) | 0.0000 | [0.0000, 0.0000] | no (identical choices) |
+| **mixed, all five slices** | **+0.0184** | **[−0.0103, 0.0460]** | **no** |
+| mixed, four slices | +0.0213 | [0.0047, 0.0367] | **yes** |
+| mixed, three slices | −0.0052 | [−0.0399, 0.0312] | no |
+| mixed, two slices | +0.0552 | [0.0000, 0.1103] | no (touches zero) |
+
+**This changes the conclusion, and the earlier wording in this document overstated it.** The
+five-slice headline (+0.0184) has an interval that **crosses zero**: it is not distinguishable
+from no effect. Only one of the four pool compositions — four slices — yields an interval that
+excludes zero (+0.0213, CI [0.0047, 0.0367]), and with four compositions tried, one significant
+result is roughly what multiple comparisons produce by chance.
+
+So the honest statement is: **on heterogeneous data the memory challenger shows a small positive
+lift of about two points at lower cost per verified success, and it demonstrably discriminates
+between task types — but the effect is not yet statistically established.** The earlier claim that
+this was "the first measured evidence that memory-driven memory routing beats static model
+selection" was too strong and is corrected here and in ADR-002.
+
+Two further honest caveats:
 - The gain needs enough diversity. Three slices is a wash (−0.0052, but 0.72x the cost); two
   slices wins on accuracy (+0.0552) but loses the cost criterion (1.28x > 1.25).
 - The rollout gate still returns `fail`, on `lift_over_historical_model`. The historical baseline is
   a time-restricted per-task oracle that reaches ~1.0000 by construction, so it is not a target
   that a router can beat; it is there to distinguish "no evidence yet" from "no improvement".
 
-This is the first measured evidence that **evidence-driven memory routing beats static
-model selection** — but only on a corpus whose task types genuinely differ. The earlier negative
-result was, to a large part, a property of measuring on homogeneous data.
-
 ## What this means for the V4 thesis
 
-The evidence-based statement is now two-sided:
+The evidence-based statement is now three-sided, and deliberately conservative:
 
 - On **homogeneous** corpora (one dataset, one task type), memory routing reaches parity with a
   training-best single model, and these corpora offer at most ~1.5 points of headroom for any
   task-discriminative router.
-- On **heterogeneous** corpora (several task types in one stream), memory routing beats a
-  training-best single model by ~2 points at ~0.8x the cost, and it picks different models for
-  different task types.
+- On **heterogeneous** corpora (several task types in one stream), memory routing shows a small
+  positive lift of about two points at ~0.8x the cost, and it demonstrably picks different models
+  for different task types.
+- But **that lift is not yet statistically established**: the five-slice composition's interval
+  crosses zero, and only one of four compositions tried separates from zero.
 
-The production request stream is heterogeneous, so the second result is the one that matters. But
-the margin is small, it is measured on one corpus, and the gate does not pass. The production
-routing path therefore stays legacy-authoritative and the memory challenger stays shadow-only. No
-rollout, no canary, no activation.
+The production request stream is heterogeneous, so the middle result is the one that matters. But
+the margin is small, the evidence is suggestive rather than conclusive, it comes from one corpus,
+and the gate does not pass. The production routing path therefore stays legacy-authoritative and
+the memory challenger stays shadow-only. No rollout, no canary, no activation.
 
-To firm this up, the next thing to test is a heterogeneous corpus where the task types differ
-*more* (long-context versus code versus tool-use with substantial minority groups), and whether the
-lift survives a different train/holdout seed.
+To firm this up, the next thing to test is: more heterogeneous pools (so the comparison is not a
+single lucky composition), a different train/holdout seed, and a corpus where the task types differ
+*more* (long-context versus code versus tool-use with substantial minority groups).
 
 ## Reproducing
 

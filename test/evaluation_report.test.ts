@@ -11,7 +11,7 @@ import {
   reliabilityCurve,
   type CalibrationPoint,
 } from '../src/evaluation/calibration';
-import { bootstrapCI, meanStatistic } from '../src/evaluation/bootstrap';
+import { bootstrapCI, bootstrapPairedCI, meanStatistic } from '../src/evaluation/bootstrap';
 import { FeedbackAttributor, type AttemptRef } from '../src/learning/feedbackAttribution';
 import { runBenchmarkReport } from '../src/benchmark/report';
 import { makeSyntheticWorld } from '../src/benchmark/decisionBenchmark';
@@ -86,6 +86,51 @@ describe('bootstrap', () => {
     const small = bootstrapCI([0, 1, 0, 1], meanStatistic, { seed: 2, samples: 300 });
     const big = bootstrapCI(Array.from({ length: 400 }, (_, i) => (i % 2)), meanStatistic, { seed: 2, samples: 300 });
     expect(big.hi - big.lo).toBeLessThan(small.hi - small.lo);
+  });
+});
+
+describe('paired bootstrap', () => {
+  it('is deterministic for a seed and brackets the estimate', () => {
+    const treatment = [1, 1, 0, 1, 0, 1, 1, 0];
+    const control = [1, 0, 0, 0, 0, 1, 0, 0];
+    const a = bootstrapPairedCI(treatment, control, { samples: 500, seed: 11 });
+    const b = bootstrapPairedCI(treatment, control, { samples: 500, seed: 11 });
+    expect(a).toEqual(b);
+    expect(a.lo).toBeLessThanOrEqual(a.estimate);
+    expect(a.hi).toBeGreaterThanOrEqual(a.estimate);
+    expect(a.samples).toBe(500);
+    expect(a.confidence).toBeCloseTo(0.95);
+  });
+
+  it('reports a zero difference with a degenerate interval when the arms match', () => {
+    const xs = [0, 1, 0, 1, 1, 0];
+    const r = bootstrapPairedCI(xs, xs, { samples: 300, seed: 3 });
+    expect(r.estimate).toBeCloseTo(0);
+    expect(r.lo).toBeCloseTo(0);
+    expect(r.hi).toBeCloseTo(0);
+  });
+
+  it('treats the pair as the resampling unit, so a shared task effect cancels', () => {
+    // Every task is hard for the control arm and easy for the treatment arm:
+    // the paired difference is large and tight, because the shared task
+    // difficulty cancels instead of adding variance.
+    const treatment = [1, 1, 1, 1, 1, 1, 1, 1];
+    const control = [0, 0, 0, 0, 0, 0, 0, 0];
+    const r = bootstrapPairedCI(treatment, control, { samples: 300, seed: 5 });
+    expect(r.estimate).toBeCloseTo(1);
+    expect(r.lo).toBeCloseTo(1);
+    expect(r.hi).toBeCloseTo(1);
+  });
+
+  it('handles empty input without inventing a value', () => {
+    const r = bootstrapPairedCI([], [], { seed: 1 });
+    expect(Number.isNaN(r.estimate)).toBe(true);
+    expect(Number.isNaN(r.lo)).toBe(true);
+  });
+
+  it('aligns the arms to the shorter length', () => {
+    const r = bootstrapPairedCI([1, 1, 0], [0], { samples: 100, seed: 2 });
+    expect(Number.isFinite(r.estimate)).toBe(true);
   });
 });
 
