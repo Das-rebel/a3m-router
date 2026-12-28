@@ -65,15 +65,15 @@
   ADR-002. The honest statement is *suggestive, not established*.
 - Reporting the interval is what surfaced this: a bare +0.0184 reads as a win.
 
-### Measured (positive result on a heterogeneous pool, recorded as measured)
+### Measured (heterogeneous pool: a small lift, not yet established, recorded as measured)
 - Combining slices into one pool makes the corpus heterogeneous, which is what production traffic
-  looks like. On the five-slice pool (2199 tasks, 20 models) the memory challenger beats the
-  training-best single model: **0.6777 vs 0.6523, lift +0.0184 at 0.86x the cost per verified
-  success**, selecting 7 distinct candidates instead of the 1-2 it collapses to on a homogeneous
-  slice. On four slices: +0.0213 at 0.78x.
-- This is the first measured evidence that evidence-driven memory routing beats static model
-  selection. The earlier negative result was, to a large part, a property of measuring on
-  homogeneous data.
+  looks like. On the five-slice pool (2199 tasks, 20 models) the memory challenger scores
+  **0.6777 vs 0.6523** against the training-best single model — lift +0.0184 at 0.86x the cost per
+  verified success — and selects 7 distinct candidates instead of the 1-2 it collapses to on a
+  homogeneous slice. On four slices: +0.0213 at 0.78x.
+- **The lift's confidence interval crosses zero** (see the uncertainty section above), so this is
+  *suggestive, not established*. The earlier negative result was, to a large part, a property of
+  measuring on homogeneous data.
 - The gate still returns `fail` on `lift_over_historical_model`: that baseline is a time-restricted
   per-task oracle reaching ~1.0000 by construction, so it is a reference, not a target.
 
@@ -81,7 +81,8 @@
 - Across `aime/hybrid`, `bbh/test`, `emorynlp/test`, `gpqa/test` and `humaneval/test`, the memory
   challenger **never beats** a training-best single model. After the retrieval fix it reaches
   parity on two slices (`0.0000`, `0.0000`) and comes close on a third (`-0.0046`); on
-  `gpqa/test` it trails by 0.0625.
+  `gpqa/test` it trails by 0.0625 (95% CI [-0.1500, 0.0250]). No homogeneous slice shows a
+  difference that separates from zero.
 - Corpus headroom: routing by the best model per intent bucket (chosen on training only) beats the
   single global best model by at most +0.0151 and is *worse* on `gpqa/test`. Task-discriminative
   routing has almost no headroom on these corpora, so the remaining gap is largely a property of

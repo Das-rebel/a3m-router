@@ -172,7 +172,8 @@ The structured-only memory backed off on all
 24 holdout tasks (not enough exact-structure evidence).
 
 Measured results across five slices, including the non-math ones, are in
-[`LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`](LLMROUTERBENCH_MULTI_SLICE_RESULTS.md). The headline is
-negative: the memory challenger never beats a training-best single model, and its evidence is not
-task-discriminative within a homogeneous slice (it picks one or two candidates for the whole
-slice).
+[`LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`](LLMROUTERBENCH_MULTI_SLICE_RESULTS.md). On
+**homogeneous** slices the memory challenger matches a training-best single model and its evidence
+is not task-discriminative (it picks one or two candidates for the whole slice). On a
+**heterogeneous** pool it discriminates (seven distinct candidates) and shows a small lift at lower
+cost, but that lift's confidence interval crosses zero — see the results document.
