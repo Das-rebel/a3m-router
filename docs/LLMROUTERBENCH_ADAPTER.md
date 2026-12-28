@@ -111,6 +111,26 @@ The gate therefore measures memory policies on the tasks where the policy itself
 - A policy with `selectedTrials === 0` cannot pass; the criterion carries the note
   *"memory policy made no selection of its own"*.
 
+## Heterogeneous pools (combining slices)
+
+A single slice of one dataset is a homogeneous corpus: every task shares a structural key
+(intent, language, mode, risk, tools), so evidence retrieval has nothing to discriminate on and a
+task-conditioned router degenerates into a single-model router.
+
+`combineLlmRouterBenchSlices(rows, tasks, slices, labels)` merges several slices into one pool.
+Tasks are re-indexed so indices from different slices cannot collide, and task signatures (and
+therefore fingerprints) are preserved so retrieval can still tell the slices apart. Pass
+`combineSlices` on `RunLlmRouterBenchTournamentInput` to run the tournament over the pool.
+
+Measured effect (success objective, same-task lift over the training-best single model):
+
+| Pool | Tasks | Models | global | memory | lift | cost ratio | distinct picks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| all five slices | 2199 | 20 | 0.6523 | 0.6777 | **+0.0184** | 0.86 | 7 |
+| four slices | 2139 | 20 | 0.6554 | 0.6842 | **+0.0213** | 0.78 | 7 |
+| three slices | 1442 | 20 | 0.7851 | 0.7799 | −0.0052 | 0.72 | 5 |
+| two slices | 362 | 22 | 0.7931 | 0.8483 | **+0.0552** | 1.28 | 2 |
+
 ## Measured run: `aime` / `hybrid` (2026-12-27)
 
 Slice: **60 tasks**, **38 complete models**, 0 dropped, 2,280 outcome rows.
