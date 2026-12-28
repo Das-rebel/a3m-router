@@ -362,13 +362,48 @@ an incorrect MIT value.
 - Documentation statuses synced (`IMPLEMENTATION_PLAN_V4.md`, `BENCHMARK_INTEGRATION_AUDIT.md`,
   `BENCHMARK_STRATEGY_V1.md`, `ROUTERARENA_LOCAL_RUN.md`).
 
+## 8h. Multi-slice measurement, gate corrections and a retrieval defect (2026-12-28)
+- The LLMRouterBench programme now covers five slices (`aime/hybrid`, `bbh/test`, `emorynlp/test`,
+  `gpqa/test`, `humaneval/test`), extracted offline from the release tarball with run timestamps.
+  Measured results and the corpus-headroom analysis are in
+  `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`.
+- Gate corrections: a memory policy that always backed off could inherit another policy's score and
+  produce a `pass` verdict (seen on `emorynlp/test`). The gate now measures memory policies on the
+  tasks where the policy itself chose, compares policies on the same task subset, and refuses to
+  pass a policy with no selection of its own.
+- Historical-model baseline: LLMRouterBench timestamps each model's run, so the offline table has a
+  temporal dimension. The baseline is the model that had already solved a task in an earlier run
+  than the slice's evaluation moment. Every slice now yields a real verdict instead of
+  `insufficient_evidence`.
+- `A3M_MEMORY_OBJECTIVE` lets the challenger optimise `verified_success` instead of only
+  `cost_per_verified_success`. The default objective optimises spend while the gates measure
+  success-rate lift; the two were misaligned.
+- **Retrieval defect found and fixed**: the near-duplicate test
+  (`sameFingerprint || (sameStructure && lexicalSimilarity >= 0.92)`) compared only coarse
+  signature fields, so in a homogeneous corpus distinct requests were collapsed into one
+  representative (118 training episodes became 11). The challenger's quality estimate stopped
+  discriminating and the selection fell through to the cost tie-break. The fingerprint is now the
+  request identity; the structural heuristic is a fallback for legacy episodes without one. Lift
+  over the training-best single model: `bbh/test` -0.2546 -> -0.0046, `gpqa/test` -0.1625 ->
+  -0.0625.
+- **Measured conclusion (negative)**: the memory challenger reaches parity with a training-best
+  single model on two slices and comes close on a third, but does not beat it. Corpus analysis shows
+  task-discriminative routing has at most +0.0151 headroom on these corpora and is worse on
+  `gpqa/test`, so most of the remaining gap is a property of the data.
+- Production routing stays legacy-authoritative and the memory challenger stays shadow-only.
+
 ## 9. Known bugs and unresolved risks
 
 - Free-form answer correctness is not verified; streaming verification is bounded to 1 MB.
 - No provider declares `modelVersions`; identities use `unknown`.
-- No real durable memory directory exists yet; the real-data policy comparison has not been
-  run.
-- Synthetic benchmark world has ~zero candidate-quality headroom; its gate currently fails.
+- No real durable memory directory exists yet.
+- The synthetic benchmark world has ~zero candidate-quality headroom and its gate fails; the same
+  is true of the real LLMRouterBench slices, where the best-per-intent router beats the single
+  global best model by at most +0.0151 and loses on `gpqa/test`. The next benchmark must use a
+  corpus where model strengths genuinely vary by task type.
+- The historical-model baseline reaches 1.0000 on every slice by construction (it selects only
+  models that already solved the task); it is a reference for distinguishing "no evidence yet"
+  from "no improvement", not a target to beat.
 - `test-council/3-performance-tests.test.ts` contains pre-existing wall-clock benchmarks that
   can fail under load and are not part of CI.
 - SQLite requires Node >= 22.5 for the durable default; older runtimes use the JSONL fallback.
