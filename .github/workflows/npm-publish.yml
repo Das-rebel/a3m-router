@@ -2,11 +2,17 @@ name: npm Publish
 
 on:
   release:
-    types: [created]
+    types: [published]
   # Manual dispatch republishes the version in package.json. Needed because a
   # release event cannot be replayed after the fact, and the npm registry
   # rejects a version that was already published.
   workflow_dispatch:
+
+# Trusted Publishing (OIDC): the workflow exchanges a short-lived GitHub OIDC
+# token for an npm publish token. No long-lived npm token is stored.
+permissions:
+  contents: read
+  id-token: write
 
 jobs:
   publish-npm:
@@ -17,10 +23,14 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org/
+      # Trusted publishing requires npm >= 11.5.1; Node 22 ships npm 10.x.
+      - name: Ensure npm >= 11.5.1 for Trusted Publishing
+        run: |
+          npm install -g npm@11
+          npm --version
       - run: npm ci
       - run: npm run build
       - name: Test gate (block publish on red suite)
         run: npm test
-      - run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{secrets.npm_token}}
+      - name: Publish to npm with OIDC trusted publishing
+        run: npm publish
