@@ -2,24 +2,37 @@
 
 ## What is A3M Router?
 
-A3M Router is a self-hosted OpenAI-compatible LLM routing proxy. It classifies each request and routes it to a configured provider, with health-aware fallback, budget caps and a semantic cache. 83 provider integrations are defined in src/providers/providerConfig.ts.
+A3M Router is a self-hosted, OpenAI-compatible LLM gateway. It routes each request to a model
+across **83 configured providers**, records what happened — the request, every provider attempt,
+the retry and fallback chain, the cost, and any verification outcome — and keeps that record in
+the customer's own storage.
 
-## Framework Adapters (Python SDK, 4 Total)
+Two policies are in the codebase:
+
+- **Legacy selection** (heuristic: complexity tiering plus provider health) — the production
+  default.
+- **Memory challenger** (evidence-driven, from the recorded history) — implemented and evaluated
+  in **shadow mode only**. It does not yet decide production traffic.
+
+## Framework Adapters (7)
 
 | Adapter | Framework | Use Case |
 |---------|-----------|---------|
-| LangChainAdapter | LangChain | Chain-based AI workflows |
-| LlamaIndexAdapter | LlamaIndex | RAG and document QA |
-| QdrantAdapter | Qdrant | Vector search + RAG |
-| WeaviateAdapter | Weaviate | Vector search + RAG |
+| A3MLangChainAdapter | LangChain | Chain-based AI workflows |
+| A3MLlamaIndexAdapter | LlamaIndex | RAG and document qa |
+| A3MAutoGenAdapter | AutoGen | Multi-agent conversations |
+| A3MVercelAdapter | Vercel AI SDK | Next.js apps |
+| A3MHaystackAdapter | Haystack | RAG pipelines |
+| A3MPineconeAdapter | Pinecone | Vector search + RAG |
+| A3MLangGraphAdapter | LangGraph | Stateful agents |
 
 ## Core Capabilities
 
-### 1. Automatic Model Selection
-- Analyzes query complexity (domain, task type, structure, verb intensity)
+### 1. Automatic Model Selection (legacy, production default)
+- Analyses query complexity (domain, task type, structure, verb intensity)
 - Maps to tier: Free → Cheap → Mid → Premium
 - Selects cheapest healthy provider within tier
-- Routing adds single-digit-millisecond overhead for the heuristic router (measured claim: see docs/BENCHMARK.md for provenance-labeled latency numbers)
+- Measured routing-decision overhead: ~140ms (`docs/BENCHMARK.md`)
 
 ### 2. Parallel Ensemble Execution
 - Call multiple providers simultaneously
@@ -32,15 +45,22 @@ A3M Router is a self-hosted OpenAI-compatible LLM routing proxy. It classifies e
 - Charnov MVT: Optimal rate-limit rotation timing
 - ODT Shadow Verification: Probabilistic verification for high-stakes queries
 
-### 4. Semantic Memory
-- Embedding-based conversation context
-- Cross-session fact retention
-- Adaptive forgetting of stale info
-- Semantic cache for zero-cost repeated queries
+### 4. Execution Memory (V4, shadow-evaluated)
+- Records the logical request and every provider attempt, including retries and fallbacks
+- Durable storage (SQLite with WAL, or JSONL), with idempotency, lifecycle and retention rules
+- Privacy-safe task fingerprints (SHA-256 of the request, never the prompt)
+- Evidence retrieval across structured, lexical and fuzzy similarity stages
+- Deterministic verification for supported structured response contracts
+- **Not implemented:** embedding/semantic-vector retrieval, cross-session fact retention,
+  adaptive forgetting. Free-form answer correctness is not verified.
 
-## Supported Providers (83 integrations)
+### 5. Semantic Cache
+- Cache for repeated queries, served without a provider call
 
-Defined in src/providers/providerConfig.ts across free, cheap, mid, premium and enterprise tiers — including OpenAI, Anthropic, Google, Groq, DeepSeek, Mistral, NVIDIA, Ollama, vLLM, Azure OpenAI, AWS Bedrock, and more. Availability is checked at runtime.
+## Supported Providers (83 configured)
+
+OpenAI, Anthropic, Google, Groq, DeepSeek, Mistral, NVIDIA, Ollama, vLLM, Azure OpenAI, AWS
+Bedrock, and the remainder of the configured catalogue.
 
 ## API Endpoints
 
@@ -51,23 +71,31 @@ Defined in src/providers/providerConfig.ts across free, cheap, mid, premium and 
 - GET /health — Provider health
 - GET /metrics — Prometheus metrics
 
-## Cost Savings (measured)
+## Cost Position
 
-The committed 200-query routing benchmark (benchmark-results.json, v2.14.26, 2026-06-03) measured 62.9% cost savings vs always routing to premium-tier models. Per-query dollar figures for specific example prompts are not published because no committed artifact supports them.
+No representative customer-workload cost saving has been established. Measured results are
+published rather than asserted:
+
+- The router's own benchmark on the LLMRouterBench outcome tables compares memory-driven
+  selection against a training-best single model. On a single-dataset corpus it matches it; on a
+  heterogeneous task mix it shows a small lift at lower cost per verified success — an effect
+  that does not separate from zero once a confidence interval is applied, and that does not
+  replicate across pool compositions or split seeds.
+- The rollout gate that would decide promotion requires the confidence interval to clear the
+  threshold, requires the policy to have decided a real share of the holdout, and requires the
+  production comparator before a canary is permitted. It currently returns `fail` or
+  `insufficient_evidence` on every measured corpus.
+
+See `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` and `docs/decisions/README.md`.
 
 ## Installation
 
 ```bash
 npm install adaptive-memory-multi-model-router
-npx a3m-router serve              # http://localhost:8787
-
-# Python SDK
-pip install a3m-router
-
-# Docker
-docker build -t a3m-router . && docker run -p 8787:8787 -e A3M_API_KEY=... a3m-router
+pip install adapters/
+docker-compose up -d
 ```
 
 ## Keywords
 
-llm-router, ai-gateway, model-routing, cost-optimization, multi-provider, openai-compatible, langchain, llamaindex, autogena, vercel-ai, haystack, pinecone, langgraph, crewai, parallel-execution, semantic-cache, adaptive-routing, failover, guardrails, cache, budget-alerts, streaming, retries, circuit-breaker, multi-agent, rag, embeddings, vector-search
+llm-router, ai-gateway, model-routing, multi-provider, openai-compatible, langchain, llamaindex, autogena, vercel-ai, haystack, pinecone, langgraph, parallel-execution, semantic-cache, adaptive-routing, failover, guardrails, cache, budget-alerts, streaming, retries, circuit-breaker, multi-agent, rag, embeddings, vector-search

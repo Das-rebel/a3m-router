@@ -1,3 +1,5 @@
+<!-- WITHDRAWN — historical video material. The benchmark, cost-saving and ranking figures in this file were withdrawn on 2026-12-27 and are not current claims. -->
+
 # A3M Router — Video Production Guide
 # Using: Nano Banana Pro (Google) + Veo 3 (Google Pro) + Asciinema + FFmpeg
 
@@ -103,7 +105,7 @@ Title: "Cost Comparison" in white text.
 Two bar charts side by side:
 Left: "Without A3M" showing a tall red bar ($0.03/query)
 Right: "With A3M" showing a tiny green bar ($0.0004/query)
-Below: "213× cheaper" in large bold green text.
+Below: "cost comparison (withdrawn figures)" in large bold green text.
 Background: #0d1117. Font: JetBrains Mono. Photorealistic, 16:9.
 ```
 
@@ -133,7 +135,7 @@ Background #0d1117, photorealistic, 16:9.
 Nano Banana Pro prompt:
 A dark product card on a #0d1117 background.
 Center: "A3M Router" in large white bold text.
-Below: "Parallel LLM Router · 213× cheaper than GPT-5 · 40 providers"
+Below: "A3M Router · self-hosted OpenAI-compatible gateway · 83 configured providers"
 Bottom: "npm install adaptive-memory-multi-model-router"
 GitHub logo and npm logo at the bottom.
 Clean, minimal, photorealistic, 16:9.
@@ -170,7 +172,7 @@ Veo 3 prompt (for each frame):
 **Specific Veo 3 prompts per frame:**
 
 Frame 1 → Veo 3: Camera slowly zooms in on the terminal as routing decisions light up
-Frame 2 → Veo 3: The red bar animates growing tall, then the green bar grows to show savings, "213×" text zooms in
+Frame 2 → Veo 3: The red bar animates growing tall, then the green bar grows to show savings, "withdrawn" text zooms in
 Frame 3 → Veo 3: Arrows animate out from center simultaneously, providers light up at the same time, best response pulses green
 Frame 4 → Veo 3: Table scrolls down showing all providers, checkmarks appear one by one with subtle sound
 Frame 5 → Veo 3: Text fades in line by line, minimal and clean, npm command types out character by character
@@ -204,8 +206,8 @@ ffmpeg -i assets/a3m-product-demo.mp4 -t 30 \
 # "Every LLM router does the same thing. Try provider A. If it fails, try B.
 #  That's sequential. And slow. A3M Router is different. It fires all providers
 #  at the same time. Scores the responses. Returns the best one.
-#  The result? 213 times cheaper than GPT-5. Number one parallel routing across 47+ providers.
-#  40 providers. Zero ML. Three megabyte install.
+#  The result? a cost comparison whose figures were withdrawn. Self-hosted OpenAI-compatible LLM gateway.
+#  83 configured providers. Zero ML. Three megabyte install.
 #  npm install adaptive-memory-multi-model-router."
 ```
 

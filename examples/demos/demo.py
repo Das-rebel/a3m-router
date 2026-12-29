@@ -203,8 +203,8 @@ def main():
 ║                                                              ║
 ║              A3M Router Demo - Parallel Ensemble            ║
 ║                                                              ║
-║   Intelligent routing across 47+ LLM providers              ║
-║   Save 70-95% on AI costs                                  ║
+║   Routing across 83 configured LLM providers               ║
+║   Verifiable per-request evidence in your own storage      ║
 ║                                                              ║
 ╚══════════════════════════════════════════════════════════════╝
 

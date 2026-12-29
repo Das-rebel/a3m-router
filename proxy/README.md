@@ -1,6 +1,6 @@
 # A3M Router Proxy
 
-OpenAI-compatible API proxy for the **A3M Router** — intelligent multi-LLM routing with 47+ providers.
+OpenAI-compatible API proxy for the **A3M Router** — multi-LLM routing across 83 configured providers.
 
 Drop-in replacement for `api.openai.com`. Point any OpenAI-compatible client at this proxy to get A3M's smart routing, cost optimization, and parallel ensemble execution.
 
@@ -220,8 +220,8 @@ Returns provider availability, uptime, and proxy version.
 
 **Nobody does parallel multi-LLM execution with result merging.** Everyone else does sequential fallback (try A -> B -> C). A3M's parallel ensemble with intelligent routing is unmatched.
 
-- **47+ providers** — one proxy, any LLM
-- **62% cost savings** — auto-routes to cheapest adequate model
+- **83 configured providers** — one proxy, any LLM
+- **Cost-aware routing** — auto-routes to the cheapest healthy provider that fits the request tier. No representative customer-workload saving has been established; measured results are published in `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`
 - **138ms baseline, +96ms proxy overhead** — benchmarked with llm-gateway-bench
-- **96.77% RouterArena accuracy** — validated on golden test set
+- **Golden-route regression suite** — 16 routing cases validated in CI (`eval/check_golden_routes.js`); no leaderboard score is claimed
 - **Zero ML deps** — 19.5 KB, pure JS

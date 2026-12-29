@@ -11,12 +11,12 @@ pinned: false
 
 # A3M Router Demo
 
-[A3M Router](https://github.com/Das-rebel/a3m-router) — intelligent LLM routing across 80+ providers. No.1 on RouterArena at 96.77% accuracy, $0.0768 per 1K queries.
+[A3M Router](https://github.com/Das-rebel/a3m-router) — a self-hosted, OpenAI-compatible LLM gateway routing across 83 configured providers, recording verifiable per-request execution evidence in customer-owned storage.
 
 ## Features
 
 - **80+ Providers**: OpenAI, Anthropic, Groq, Cerebras, DeepSeek, Gemini, Mistral, NVIDIA NIM...
-- **Cost Saving**: routes to cheapest capable model automatically (saves 70–95% vs GPT-4o)
+- **Cost position**: routes to the cheapest healthy provider that fits the request tier. No representative customer-workload saving has been established; measured results are published rather than asserted (see `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`)
 - **Self-hosted**: full control, no vendor lock-in
 
 ## How It Works

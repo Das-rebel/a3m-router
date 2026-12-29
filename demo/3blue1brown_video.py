@@ -6,7 +6,7 @@ Creates animated frames showing:
 1. The problem: expensive AI routing
 2. The solution: intelligent routing
 3. How it works: 12 signals
-4. Results: 76.43 score, 213x cheaper
+4. Results: measured results are published (see docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md)
 
 Usage:
     python3 demo/3blue1brown_video.py
@@ -60,13 +60,13 @@ SCENES = [
     {
         "id": 4,
         "title": "The Result",
-        "content": "#1 on RouterArena\n76.43 accuracy at $0.047/1K",
+        "content": "A3M Router\nOpenAI-compatible gateway",
         "visual": "benchmark_reveal",
         "duration": 3.0
     },
     {
         "id": 5,
-        "title": "213x Cheaper",
+        "title": "Shadow-evaluated memory",
         "content": "vs GPT-5: $10.02 → $0.047\nSame quality, 1/213th the cost",
         "visual": "cost_comparison",
         "duration": 3.0
@@ -204,7 +204,7 @@ def generate_frame_matplotlib(scene_num, frame_num, total_frames, output_path):
             
     elif scene_num == 5:
         # Scene 5: Cost comparison
-        ax.text(8, 7.5, '213x Cheaper', fontsize=56, color=accent3,
+        ax.text(8, 7.5, 'Shadow-evaluated memory', fontsize=56, color=accent3,
                 ha='center', va='center', fontweight='bold')
         
         progress = frame_num / total_frames

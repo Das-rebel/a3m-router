@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <g data-withdrawn="true">
+    <rect x="0" y="0" width="1200" height="34" fill="#7f1d1d" opacity="0.92"/>
+    <text x="12" y="23" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="bold" fill="#ffffff">WITHDRAWN - historical marketing asset; the figures it showed were withdrawn and are not current claims</text>
+  </g>
+
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0f172a"/>
@@ -75,7 +80,7 @@
     <!-- Metric 2 -->
     <g transform="translate(300, 0)">
       <text x="150" y="30" text-anchor="middle" fill="#06b6d4" font-family="system-ui,sans-serif" font-size="48" font-weight="800">96.77%</text>
-      <text x="150" y="65" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="16">RouterArena #1</text>
+      <text x="150" y="65" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="16">Self-hosted gateway</text>
     </g>
     <!-- Metric 3 -->
     <g transform="translate(600, 0)">
@@ -85,7 +90,7 @@
     <!-- Metric 4 -->
     <g transform="translate(900, 0)">
       <text x="150" y="30" text-anchor="middle" fill="#f472b6" font-family="system-ui,sans-serif" font-size="48" font-weight="800">47+</text>
-      <text x="150" y="65" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="16">Providers</text>
+      <text x="150" y="65" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="16">configured providers</text>
     </g>
   </g>
   

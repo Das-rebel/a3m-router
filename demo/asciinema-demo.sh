@@ -65,7 +65,7 @@ echo ""
 echo -e "${BOLD}${CYAN}╔════════════════════════════════════════════════════════╗${RST}"
 echo -e "${BOLD}${CYAN}║                                                        ║${RST}"
 echo -e "${BOLD}${CYAN}║   A3M Router — Open-Source LLM Router                 ║${RST}"
-echo -e "${BOLD}${CYAN}║   #1 on RouterArena · 213× cheaper than GPT-5         ║${RST}"
+echo -e "${BOLD}${CYAN}║   Self-hosted gateway · 83 configured providers         ║${RST}"
 echo -e "${BOLD}${CYAN}║                                                        ║${RST}"
 echo -e "${BOLD}${CYAN}╚════════════════════════════════════════════════════════╝${RST}"
 echo ""
@@ -81,7 +81,7 @@ sleep 3
 
 echo -e "${DIM}added 1 package in 2.1s${RST}"
 echo -e "  ${GREEN}✅${RST} ${BOLD}adaptive-memory-multi-model-router${RST} ${DIM}v2.14.5${RST}"
-echo -e "  ${GREEN}✅${RST} ${BOLD}47+ providers${RST} ${DIM}configured automatically${RST}"
+echo -e "  ${GREEN}✅${RST} ${BOLD}83 configured providers${RST} ${DIM}configured automatically${RST}"
 echo ""
 sleep 1
 
@@ -189,7 +189,7 @@ echo -e "${BOLD}${CYAN}╔══════════════════
 echo -e "${BOLD}${CYAN}║                                                        ║${RST}"
 echo -e "${BOLD}${CYAN}║   ⭐ github.com/Das-rebel/a3m-router                  ║${RST}"
 echo -e "${BOLD}${CYAN}║   📦 npmjs.com/package/adaptive-memory-multi-model-router${RST}"
-echo -e "${BOLD}${CYAN}║   🏆 #1 on RouterArena — 213× cheaper than GPT-5     ║${RST}"
+echo -e "${BOLD}${CYAN}║   🏆 Self-hosted gateway — 83 configured providers     ║${RST}"
 echo -e "${BOLD}${CYAN}║                                                        ║${RST}"
 echo -e "${BOLD}${CYAN}╚════════════════════════════════════════════════════════╝${RST}"
 echo ""

@@ -133,18 +133,12 @@ scene_failover() {
 # SCENE 4: Show the cost comparison
 # =============================================================================
 scene_cost() {
-    section "SCENE 4: Cost Comparison — Real Numbers"
+    section "SCENE 4: Cost position"
 
-    echo -e "${BOLD}Same query: 'Explain quantum entanglement'${RESET}"
-    echo ""
-
-    echo -e "  ${RED}Without A3M${RESET}              ${GREEN}With A3M${RESET}"
-    echo -e "  ─────────────────              ───────────────"
-    echo -e "  GPT-4o @ \$3.00/1K tokens      Groq @ \$0.00/1K tokens"
-    echo -e "  500 tokens = \$0.0015         500 tokens = \$0.00"
-    echo ""
-    echo -e "${BOLD}${GREEN}Savings: 100% per query${RESET}"
-    echo -e "${BOLD}At 1000 queries/day: ~\$1.50 saved daily${RESET}"
+    echo "A3M routes each request to the cheapest healthy provider that fits"
+    echo "the request tier. No representative customer-workload saving has been"
+    echo "established; measured results are published in"
+    echo "docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md"
     echo ""
     wait_key
 }

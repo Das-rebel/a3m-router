@@ -26,14 +26,14 @@ pinned: false
 
 # A3M Router Demo
 
-[A3M Router](https://github.com/Das-rebel/a3m-router) — #1 LLM routing benchmark at $0.0768/1K queries.
+[A3M Router](https://github.com/Das-rebel/a3m-router) — a self-hosted, OpenAI-compatible LLM gateway with customer-owned execution memory.
 
 This Space demonstrates intelligent LLM routing using 12 keyword signals.
 
 ## Features
 
 - **Instant Routing**: <1ms routing decision
-- **47+ Providers**: OpenAI, Anthropic, Groq, Cerebras, DeepSeek, Gemini, Mistral...
+- **83 Configured Providers**: OpenAI, Anthropic, Groq, Cerebras, DeepSeek, Gemini, Mistral...
 - **Cost Saving**: Routes to cheapest capable model
 - **No ML Required**: Rule-based heuristic routing
 
@@ -122,9 +122,9 @@ A3M analyzes queries across 5 dimensions:
 | Premium | GPT-4o, Claude 3.5 | $0.50+ |
 
 ### Benchmark Results
-- **RouterArena Score**: 96.77% (#1 of 19 routers)
-- **Cost/1K queries**: $0.0768
-- **vs GPT-5**: 130× cheaper
+- **Measured verified success rate** (LLMRouterBench offline outcome table): 0.6777
+- **Cost per verified success**: $0.0086
+- **No official benchmark score is claimed**
 """
 
 # Examples for Gradio
@@ -139,7 +139,7 @@ EXAMPLES = [
 # Build Gradio interface
 with gr.Blocks(title="A3M Router Demo", theme=gr.themes.Soft()) as demo:
     gr.Markdown("# 🎯 A3M Router Demo")
-    gr.Markdown("### #1 LLM Routing Benchmark — $0.0768/1K — 130× cheaper than GPT-5")
+    gr.Markdown("### Measured on the LLMRouterBench outcome tables — 0.6777 verified success, $0.0086 per verified success")
     
     with gr.Row():
         with gr.Column(scale=2):
