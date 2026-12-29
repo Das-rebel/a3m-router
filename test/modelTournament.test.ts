@@ -315,6 +315,65 @@ describe('all-candidate tournament execution', () => {
     expect(result.gates.criteria.some((c) => c.name === 'lift_over_global_baseline')).toBe(true);
   });
 
+  it('does not let repeated trials inflate the unique selected-task coverage', async () => {
+    const tasks = buildTasks(64);
+    const result = await runModelTournament({
+      tasks,
+      candidates: CANDIDATES,
+      repeats: 4,
+      executor: mockExecutor,
+      legacySelector: () => A,
+      nowMs: Date.parse('2026-12-21T12:00:00.000Z'),
+      nowIso: '2026-12-21T12:00:00.000Z',
+    });
+    const hybrid = result.byPolicy.hybrid_memory;
+    const holdoutTasks = result.config.holdoutTasks;
+    // Four repeats per task, but the decided-task count is bounded by the
+    // number of holdout tasks.
+    expect(hybrid.uniqueSelectedTasks).toBeLessThanOrEqual(holdoutTasks);
+    expect(hybrid.uniqueSelectedTasksWithVerifiedOutcome).toBeLessThanOrEqual(
+      hybrid.uniqueSelectedTasks
+    );
+    expect(hybrid.selectionCoverage).not.toBeNull();
+    expect(hybrid.selectionCoverage!).toBeLessThanOrEqual(1);
+    expect(hybrid.selectionCoverage!).toBeCloseTo(
+      hybrid.uniqueSelectedTasks / holdoutTasks,
+      10
+    );
+    // The trial count is the larger number; the task count is not inflated by it.
+    expect(hybrid.selectedTrials).toBe(hybrid.uniqueSelectedTasks * 4);
+  });
+
+  it('compares the full workload including fallbacks against the legacy selector', async () => {
+    const tasks = buildTasks(64);
+    const result = await runModelTournament({
+      tasks,
+      candidates: CANDIDATES,
+      repeats: 2,
+      executor: mockExecutor,
+      legacySelector: () => A,
+      nowMs: Date.parse('2026-12-21T12:00:00.000Z'),
+      nowIso: '2026-12-21T12:00:00.000Z',
+    });
+    const hybrid = result.byPolicy.hybrid_memory;
+    const legacy = hybrid.comparisonVsLegacyFullWorkload;
+    expect(legacy).not.toBeNull();
+    // The full-workload comparison covers the complete holdout, not only the
+    // tasks the memory policy decided, so it is at least as large as the
+    // selected-only comparison.
+    expect(legacy!.tasks).toBeGreaterThanOrEqual(
+      hybrid.comparisonVsGlobalBaseline?.tasks ?? 0
+    );
+    expect(legacy!.tasks).toBeGreaterThan(0);
+    expect(legacy!.liftConfidence).not.toBeNull();
+
+    const criterion = result.gates.criteria.find(
+      (c) => c.name === 'lift_vs_legacy_a3m_full_workload'
+    );
+    expect(criterion?.available).toBe(true);
+    expect(criterion?.note).toMatch(/full-workload comparison/);
+  });
+
   it('is deterministic for deterministic executors', async () => {
     const tasks = buildTasks(20);
     const args = {
@@ -394,86 +453,160 @@ describe('all-candidate tournament execution', () => {
 });
 
 describe('tournament gates', () => {
-  function policy(name: TournamentPolicyName, rate: number, cost: number) {
+  interface PolicyOverrides {
+    available?: boolean;
+    selectedTrials?: number;
+    uniqueSelectedTasks?: number;
+    uniqueSelectedTasksWithVerifiedOutcome?: number;
+    selectionCoverage?: number | null;
+    selectedVerifiedSuccessRate?: number | null;
+    verifiedSuccessRate?: number | null;
+    backoffTrials?: number;
+  }
+
+  function policy(name: TournamentPolicyName, rate: number, cost: number, overrides: PolicyOverrides = {}) {
     const successes = Math.round(rate * 30);
+    const uniqueSelectedTasks = overrides.uniqueSelectedTasks ?? 30;
     return {
       policy: name,
-      available: true,
+      available: overrides.available ?? true,
       tasks: 30,
       trials: 30,
       observedTrials: 30,
       unobservedTrials: 0,
       verifiedSuccesses: successes,
       verifiedFailures: 30 - successes,
-      verifiedSuccessRate: rate,
+      verifiedSuccessRate:
+        'verifiedSuccessRate' in overrides ? overrides.verifiedSuccessRate : rate,
       totalCostUsd: cost * 30,
       costPerVerifiedSuccessUsd: cost,
-      backoffTrials: 0,
+      backoffTrials: overrides.backoffTrials ?? 0,
       selectionCounts: {},
-      selectedTrials: 30,
+      selectedTrials: overrides.selectedTrials ?? 30,
       selectedVerifiedSuccesses: successes,
       selectedVerifiedFailures: 30 - successes,
-      selectedVerifiedSuccessRate: rate,
+      selectedVerifiedSuccessRate:
+        'selectedVerifiedSuccessRate' in overrides
+          ? overrides.selectedVerifiedSuccessRate
+          : rate,
       selectedTotalCostUsd: cost * 30,
       selectedCostPerVerifiedSuccessUsd: cost,
+      uniqueSelectedTasks,
+      uniqueSelectedTasksWithVerifiedOutcome:
+        overrides.uniqueSelectedTasksWithVerifiedOutcome ?? uniqueSelectedTasks,
+      selectionCoverage:
+        overrides.selectionCoverage !== undefined
+          ? overrides.selectionCoverage
+          : uniqueSelectedTasks / 30,
       comparisonVsGlobalBaseline: null,
       comparisonVsHistoricalModel: null,
+      comparisonVsLegacyFullWorkload: null,
+    };
+  }
+
+  interface ComparisonOptions {
+    ciLo?: number;
+    ciHi?: number;
+    tasks?: number;
+    available?: boolean;
+  }
+
+  function comparison(
+    metrics: ReturnType<typeof policy>,
+    baselineRate: number,
+    baselineCost: number,
+    options: ComparisonOptions = {}
+  ) {
+    const lift = (metrics.verifiedSuccessRate ?? 0) - baselineRate;
+    const lo = options.ciLo ?? lift - 0.01;
+    const hi = options.ciHi ?? lift + 0.01;
+    return {
+      tasks: options.tasks ?? 30,
+      policyRate: metrics.verifiedSuccessRate,
+      baselineRate,
+      lift,
+      policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
+      baselineCostPerVerifiedSuccessUsd: baselineCost,
+      costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
+      liftConfidence: {
+        lo,
+        hi,
+        confidence: 0.95,
+        samples: 2000,
+        seed: 1337,
+      },
     };
   }
 
   function withComparisons(
     metrics: ReturnType<typeof policy>,
     baselineRate: number,
-    baselineCost: number
+    baselineCost: number,
+    options: ComparisonOptions = {}
   ) {
-    const lift = (metrics.verifiedSuccessRate ?? 0) - baselineRate;
-    const ci = {
-      lo: lift - 0.01,
-      hi: lift + 0.01,
-      confidence: 0.95,
-      samples: 2000,
-      seed: 1337,
-    };
     return {
       ...metrics,
-      comparisonVsGlobalBaseline: {
-        tasks: 30,
-        policyRate: metrics.verifiedSuccessRate,
-        baselineRate,
-        lift,
-        policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
-        baselineCostPerVerifiedSuccessUsd: baselineCost,
-        costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
-        liftConfidence: ci,
-      },
-      comparisonVsHistoricalModel: {
-        tasks: 30,
-        policyRate: metrics.verifiedSuccessRate,
-        baselineRate,
-        lift,
-        policyCostPerVerifiedSuccessUsd: metrics.costPerVerifiedSuccessUsd,
-        baselineCostPerVerifiedSuccessUsd: baselineCost,
-        costRatio: (metrics.costPerVerifiedSuccessUsd ?? 0) / baselineCost,
-        liftConfidence: ci,
-      },
+      comparisonVsGlobalBaseline: comparison(metrics, baselineRate, baselineCost, options),
+      comparisonVsHistoricalModel: comparison(metrics, baselineRate, baselineCost, options),
+      comparisonVsLegacyFullWorkload: comparison(metrics, baselineRate, baselineCost, options),
     };
   }
 
-  function resultWith(rate: number, cost: number): Pick<ModelTournamentResult, 'holdoutIds' | 'byPolicy'> {
+  interface ResultOptions {
+    rate?: number;
+    cost?: number;
+    hybridOverrides?: PolicyOverrides;
+    globalOptions?: ComparisonOptions;
+    historicalAvailable?: boolean;
+    historicalOptions?: ComparisonOptions;
+    legacyAvailable?: boolean;
+    oracleGapOnMatchedTasks?: number | null;
+  }
+
+  function resultWith(
+    rate: number,
+    cost: number,
+    options: ResultOptions = {}
+  ): Pick<ModelTournamentResult, 'holdoutIds' | 'byPolicy'> & {
+    oracleGapOnMatchedTasks?: number | null;
+  } {
+    const r = options.rate ?? rate;
+    const c = options.cost ?? cost;
+    const hybrid = withComparisons(
+      policy('hybrid_memory', r, c, options.hybridOverrides),
+      0.6,
+      0.02,
+      options.globalOptions
+    );
+    const global = policy('global_baseline', 0.6, 0.02);
+    const historical = {
+      ...policy('historical_model', 1.0, 0.01, {
+        available: options.historicalAvailable ?? true,
+      }),
+      comparisonVsGlobalBaseline: null,
+      comparisonVsHistoricalModel: comparison(
+        policy('historical_model', 1.0, 0.01),
+        r,
+        c,
+        options.historicalOptions
+      ),
+      comparisonVsLegacyFullWorkload: null,
+    };
+    const legacy = policy('legacy_a3m', 0.5, 0.03, {
+      available: options.legacyAvailable ?? true,
+    });
     return {
       holdoutIds: Array.from({ length: 30 }, (_, i) => `task-${i}`),
       byPolicy: {
-        historical_model: policy('historical_model', 0.6, 0.02),
-        global_baseline: policy('global_baseline', 0.6, 0.02),
-        legacy_a3m: policy('legacy_a3m', 0.5, 0.02),
-        structured_memory: withComparisons(
-          policy('structured_memory', rate - 0.05, cost),
-          0.6,
-          0.02
-        ),
-        hybrid_memory: withComparisons(policy('hybrid_memory', rate, cost), 0.6, 0.02),
-        oracle: policy('oracle', 0.75, 0.018),
+        structured_memory: withComparisons(policy('structured_memory', r - 0.05, c), 0.6, 0.02),
+        hybrid_memory: hybrid,
+        global_baseline: global,
+        historical_model: historical,
+        legacy_a3m: legacy,
+        oracle: policy('oracle', 1.0, 0.02),
       },
+      oracleGapOnMatchedTasks:
+        options.oracleGapOnMatchedTasks === undefined ? 0.1 : options.oracleGapOnMatchedTasks,
     };
   }
 
@@ -482,68 +615,160 @@ describe('tournament gates', () => {
     expect(pass.verdict).toBe('pass');
     expect(pass.passed).toBe(true);
     expect(pass.canaryAllowed).toBe(true);
-    expect(pass.activationAllowed).toBe(false);
-
-    const failLift = evaluateTournamentGates(resultWith(0.55, 0.02));
-    expect(failLift.verdict).toBe('fail');
-    expect(failLift.criteria.find((c) => c.name === 'lift_over_global_baseline')!.passed).toBe(false);
-
-    const failCost = evaluateTournamentGates(resultWith(0.7, 0.05));
-    expect(failCost.verdict).toBe('fail');
-    expect(
-      failCost.criteria.find((c) => c.name === 'cost_per_verified_success_ratio_vs_global_baseline')!
-        .passed
-    ).toBe(false);
-
-    const insufficient = evaluateTournamentGates({
-      holdoutIds: ['t1'],
-      byPolicy: resultWith(0.7, 0.02).byPolicy,
-    });
-    expect(insufficient.verdict).toBe('insufficient_evidence');
-    expect(insufficient.passed).toBe(false);
-    expect(insufficient.canaryAllowed).toBe(false);
   });
 
   it('uses documented defaults', () => {
     expect(DEFAULT_TOURNAMENT_GATES.minHoldoutTasks).toBe(20);
     expect(DEFAULT_TOURNAMENT_GATES.maxCostPerVerifiedSuccessRatioVsGlobalBaseline).toBe(1.25);
+    expect(DEFAULT_TOURNAMENT_GATES.minSelectedTasks).toBe(20);
+    expect(DEFAULT_TOURNAMENT_GATES.minSelectedTaskCoverage).toBe(0.5);
+    // The historical baseline is a reference, not a promotion target, so it
+    // has no gate threshold at all.
+    expect((DEFAULT_TOURNAMENT_GATES as Record<string, unknown>).minLiftOverHistoricalModel).toBeUndefined();
   });
 
   it('reports a confidence interval for the lift in the gate notes', () => {
     const base = resultWith(0.7, 0.02);
-    const result = evaluateTournamentGates({
-      holdoutIds: base.holdoutIds,
-      byPolicy: base.byPolicy,
-    });
+    const result = evaluateTournamentGates(base);
     const lift = result.criteria.find((c) => c.name === 'lift_over_global_baseline');
     expect(lift?.note).toMatch(/95% CI \[/);
+    expect(lift?.ci).not.toBeNull();
+    expect(lift?.ci?.lo).toBeLessThan(lift?.ci?.hi as number);
   });
 
-  it('does not let a policy that only backs off pass the gate', () => {
-    const base = resultWith(0.7, 0.02);
-    const hybrid = base.byPolicy.hybrid_memory;
-    // Every trial was a backoff: the verified successes came from another
-    // policy's choice, so the memory policy itself selected nothing.
-    const backoffOnly = {
-      ...hybrid,
-      selectedTrials: 0,
-      selectedVerifiedSuccesses: 0,
-      selectedVerifiedFailures: 0,
-      selectedVerifiedSuccessRate: null,
-      selectedTotalCostUsd: 0,
-      selectedCostPerVerifiedSuccessUsd: null,
-      comparisonVsGlobalBaseline: null,
-      comparisonVsHistoricalModel: null,
-    };
-    const result = evaluateTournamentGates({
-      holdoutIds: base.holdoutIds,
-      byPolicy: { ...base.byPolicy, hybrid_memory: backoffOnly },
-    });
-    expect(result.verdict).not.toBe('pass');
-    expect(result.passed).toBe(false);
+  // --- regression tests for the gate/decision contract -------------------
+
+  it('does not let a missing historical baseline block an otherwise valid gate', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, { historicalAvailable: false })
+    );
+    expect(result.verdict).toBe('pass');
+    const historical = result.criteria.find((c) => c.name === 'lift_over_historical_model');
+    expect(historical?.available).toBe(false);
+    expect(historical?.blocking).toBe(false);
+  });
+
+  it('does not let the historical baseline independently cause a gate failure', () => {
+    // The historical baseline is far better than the memory policy, so the
+    // diagnostic lift is strongly negative. It must not fail the gate.
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, {
+        historicalOptions: { ciLo: -0.9, ciHi: -0.5 },
+      })
+    );
+    const historical = result.criteria.find((c) => c.name === 'lift_over_historical_model');
+    expect(historical?.blocking).toBe(false);
+    expect(historical?.passed).toBe(false);
+    expect(result.verdict).toBe('pass');
+  });
+
+  it('does not pass a positive-lift gate when the confidence interval crosses zero', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, { globalOptions: { ciLo: -0.01, ciHi: 0.05 } })
+    );
+    const lift = result.criteria.find((c) => c.name === 'lift_over_global_baseline');
+    expect(lift?.actual).toBeGreaterThan(0);
+    expect(lift?.passed).toBe(false);
+    expect(result.verdict).toBe('fail');
     expect(result.canaryAllowed).toBe(false);
+  });
+
+  it('passes a positive-lift gate when the lower bound clears the threshold', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, { globalOptions: { ciLo: 0.01, ciHi: 0.2 } })
+    );
+    const lift = result.criteria.find((c) => c.name === 'lift_over_global_baseline');
+    expect(lift?.passed).toBe(true);
+    expect(result.verdict).toBe('pass');
+  });
+
+  it('does not let a zero-selection policy pass on fallback successes', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, {
+        hybridOverrides: {
+          selectedTrials: 0,
+          uniqueSelectedTasks: 0,
+          uniqueSelectedTasksWithVerifiedOutcome: 0,
+          selectionCoverage: 0,
+          selectedVerifiedSuccessRate: null,
+          verifiedSuccessRate: 0.95, // all successes came from the fallback
+          backoffTrials: 30,
+        },
+      })
+    );
     const rate = result.criteria.find((c) => c.name === 'memory_verified_success_rate');
-    expect(rate?.note).toMatch(/no selection of its own/);
+    expect(rate?.available).toBe(false);
+    expect(rate?.passed).toBe(false);
+    expect(result.passed).toBe(false);
+    expect(result.verdict).not.toBe('pass');
+    expect(result.canaryAllowed).toBe(false);
+  });
+
+  it('does not let a tiny selected subset pass by exploiting selection bias', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, {
+        hybridOverrides: {
+          uniqueSelectedTasks: 3,
+          uniqueSelectedTasksWithVerifiedOutcome: 3,
+          selectionCoverage: 0.1,
+          selectedTrials: 3,
+        },
+      })
+    );
+    const coverage = result.criteria.find((c) => c.name === 'memory_selection_coverage');
+    expect(coverage?.passed).toBe(false);
+    expect(result.verdict).toBe('insufficient_evidence');
+    expect(result.passed).toBe(false);
+  });
+
+  it('returns insufficient_evidence when the primary comparison has no confidence evidence', () => {
+    const base = resultWith(0.7, 0.02);
+    const hybrid = base.byPolicy.hybrid_memory as unknown as {
+      comparisonVsGlobalBaseline: { liftConfidence: unknown } | null;
+    };
+    hybrid.comparisonVsGlobalBaseline = {
+      ...(base.byPolicy.hybrid_memory.comparisonVsGlobalBaseline as never),
+      liftConfidence: null,
+    } as never;
+    const result = evaluateTournamentGates(base);
+    const lift = result.criteria.find((c) => c.name === 'lift_over_global_baseline');
+    expect(lift?.available).toBe(false);
+    expect(result.verdict).toBe('insufficient_evidence');
+  });
+
+  it('returns insufficient_evidence when the holdout is too small', () => {
+    const base = resultWith(0.7, 0.02);
+    const small = { ...base, holdoutIds: base.holdoutIds.slice(0, 5) };
+    const result = evaluateTournamentGates(small);
+    expect(result.verdict).toBe('insufficient_evidence');
+  });
+
+  it('does not allow a canary when the production comparator was never evaluated', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, { legacyAvailable: false })
+    );
+    const legacy = result.criteria.find((c) => c.name === 'lift_vs_legacy_a3m_full_workload');
+    expect(legacy?.available).toBe(false);
+    expect(result.canaryAllowed).toBe(false);
+    expect(result.activationAllowed).toBe(false);
+  });
+
+  it('keeps the oracle gap on the same observed task set', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, { oracleGapOnMatchedTasks: 0.12 })
+    );
+    const gap = result.criteria.find((c) => c.name === 'oracle_gap');
+    expect(gap?.actual).toBe(0.12);
+    expect(gap?.note).toMatch(/same observed task set/);
+  });
+
+  it('reports the oracle gap as unavailable when it was not computed', () => {
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, { oracleGapOnMatchedTasks: null })
+    );
+    const gap = result.criteria.find((c) => c.name === 'oracle_gap');
+    expect(gap?.available).toBe(false);
+    expect(gap?.passed).toBe(false);
   });
 });
 

@@ -51,11 +51,16 @@ measured; none are projected.
 | On a heterogeneous pool the challenger showed a small positive lift (0.6523 to 0.6777, +0.0184 at 0.86x the cost) and selected 7 distinct candidates instead of 1-2 | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (heterogeneous pool) | ADR-002 |
 | That lift is **not statistically established**: the five-slice interval crosses zero ([-0.0103, 0.0460]) and only one of four pool compositions separates from zero | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (uncertainty), `src/evaluation/bootstrap.ts` | ADR-002 |
 | The publish workflow ran on Node 20, where Vitest's reporter needs `Map.groupBy` (Node 21+), so the test gate aborted the publish | `.github/workflows/npm-publish.yml` | ADR-006 |
+| **The accepted decision and the implementation disagreed**: ADR-003 said the historical baseline was a reference, while the gate still made `lift_over_historical_model` blocking and counted its availability towards `insufficient_evidence` | `src/benchmark/modelTournament.ts`, ADR-003 | ADR-003 |
+| A positive point estimate could pass a superiority gate: the five-slice lift of +0.0184 has a 95% interval of [-0.0103, 0.0460] | `src/evaluation/bootstrap.ts`, `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` | ADR-003 |
+| The oracle gap compared the oracle's full-holdout rate against the memory policy's selected-only rate — different denominators | `src/benchmark/modelTournament.ts` | ADR-003 |
+| The production comparator (the legacy A3M selector) was never evaluated in the offline runs, so `legacy_a3m` was unavailable | `docs/LLMROUTERBENCH_ADAPTER.md` | ADR-003 |
+| Recombining the same five slices is not evidence: across 26 pool compositions and two seeds only 2 separated from zero with the same sign | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (composition sweep) | ADR-002 |
 
 ## What the graph does not yet contain
 
-- No decision authorises production routing on memory evidence. The measured margin is small and
-  comes from one corpus; the rollout gate still returns `fail` on
-  `lift_over_historical_model`. Legacy routing stays authoritative (ADR-001).
+- No decision authorises production routing on memory evidence. The rollout gate returns `fail`
+  on every measured corpus, and where one composition passes, the production comparator has still
+  not been evaluated, so no canary is permitted. Legacy routing stays authoritative (ADR-001).
 - No decision authorises an npm publish from a web-login session token; npm's policy requires a
   granular/automation token with 2FA bypass (ADR-006).

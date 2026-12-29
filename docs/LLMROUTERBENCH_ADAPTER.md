@@ -105,11 +105,35 @@ the historical model). Counting those trials as the memory policy's own outcomes
 The gate therefore measures memory policies on the tasks where the policy itself chose:
 
 - `selectedTrials`, `selectedVerifiedSuccesses`, `selectedVerifiedFailures`,
-  `selectedVerifiedSuccessRate`, `selectedCostPerVerifiedSuccessUsd` — backoff trials excluded.
+  `selectedVerifiedSuccessRate`, `selectedCostPerVerifiedSuccessUsd` — backoff trials excluded,
+  with **no** fallback to the backoff-inflated overall rate.
+- `uniqueSelectedTasks`, `uniqueSelectedTasksWithVerifiedOutcome`, `selectionCoverage` — distinct
+  decided tasks and their coverage of the complete holdout. Repeated trials of one task cannot
+  inflate the count.
 - `comparisonVsGlobalBaseline` / `comparisonVsHistoricalModel` — same-task comparisons restricted
   to the tasks the policy itself chose, so a policy is never credited for tasks it declined.
-- A policy with `selectedTrials === 0` cannot pass; the criterion carries the note
-  *"memory policy made no selection of its own"*.
+- `comparisonVsLegacyFullWorkload` — the memory policy **including its fallbacks** against the
+  legacy A3M selector over the same complete holdout: the total policy impact, kept separate
+  from the selected-only efficacy diagnostic.
+- A policy with no selection of its own cannot pass, and a policy that decides on too few tasks
+  (`gates.minSelectedTasks`, `gates.minSelectedTaskCoverage`) yields `insufficient_evidence`.
+
+### Decisions the gate makes
+
+| Criterion | Decided by | Blocking |
+|---|---|---|
+| `holdout_size` | holdout task count | yes |
+| `memory_selection_coverage` | distinct decided tasks and holdout coverage | yes |
+| `memory_verified_success_rate` | selected-only rate | yes |
+| `lift_over_global_baseline` | **lower bound of the 95% paired interval** | yes |
+| `lift_over_historical_model` | diagnostic only | **no** (ADR-003) |
+| `lift_vs_legacy_a3m_full_workload` | lower bound of the interval, when a legacy selector was supplied | yes (when available) |
+| `cost_per_verified_success_ratio_vs_global_baseline` | same-task costs | yes |
+| `oracle_gap` | matched task set | yes |
+
+A positive point estimate whose interval crosses the threshold does **not** pass, and a missing
+interval yields `insufficient_evidence`. A canary additionally requires the production comparator
+to have been evaluated and to have passed.
 
 ## Heterogeneous pools (combining slices)
 

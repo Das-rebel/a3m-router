@@ -284,10 +284,26 @@ export interface TournamentPolicyMetrics {
   selectedVerifiedSuccessRate: number | null;
   selectedTotalCostUsd: number;
   selectedCostPerVerifiedSuccessUsd: number | null;
+  /**
+   * Distinct holdout tasks the policy decided itself. Repeated trials of the
+   * same task must not inflate this.
+   */
+  uniqueSelectedTasks: number;
+  /** Distinct holdout tasks the policy decided itself and that produced a verified outcome. */
+  uniqueSelectedTasksWithVerifiedOutcome: number;
+  /** uniqueSelectedTasks / holdout tasks. */
+  selectionCoverage: number | null;
   /** Same-task comparison against the global baseline on the tasks this policy chose. */
   comparisonVsGlobalBaseline: PolicySubsetComparison | null;
   /** Same-task comparison against the historical model on the tasks this policy chose. */
   comparisonVsHistoricalModel: PolicySubsetComparison | null;
+  /**
+   * Full-workload comparison against the legacy A3M selector over the complete
+   * holdout, including the tasks where this policy fell back. This is the
+   * total policy impact, and it is deliberately separate from the selected-only
+   * comparison, which measures efficacy on the tasks the policy decided.
+   */
+  comparisonVsLegacyFullWorkload: PolicySubsetComparison | null;
 }
 
 /**
@@ -321,18 +337,41 @@ export interface TournamentGates {
   minHoldoutTasks: number;
   minMemoryVerifiedSuccessRate: number;
   minLiftOverGlobalBaseline: number;
-  minLiftOverHistoricalModel: number;
+  /**
+   * Maximum cost-per-verified-success ratio of the memory policy against the
+   * global baseline, measured on the same task subset.
+   */
   maxCostPerVerifiedSuccessRatioVsGlobalBaseline: number;
   maxOracleGap: number;
+  /**
+   * Minimum number of distinct holdout tasks the memory policy must have
+   * decided itself.
+   *
+   * Rationale (structural, not empirical): the selected-only comparison is
+   * conditioned on the policy's own decisions, so a rollout decision must not
+   * rest on fewer decided tasks than the holdout minimum requires. This is a
+   * design floor chosen for the size of the decision, not a measured threshold.
+   */
+  minSelectedTasks: number;
+  /**
+   * Minimum fraction of the holdout the memory policy must have decided
+   * itself.
+   *
+   * Rationale (structural, not empirical): below half the holdout, the
+   * selected-only estimate describes a narrow subset rather than the workload,
+   * and the full-workload number becomes the operative measurement instead.
+   */
+  minSelectedTaskCoverage: number;
 }
 
 export const DEFAULT_TOURNAMENT_GATES: TournamentGates = {
   minHoldoutTasks: 20,
   minMemoryVerifiedSuccessRate: 0.5,
   minLiftOverGlobalBaseline: 0.0,
-  minLiftOverHistoricalModel: 0.0,
   maxCostPerVerifiedSuccessRatioVsGlobalBaseline: 1.25,
   maxOracleGap: 0.35,
+  minSelectedTasks: 20,
+  minSelectedTaskCoverage: 0.5,
 };
 
 export interface TournamentGateCriterion {
@@ -341,6 +380,14 @@ export interface TournamentGateCriterion {
   actual: number | string | null;
   threshold: number | string | null;
   passed: boolean;
+  /**
+   * Whether this criterion participates in the verdict. Diagnostic criteria
+   * are reported but never block: the historical-model baseline is a
+   * reference (ADR-003), not a promotion target.
+   */
+  blocking: boolean;
+  /** Confidence interval for `actual`, when one was computed. */
+  ci?: { lo: number; hi: number; confidence: number } | null;
   note?: string;
 }
 
@@ -525,8 +572,12 @@ function emptyMetrics(policy: TournamentPolicyName, available = true): Tournamen
     selectedVerifiedSuccessRate: null,
     selectedTotalCostUsd: 0,
     selectedCostPerVerifiedSuccessUsd: null,
+    uniqueSelectedTasks: 0,
+    uniqueSelectedTasksWithVerifiedOutcome: 0,
+    selectionCoverage: null,
     comparisonVsGlobalBaseline: null,
     comparisonVsHistoricalModel: null,
+    comparisonVsLegacyFullWorkload: null,
   };
 }
 
@@ -540,20 +591,29 @@ function finalizeMetrics(m: TournamentPolicyMetrics): TournamentPolicyMetrics {
     selectedVerifiedSuccessRate: selectedDenom > 0 ? m.selectedVerifiedSuccesses / selectedDenom : null,
     selectedCostPerVerifiedSuccessUsd:
       m.selectedVerifiedSuccesses > 0 ? m.selectedTotalCostUsd / m.selectedVerifiedSuccesses : null,
+    // Coverage against the complete holdout, not against the trial count.
+    selectionCoverage: m.tasks > 0 ? m.uniqueSelectedTasks / m.tasks : null,
   };
 }
 
 export function evaluateTournamentGates(
-  result: Pick<ModelTournamentResult, 'holdoutIds' | 'byPolicy'>,
+  result: Pick<ModelTournamentResult, 'holdoutIds' | 'byPolicy'> & {
+    /**
+     * Oracle gap measured on the same observed task set as the memory policy.
+     * Computed by the tournament because it needs per-task outcomes; when it
+     * is absent the criterion is unavailable rather than silently compared on
+     * different denominators.
+     */
+    oracleGapOnMatchedTasks?: number | null;
+  },
   gates: TournamentGates = DEFAULT_TOURNAMENT_GATES
 ): TournamentGateResult {
   const hybrid = result.byPolicy.hybrid_memory;
-  const global = result.byPolicy.global_baseline;
   const historical = result.byPolicy.historical_model;
-  const oracle = result.byPolicy.oracle;
 
   const criteria: TournamentGateCriterion[] = [];
-  const add = (c: TournamentGateCriterion) => criteria.push(c);
+  const add = (c: Omit<TournamentGateCriterion, 'blocking'> & { blocking?: boolean }) =>
+    criteria.push({ blocking: true, ...c });
 
   add({
     name: 'holdout_size',
@@ -563,46 +623,84 @@ export function evaluateTournamentGates(
     passed: result.holdoutIds.length >= gates.minHoldoutTasks,
   });
 
+  // Selection coverage. The selected-only comparison is conditioned on the
+  // tasks the policy decided itself, so a policy that decides on a narrow
+  // slice of the holdout produces an estimate that does not describe the
+  // workload. Coverage is reported against the complete holdout.
+  const uniqueSelectedTasks = hybrid?.uniqueSelectedTasks ?? 0;
+  const uniqueSelectedTasksWithVerifiedOutcome =
+    hybrid?.uniqueSelectedTasksWithVerifiedOutcome ?? 0;
+  const selectionCoverage = hybrid?.selectionCoverage ?? null;
+  add({
+    name: 'memory_selection_coverage',
+    available: true,
+    actual: uniqueSelectedTasks,
+    threshold: gates.minSelectedTasks,
+    passed:
+      uniqueSelectedTasks >= gates.minSelectedTasks &&
+      selectionCoverage != null &&
+      selectionCoverage >= gates.minSelectedTaskCoverage,
+    note:
+      `decided ${uniqueSelectedTasks} distinct task(s) ` +
+      `(${uniqueSelectedTasksWithVerifiedOutcome} with a verified outcome), ` +
+      `coverage ${selectionCoverage == null ? 'n/a' : `${(selectionCoverage * 100).toFixed(1)}%`} ` +
+      `of ${result.holdoutIds.length} holdout task(s); ` +
+      `requires >= ${gates.minSelectedTasks} tasks and >= ` +
+      `${(gates.minSelectedTaskCoverage * 100).toFixed(0)}% coverage`,
+  });
+
   // Memory-policy numbers are measured on the tasks where the policy itself
   // chose the candidate. Backoff trials reuse another policy's choice, so
   // including them would let a policy that never decides anything inherit
-  // another policy's score and pass the gate.
+  // another policy's score and pass the gate. There is deliberately no
+  // fallback to the backoff-inflated overall rate here.
   const hybridSelectedRate = hybrid?.selectedVerifiedSuccessRate ?? null;
   const hybridComparisonGlobal = hybrid?.comparisonVsGlobalBaseline ?? null;
   const hybridComparisonHistorical = hybrid?.comparisonVsHistoricalModel ?? null;
+  const hybridComparisonLegacy = hybrid?.comparisonVsLegacyFullWorkload ?? null;
 
-  const hRate = hybridSelectedRate ?? hybrid?.verifiedSuccessRate ?? null;
   add({
     name: 'memory_verified_success_rate',
-    available: true,
-    actual: hRate,
+    available: hybridSelectedRate != null,
+    actual: hybridSelectedRate,
     threshold: gates.minMemoryVerifiedSuccessRate,
-    passed: hRate != null && hRate >= gates.minMemoryVerifiedSuccessRate,
+    passed:
+      hybridSelectedRate != null &&
+      hybridSelectedRate >= gates.minMemoryVerifiedSuccessRate,
     note:
       hybrid && hybrid.selectedTrials === 0
-        ? 'memory policy made no selection of its own; rate falls back to backoff-inflated value'
-        : undefined,
+        ? 'memory policy made no selection of its own'
+        : 'measured on the tasks the policy decided itself; fallback decisions are excluded',
   });
 
-  // Same-task comparison against the global baseline on the memory policy's
-  // own selections. Falls back to the whole-holdout difference only when no
-  // same-task comparison is possible.
+  // The primary comparison. A positive point estimate whose interval crosses
+  // the threshold is not evidence of superiority, so the lower bound of the
+  // paired interval is what has to clear it.
   const liftGlobal = hybridComparisonGlobal?.lift ?? null;
   const liftGlobalCi = hybridComparisonGlobal?.liftConfidence ?? null;
   add({
     name: 'lift_over_global_baseline',
-    available: liftGlobal != null,
+    available: liftGlobal != null && liftGlobalCi != null,
     actual: liftGlobal,
     threshold: gates.minLiftOverGlobalBaseline,
-    passed: liftGlobal != null && liftGlobal >= gates.minLiftOverGlobalBaseline,
+    passed:
+      liftGlobalCi != null && liftGlobalCi.lo > gates.minLiftOverGlobalBaseline,
+    ci: liftGlobalCi
+      ? { lo: liftGlobalCi.lo, hi: liftGlobalCi.hi, confidence: liftGlobalCi.confidence }
+      : null,
     note: hybridComparisonGlobal
-      ? `same-task comparison over ${hybridComparisonGlobal.tasks} selected task(s)` +
+      ? `same-task comparison over ${hybridComparisonGlobal.tasks} selected task(s); ` +
+        `the lower confidence bound must exceed the threshold` +
         (liftGlobalCi
           ? `; 95% CI [${liftGlobalCi.lo.toFixed(4)}, ${liftGlobalCi.hi.toFixed(4)}]`
-          : '')
+          : '; no confidence interval was computed')
       : 'no same-task comparison against the global baseline was possible',
   });
 
+  // The historical-model baseline is a reference, not a promotion target
+  // (ADR-003): it selects only models that had already solved the task, so
+  // it is a time-restricted per-task oracle. It is reported for diagnostics
+  // and never blocks a decision.
   const histRate = historical?.verifiedSuccessRate ?? null;
   const histAvailable = !!historical?.available && histRate != null;
   const liftHistorical = hybridComparisonHistorical?.lift ?? null;
@@ -610,27 +708,55 @@ export function evaluateTournamentGates(
     name: 'lift_over_historical_model',
     available: histAvailable && liftHistorical != null,
     actual: liftHistorical,
-    threshold: gates.minLiftOverHistoricalModel,
-    passed:
-      histAvailable &&
-      liftHistorical != null &&
-      liftHistorical >= gates.minLiftOverHistoricalModel,
+    threshold: null,
+    passed: false,
+    blocking: false,
+    ci: hybridComparisonHistorical?.liftConfidence
+      ? {
+          lo: hybridComparisonHistorical.liftConfidence.lo,
+          hi: hybridComparisonHistorical.liftConfidence.hi,
+          confidence: hybridComparisonHistorical.liftConfidence.confidence,
+        }
+      : null,
     note: histAvailable
-      ? hybridComparisonHistorical
-        ? `same-task comparison over ${hybridComparisonHistorical.tasks} selected task(s)` +
-          (hybridComparisonHistorical.liftConfidence
-            ? `; 95% CI [${hybridComparisonHistorical.liftConfidence.lo.toFixed(4)}, ${hybridComparisonHistorical.liftConfidence.hi.toFixed(4)}]`
-            : '')
-        : 'no same-task comparison against the historical model was possible'
+      ? `diagnostic only (ADR-003): the historical baseline is a time-restricted per-task oracle, ` +
+        `not a promotion target` +
+        (hybridComparisonHistorical
+          ? `; same-task comparison over ${hybridComparisonHistorical.tasks} selected task(s)`
+          : '; no same-task comparison was possible')
       : 'historical model baseline unavailable for this corpus',
   });
 
-  const hCost =
-    hybrid?.selectedCostPerVerifiedSuccessUsd ?? hybrid?.costPerVerifiedSuccessUsd ?? null;
-  const gCost =
-    hybridComparisonGlobal?.baselineCostPerVerifiedSuccessUsd ??
-    global?.costPerVerifiedSuccessUsd ??
-    null;
+  // Total policy impact: the memory policy including its fallbacks against
+  // the production selector over the same complete holdout. Blocking when the
+  // caller supplied a legacy selector; when none was supplied the comparison
+  // is unavailable and a canary is not permitted.
+  const legacyAvailable = result.byPolicy.legacy_a3m?.available === true;
+  const liftLegacy = hybridComparisonLegacy?.lift ?? null;
+  const liftLegacyCi = hybridComparisonLegacy?.liftConfidence ?? null;
+  add({
+    name: 'lift_vs_legacy_a3m_full_workload',
+    available: legacyAvailable && liftLegacy != null && liftLegacyCi != null,
+    actual: liftLegacy,
+    threshold: gates.minLiftOverGlobalBaseline,
+    passed:
+      legacyAvailable &&
+      liftLegacyCi != null &&
+      liftLegacyCi.lo > gates.minLiftOverGlobalBaseline,
+    ci: liftLegacyCi
+      ? { lo: liftLegacyCi.lo, hi: liftLegacyCi.hi, confidence: liftLegacyCi.confidence }
+      : null,
+    note: !legacyAvailable
+      ? 'no legacy selector was supplied; the production comparator was not evaluated'
+      : `full-workload comparison over ${hybridComparisonLegacy?.tasks ?? 0} task(s) ` +
+        '(memory policy including fallbacks against the legacy selector on the same tasks)' +
+        (liftLegacyCi ? `; 95% CI [${liftLegacyCi.lo.toFixed(4)}, ${liftLegacyCi.hi.toFixed(4)}]` : ''),
+  });
+
+  // Cost per verified success, on the same task subset and the same candidate
+  // decisions as the lift comparison above.
+  const hCost = hybridComparisonGlobal?.policyCostPerVerifiedSuccessUsd ?? null;
+  const gCost = hybridComparisonGlobal?.baselineCostPerVerifiedSuccessUsd ?? null;
   const costRatio = hCost != null && gCost != null && gCost > 0 ? hCost / gCost : null;
   add({
     name: 'cost_per_verified_success_ratio_vs_global_baseline',
@@ -638,30 +764,48 @@ export function evaluateTournamentGates(
     actual: costRatio,
     threshold: gates.maxCostPerVerifiedSuccessRatioVsGlobalBaseline,
     passed: costRatio != null && costRatio <= gates.maxCostPerVerifiedSuccessRatioVsGlobalBaseline,
+    note: hybridComparisonGlobal
+      ? `same-task comparison over ${hybridComparisonGlobal.tasks} selected task(s)`
+      : 'no same-task comparison was possible',
   });
 
-  const oRate = oracle?.verifiedSuccessRate ?? null;
-  const oracleGap = oRate != null && hRate != null ? oRate - hRate : null;
+  // Oracle gap: both sides measured on the same tasks. The oracle is the best
+  // observed candidate per task; the memory side is the full workload
+  // (including fallbacks) over exactly the tasks where the oracle was
+  // observed.
+  const oracleGap = result.oracleGapOnMatchedTasks ?? null;
   add({
     name: 'oracle_gap',
     available: oracleGap != null,
     actual: oracleGap,
     threshold: gates.maxOracleGap,
     passed: oracleGap != null && oracleGap <= gates.maxOracleGap,
+    note: 'oracle and memory measured on the same observed task set',
   });
 
   const insufficient =
     result.holdoutIds.length < gates.minHoldoutTasks ||
-    hRate == null ||
-    !histAvailable ||
+    hybridSelectedRate == null ||
+    uniqueSelectedTasks < gates.minSelectedTasks ||
+    selectionCoverage == null ||
+    selectionCoverage < gates.minSelectedTaskCoverage ||
     liftGlobal == null ||
-    liftHistorical == null;
-  const passed = !insufficient && criteria.every((c) => c.passed);
+    liftGlobalCi == null;
+  // An unavailable criterion does not fail the verdict on its own: the
+  // primary comparison's absence is handled by the insufficient-evidence
+  // rule below, and the production comparator's absence is handled by the
+  // canary rule. A criterion that IS available and below threshold fails.
+  const passed = !insufficient && criteria.every((c) => !c.blocking || !c.available || c.passed);
+  // A canary additionally requires the production comparator to have been
+  // evaluated and to have passed.
+  const legacyBlocking = criteria.find((c) => c.name === 'lift_vs_legacy_a3m_full_workload');
+  const legacyEvaluatedAndPassed =
+    !!legacyBlocking && legacyBlocking.available && legacyBlocking.passed;
   return {
     passed,
     verdict: insufficient ? 'insufficient_evidence' : passed ? 'pass' : 'fail',
     criteria,
-    canaryAllowed: passed,
+    canaryAllowed: passed && legacyEvaluatedAndPassed,
     activationAllowed: false,
     rollbackPlan:
       'Set A3M_DECISION_ENGINE=legacy (default) and A3M_MEMORY_ENABLED=0; memory/shadow modes only record and always return the legacy decision.',
@@ -808,6 +952,9 @@ export async function runModelTournament(
       if (choice.candidateId) metrics.selectionCounts[choice.candidateId] =
         (metrics.selectionCounts[choice.candidateId] ?? 0) + 1;
       const summary: TaskOutcomeSummary = { successes: 0, failures: 0, costUsd: 0, backoff: isBackoff };
+      // Unique decided tasks: repeated trials of the same task must not
+      // inflate the count of tasks the policy actually decided.
+      if (!isBackoff && choice.candidateId) metrics.uniqueSelectedTasks++;
       for (let repeat = 0; repeat < repeats; repeat++) {
         metrics.trials++;
         if (!isBackoff) metrics.selectedTrials++;
@@ -833,6 +980,11 @@ export async function runModelTournament(
           else metrics.selectedVerifiedFailures++;
           metrics.selectedTotalCostUsd += o.cost;
         }
+      }
+      // Counted once per decided task that produced at least one verified
+      // outcome, regardless of how many repeats it had.
+      if (!isBackoff && choice.candidateId && summary.successes + summary.failures > 0) {
+        metrics.uniqueSelectedTasksWithVerifiedOutcome++;
       }
       perTask.set(task.taskId, summary);
     }
@@ -917,9 +1069,10 @@ export async function runModelTournament(
   // Same-task comparisons, restricted to the tasks where the policy itself
   // made the choice. Without this, a policy that always backs off inherits
   // the baseline's score and the gate cannot tell the difference.
-  const compareOnSelectedTasks = (
+  const compareTasks = (
     policy: TournamentPolicyName,
-    baseline: TournamentPolicyName
+    baseline: TournamentPolicyName,
+    options: { selectedOnly: boolean }
   ): PolicySubsetComparison | null => {
     const policyTasks = perTaskByPolicy.get(policy);
     const baselineTasks = perTaskByPolicy.get(baseline);
@@ -934,7 +1087,9 @@ export async function runModelTournament(
     const policyRates: number[] = [];
     const baselineRates: number[] = [];
     for (const [taskId, p] of policyTasks) {
-      if (p.backoff) continue;
+      // selectedOnly: efficacy on the tasks the policy decided itself.
+      // full workload: total policy impact, including fallback decisions.
+      if (options.selectedOnly && p.backoff) continue;
       if (p.successes + p.failures === 0) continue;
       const b = baselineTasks.get(taskId);
       if (!b || b.successes + b.failures === 0) continue;
@@ -980,13 +1135,54 @@ export async function runModelTournament(
   };
 
   for (const policy of ['structured_memory', 'hybrid_memory'] as const) {
-    byPolicy[policy].comparisonVsGlobalBaseline = compareOnSelectedTasks(policy, 'global_baseline');
-    byPolicy[policy].comparisonVsHistoricalModel = compareOnSelectedTasks(policy, 'historical_model');
+    byPolicy[policy].comparisonVsGlobalBaseline = compareTasks(policy, 'global_baseline', {
+      selectedOnly: true,
+    });
+    byPolicy[policy].comparisonVsHistoricalModel = compareTasks(policy, 'historical_model', {
+      selectedOnly: true,
+    });
+    // Total policy impact: the memory policy including its fallbacks, against
+    // the production selector over exactly the same complete holdout.
+    byPolicy[policy].comparisonVsLegacyFullWorkload = compareTasks(policy, 'legacy_a3m', {
+      selectedOnly: false,
+    });
+  }
+
+  // Oracle gap on the same observed task set as the memory policy. Both sides
+  // must be measured on the same tasks, otherwise the gap compares different
+  // denominators.
+  const oracleTasks = perTaskByPolicy.get('oracle');
+  const hybridTasks = perTaskByPolicy.get('hybrid_memory');
+  let oracleGapOnMatchedTasks: number | null = null;
+  if (oracleTasks && hybridTasks) {
+    let oracleSuccesses = 0;
+    let oracleFailures = 0;
+    let hybridSuccesses = 0;
+    let hybridFailures = 0;
+    for (const [taskId, o] of oracleTasks) {
+      if (o.successes + o.failures === 0) continue;
+      const h = hybridTasks.get(taskId);
+      if (!h || h.successes + h.failures === 0) continue;
+      oracleSuccesses += o.successes;
+      oracleFailures += o.failures;
+      hybridSuccesses += h.successes;
+      hybridFailures += h.failures;
+    }
+    const oracleDenom = oracleSuccesses + oracleFailures;
+    const hybridDenom = hybridSuccesses + hybridFailures;
+    if (oracleDenom > 0 && hybridDenom > 0) {
+      oracleGapOnMatchedTasks =
+        oracleSuccesses / oracleDenom - hybridSuccesses / hybridDenom;
+    }
   }
 
   const policies = TOURNAMENT_POLICIES.map((p) => byPolicy[p]);
   const gates = evaluateTournamentGates(
-    { holdoutIds: split.holdoutIds, byPolicy },
+    {
+      holdoutIds: split.holdoutIds,
+      byPolicy,
+      oracleGapOnMatchedTasks,
+    },
     input.gates ?? DEFAULT_TOURNAMENT_GATES
   );
 

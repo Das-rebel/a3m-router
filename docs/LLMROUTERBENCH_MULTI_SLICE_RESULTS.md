@@ -191,6 +191,51 @@ Two further honest caveats:
   a time-restricted per-task oracle that reaches ~1.0000 by construction, so it is not a target
   that a router can beat; it is there to distinguish "no evidence yet" from "no improvement".
 
+## Recombining the same slices is not evidence
+
+The heterogeneous pools above are recombinations of the same five slices. To test whether the
+lift survives that, **all 26 pool compositions of size >= 2** were swept at two split seeds
+(13 and 42), each with its paired interval.
+
+| Seed | Compositions separating from zero |
+|---|---|
+| 13 | 8 of 26 (7 positive, 1 negative) |
+| 42 | 8 of 26 (4 positive, 4 negative) |
+
+The excess over chance is real — 8 of 26 at a nominal 5% false-positive rate would be about 1.3
+expected, and the binomial tail for >= 8 is roughly 3e-5 — but **the results do not replicate**:
+only **2 of 26 compositions separated from zero with the same sign in both seeds**
+(`bbh+gpqa`, significantly *negative*; `aime+humaneval`, significantly positive on the smallest
+pool, 224 tasks). Three compositions flipped sign between seeds, and the large pools — the
+representative ones — were mostly "significant in one seed only" or "not significant in either".
+
+The honest reading: some compositions carry a real effect, but it does not generalise to other
+compositions or to another split. The previously reported five-slice result is one draw from that
+distribution, and its interval already said so.
+
+**Consequence for future work:** stop recombining the same five slices. Use an independent
+workload or a genuinely untouched evaluation set, register one primary composition before
+looking at its outcomes, and keep every other analysis exploratory.
+
+## Verdicts under the corrected gate
+
+With the gate semantics fixed in ADR-003 (confidence-aware lift, selected-only measurement with
+coverage requirements, the historical baseline demoted to a diagnostic, and the production
+comparator required for a canary), the same runs now report:
+
+| Corpus | verdict | why |
+|---|---|---|
+| `aime/hybrid` | fail | the lift interval does not clear the threshold |
+| `bbh/test` | fail | lift -0.0046, interval crosses zero |
+| `gpqa/test` | fail | lift -0.0625, interval crosses zero |
+| `emorynlp/test` | **insufficient_evidence** | the policy decided 0 of 279 tasks (coverage 0%) |
+| mixed, all five slices | fail | lift +0.0184, interval [-0.0103, 0.0460] crosses zero |
+| mixed, four slices | pass | lift +0.0213, interval [0.0047, 0.0367] clears it |
+
+The `mixed, four slices` pass does **not** authorise a canary: `canaryAllowed` is false because
+the production comparator (the legacy A3M selector) was never evaluated in these offline runs.
+`activationAllowed` is false in every case.
+
 ## What this means for the V4 thesis
 
 The evidence-based statement is now three-sided, and deliberately conservative:
