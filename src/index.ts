@@ -371,6 +371,72 @@ export type {
 } from './benchmark/modelTournament';
 
 export {
+  WORKLOAD_CONTRACT_SCHEMA_VERSION,
+  WORKLOAD_VERIFICATION_SCHEMA_VERSION,
+  WORKLOAD_PROFILE_VERSION,
+  WORKLOAD_PROFILES,
+  WORKLOAD_CRITERION_KINDS,
+  CODING_WORKLOAD_CRITERIA,
+  STRUCTURED_TOOL_WORKLOAD_CRITERIA,
+  CODING_WORKLOAD_CONTRACT,
+  STRUCTURED_TOOL_WORKLOAD_CONTRACT,
+  defaultContractForProfile,
+  validateTaskOutcomeContract,
+  evaluateWorkloadContract,
+  validateWorkloadVerification,
+  describeTaskOutcomeContract,
+} from './evaluation/workloadContract';
+export type {
+  WorkloadProfileId,
+  WorkloadCriterionKind,
+  TaskOutcomeCriterion,
+  TaskVerifierIdentity,
+  TaskOutcomeContract,
+  WorkloadCriterionResult,
+  WorkloadVerification,
+} from './evaluation/workloadContract';
+
+export {
+  WORKLOAD_EVIDENCE_SCHEMA_VERSION,
+  RAW_CONTENT_FIELDS,
+  validateWorkloadEvidenceRecord,
+  replayWorkloadRecord,
+  auditWorkloadLedger,
+  WorkloadEvidenceLedger,
+} from './learning/workloadLedger';
+export type {
+  WorkloadEvidenceCost,
+  WorkloadEvidenceRecord,
+  WorkloadLedgerAudit,
+  WorkloadEvidenceExport,
+  WorkloadEvidenceLedgerOptions,
+} from './learning/workloadLedger';
+
+export {
+  WORKLOAD_EVALUATION_SCHEMA_VERSION,
+  WORKLOAD_BOOTSTRAP_SEED,
+  WORKLOAD_BOOTSTRAP_SAMPLES,
+  WORKLOAD_EVAL_POLICIES,
+  DEFAULT_WORKLOAD_PREREGISTRATION,
+  evaluateWorkload,
+  evaluateWorkloadGates,
+  estimateWorkloadCost,
+} from './benchmark/workloadEvaluation';
+export type {
+  WorkloadTaskSpec,
+  WorkloadCandidateOutcome,
+  WorkloadPreregistration,
+  WorkloadLiftComparison,
+  WorkloadPolicyMetrics,
+  WorkloadGateCriterion,
+  WorkloadGateResult,
+  WorkloadEvaluationResult,
+  WorkloadEvaluationInput,
+  WorkloadGateInput,
+  WorkloadEvalPolicy,
+} from './benchmark/workloadEvaluation';
+
+export {
   CORPUS_TOURNAMENT_SCHEMA_VERSION,
   bundleTournamentFromCorpus,
   parseCorpusModelKey,

@@ -42,6 +42,35 @@
   Recombining the same five slices is not evidence; the next confirmation needs an independent
   workload and a pre-registered primary composition.
 
+### Added (verified workload evaluation track, ADR-009)
+- `src/evaluation/workloadContract.ts`: task outcome contract abstraction with two
+  profiles — `coding` (build, tests, independent acceptance, no regression;
+  verified property `build_and_tests_pass`) and `structured_tool` (tool selection,
+  argument schema validity, tool execution, postconditions; verified property
+  `tool_call_schema_and_postconditions`).
+  - Outcomes are derived from criteria: any required criterion failed -> `failure`;
+    all required passed -> `success`; otherwise `unverified` (missing is never a pass
+    and never a failure).
+  - Verifier identity and version are recorded and validated; a verification for a
+    different contract id, verifier id/version or verified property is rejected.
+  - An LLM judge is never ground truth by default (`allowLlmJudge: false`).
+- `src/learning/workloadLedger.ts`: `WorkloadEvidenceLedger` with per-attempt records
+  (provider, model, version + version source, transport, usability, task outcome,
+  verification, cost, retries, latency, time-to-success). Raw prompt/completion fields
+  are rejected by default; supports JSONL persistence, customer-controlled export and
+  deletion, `replayWorkloadRecord` and `auditWorkloadLedger`.
+- `src/benchmark/workloadEvaluation.ts`: `evaluateWorkload()` compares legacy A3M,
+  best fixed model, memory challenger (selected-only), memory-plus-fallback and oracle
+  on a locked seeded holdout with paired bootstrap intervals and pre-registered
+  thresholds (`WorkloadPreregistration`). Unverified outcomes are excluded from the
+  verified-success denominator; transport failures are never task failures.
+  `activationAllowed` is always false and a canary requires the production comparator.
+  `estimateWorkloadCost()` reports expected spend before any inference.
+- 58 new tests across `tests/evaluation/workloadContract.test.ts`,
+  `tests/learning/workloadLedger.test.ts` and
+  `tests/benchmark/workloadEvaluation.test.ts`.
+- `docs/WORKLOAD_EVALUATION.md` and `docs/decisions/ADR-009-verified-workload-evaluation.md`.
+
 ### Added (model-version provenance, ADR-008)
 - `src/identity/modelVersionProvenance.ts`: resolves a candidate's model version and
   its provenance with four explicit classes — `exact_version` (provider metadata, an immutable
