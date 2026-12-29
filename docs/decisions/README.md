@@ -17,6 +17,7 @@ names the artifact that justifies it.
 | [ADR-004](ADR-004-fingerprint-is-request-identity.md) | The request fingerprint is the request identity | Accepted | 2026-12-28 | informs ADR-001, informs ADR-002 |
 | [ADR-005](ADR-005-objective-must-match-gate.md) | A router's selection objective must match the criterion it is judged by | Accepted | 2026-12-28 | informs ADR-001, informs ADR-003 |
 | [ADR-006](ADR-006-release-publishing-pipeline.md) | Publish from CI on Node 22 with a re-triggerable workflow | Accepted | 2026-12-28 | none (operational) |
+| [ADR-007](ADR-007-rollout-gate-contract.md) | The rollout gate requires an interval, a real selection, and the production comparator | Accepted | 2026-12-28 | informs ADR-001, ADR-002, ADR-003, ADR-005 |
 
 ## Graph shape
 
@@ -56,6 +57,7 @@ measured; none are projected.
 | The oracle gap compared the oracle's full-holdout rate against the memory policy's selected-only rate — different denominators | `src/benchmark/modelTournament.ts` | ADR-003 |
 | The production comparator (the legacy A3M selector) was never evaluated in the offline runs, so `legacy_a3m` was unavailable | `docs/LLMROUTERBENCH_ADAPTER.md` | ADR-003 |
 | Recombining the same five slices is not evidence: across 26 pool compositions and two seeds only 2 separated from zero with the same sign | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (composition sweep) | ADR-002 |
+| A policy that backed off on every holdout task could still present a score; repeated trials could inflate "tasks decided"; selected-only efficacy and full-workload impact were conflated | `src/benchmark/modelTournament.ts`, `test/modelTournament.test.ts` | ADR-007 |
 
 ## What the graph does not yet contain
 

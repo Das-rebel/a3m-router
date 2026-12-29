@@ -135,6 +135,18 @@ A positive point estimate whose interval crosses the threshold does **not** pass
 interval yields `insufficient_evidence`. A canary additionally requires the production comparator
 to have been evaluated and to have passed.
 
+### Two evaluation perspectives
+
+- **Selected-only efficacy** — `hybrid_memory` measured on the tasks it decided, versus
+  `global_baseline` on the same tasks. `fallbackRate` and `selectionCoverage` describe how much
+  of the holdout that actually is.
+- **Total policy impact** — `memory_plus_fallback` (the memory policy including its fallbacks,
+  so `selectionCoverage = 1`, `fallbackRate = 0`) versus `legacy_a3m` over the complete holdout.
+  This is the policy a rollout would actually install.
+
+Both report verified success, cost per verified success, total cost, fallback rate, selection
+coverage and a paired confidence interval. See ADR-007 for the full contract.
+
 ## Heterogeneous pools (combining slices)
 
 A single slice of one dataset is a homogeneous corpus: every task shares a structural key

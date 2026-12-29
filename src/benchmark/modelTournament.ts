@@ -51,6 +51,13 @@ export const TOURNAMENT_POLICIES = [
   'legacy_a3m',
   'structured_memory',
   'hybrid_memory',
+  /**
+   * The memory policy evaluated over the complete holdout, including the
+   * tasks where it fell back. This is the policy a rollout would actually
+   * install, so it is reported separately from the selected-only efficacy of
+   * the memory policy itself.
+   */
+  'memory_plus_fallback',
   'oracle',
 ] as const;
 export type TournamentPolicyName = (typeof TOURNAMENT_POLICIES)[number];
@@ -271,6 +278,11 @@ export interface TournamentPolicyMetrics {
   totalCostUsd: number;
   costPerVerifiedSuccessUsd: number | null;
   backoffTrials: number;
+  /**
+   * Fraction of trials the policy fell back to another policy's choice. A
+   * policy that always backs off has a fallback rate of 1 and decides nothing.
+   */
+  fallbackRate: number | null;
   selectionCounts: Record<string, number>;
   /**
    * Trials where the policy itself chose the candidate, excluding backoff
@@ -565,6 +577,7 @@ function emptyMetrics(policy: TournamentPolicyName, available = true): Tournamen
     totalCostUsd: 0,
     costPerVerifiedSuccessUsd: null,
     backoffTrials: 0,
+    fallbackRate: null,
     selectionCounts: {},
     selectedTrials: 0,
     selectedVerifiedSuccesses: 0,
@@ -593,6 +606,7 @@ function finalizeMetrics(m: TournamentPolicyMetrics): TournamentPolicyMetrics {
       m.selectedVerifiedSuccesses > 0 ? m.selectedTotalCostUsd / m.selectedVerifiedSuccesses : null,
     // Coverage against the complete holdout, not against the trial count.
     selectionCoverage: m.tasks > 0 ? m.uniqueSelectedTasks / m.tasks : null,
+    fallbackRate: m.trials > 0 ? m.backoffTrials / m.trials : null,
   };
 }
 
@@ -1031,6 +1045,10 @@ export async function runModelTournament(
     }),
     structured_memory: evaluateChooser('structured_memory', memoryChoose('structured_memory')),
     hybrid_memory: evaluateChooser('hybrid_memory', memoryChoose('hybrid_memory')),
+    // The memory policy including its fallbacks: it always produces a
+    // decision, so every task counts as decided. Reported separately from the
+    // selected-only efficacy of the memory policy itself.
+    memory_plus_fallback: emptyMetrics('memory_plus_fallback'),
     oracle: evaluateChooser('oracle', (task) => {
       // Best observed candidate for THIS task across repeats (reference only).
       let best: { id: string; rate: number; cost: number } | null = null;
@@ -1146,6 +1164,32 @@ export async function runModelTournament(
     byPolicy[policy].comparisonVsLegacyFullWorkload = compareTasks(policy, 'legacy_a3m', {
       selectedOnly: false,
     });
+  }
+
+  // The memory-plus-fallback policy is the hybrid memory policy measured over
+  // the complete holdout: it decides every task (falling back where it
+  // cannot), so it has no fallback rate of its own and full task coverage.
+  {
+    const memory = byPolicy.hybrid_memory;
+    const full = {
+      ...memory,
+      policy: 'memory_plus_fallback' as TournamentPolicyName,
+      backoffTrials: 0,
+      fallbackRate: 0,
+      selectedTrials: memory.trials,
+      selectedVerifiedSuccesses: memory.verifiedSuccesses,
+      selectedVerifiedFailures: memory.verifiedFailures,
+      selectedVerifiedSuccessRate: memory.verifiedSuccessRate,
+      selectedTotalCostUsd: memory.totalCostUsd,
+      selectedCostPerVerifiedSuccessUsd: memory.costPerVerifiedSuccessUsd,
+      uniqueSelectedTasks: memory.tasks,
+      uniqueSelectedTasksWithVerifiedOutcome: memory.observedTrials,
+      selectionCoverage: memory.tasks > 0 ? 1 : null,
+      comparisonVsGlobalBaseline: null,
+      comparisonVsHistoricalModel: null,
+      comparisonVsLegacyFullWorkload: null,
+    };
+    byPolicy.memory_plus_fallback = full;
   }
 
   // Oracle gap on the same observed task set as the memory policy. Both sides

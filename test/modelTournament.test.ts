@@ -372,6 +372,17 @@ describe('all-candidate tournament execution', () => {
     );
     expect(criterion?.available).toBe(true);
     expect(criterion?.note).toMatch(/full-workload comparison/);
+
+    // The full policy (memory plus fallback) is reported over the complete
+    // holdout: it decides every task and has no fallback rate of its own.
+    const full = result.byPolicy.memory_plus_fallback;
+    expect(full.selectionCoverage).toBe(1);
+    expect(full.fallbackRate).toBe(0);
+    expect(full.trials).toBe(hybrid.trials);
+    expect(full.verifiedSuccesses).toBe(hybrid.verifiedSuccesses);
+    expect(full.totalCostUsd).toBeCloseTo(hybrid.totalCostUsd, 10);
+    // The efficacy diagnostic is smaller than or equal to the full workload.
+    expect(hybrid.uniqueSelectedTasks).toBeLessThanOrEqual(full.tasks);
   });
 
   it('is deterministic for deterministic executors', async () => {
@@ -481,6 +492,7 @@ describe('tournament gates', () => {
       totalCostUsd: cost * 30,
       costPerVerifiedSuccessUsd: cost,
       backoffTrials: overrides.backoffTrials ?? 0,
+      fallbackRate: (overrides.backoffTrials ?? 0) / 30,
       selectionCounts: {},
       selectedTrials: overrides.selectedTrials ?? 30,
       selectedVerifiedSuccesses: successes,
@@ -702,6 +714,38 @@ describe('tournament gates', () => {
     expect(result.passed).toBe(false);
     expect(result.verdict).not.toBe('pass');
     expect(result.canaryAllowed).toBe(false);
+  });
+
+  it('does not let a backoff-only policy pass when every trial fell back', () => {
+    // Fallback rate is 1, so the policy decided nothing at all. Even with
+    // perfect fallback outcomes it must not pass.
+    const result = evaluateTournamentGates(
+      resultWith(0.7, 0.02, {
+        hybridOverrides: {
+          selectedTrials: 0,
+          uniqueSelectedTasks: 0,
+          uniqueSelectedTasksWithVerifiedOutcome: 0,
+          selectionCoverage: 0,
+          selectedVerifiedSuccessRate: null,
+          verifiedSuccessRate: 1.0,
+          backoffTrials: 30,
+        },
+      })
+    );
+    const coverage = result.criteria.find((c) => c.name === 'memory_selection_coverage');
+    expect(coverage?.passed).toBe(false);
+    expect(result.verdict).toBe('insufficient_evidence');
+    expect(result.passed).toBe(false);
+  });
+
+  it('reports the fallback rate separately from the selected-only rate', () => {
+    const base = resultWith(0.7, 0.02, {
+      hybridOverrides: { backoffTrials: 15 },
+    });
+    // The hybrid policy decided half the trials, so its fallback rate is 0.5,
+    // while the selected-only rate is whatever it achieved on the other half.
+    expect(base.byPolicy.hybrid_memory.fallbackRate).toBeCloseTo(0.5, 10);
+    expect(base.byPolicy.hybrid_memory.selectedVerifiedSuccessRate).toBeCloseTo(0.7, 10);
   });
 
   it('does not let a tiny selected subset pass by exploiting selection bias', () => {
