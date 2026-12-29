@@ -23,6 +23,17 @@ verifier provenance beyond a free-form id.
 
 ## Decision
 
+0. **A verifier identity string is not evidence that a verifier ran.** A
+   verified outcome must come from a signed verifier receipt issued by the
+   trusted coding verifier runner (`runCodingVerifier`), which actually executes
+   the declared build, test, acceptance and regression commands (via argv, no
+   shell), hashes the named test artifacts, records environment identity and
+   signs the payload with HMAC-SHA256. The receipt binds task and candidate
+   identity, repository base and result commit SHA, verifier id/version, command
+   argv and exit codes, environment, artifact digests and timestamp. Forged,
+   incomplete, mismatched and modified receipts are rejected. The evaluator
+   consumes only authenticated records: caller-supplied outcome labels are not
+   accepted, and a rejected record can never enter the training episodes.
 1. **A task outcome contract is the unit of truth.** Each contract declares the
    workload profile (`coding` or `structured_tool`), the verifier identity and
    version, the exact `verifiedProperty` being tested, and the required
@@ -49,6 +60,17 @@ verifier provenance beyond a free-form id.
    paired bootstrap intervals and pre-registered thresholds.
 9. **No paid inference** is run by the contract or harness. A cost estimate
    (`estimateWorkloadCost`) must be produced and approved first.
+10. **The first pilot is coding only.** Records for other profiles are rejected
+    by the evaluator.
+11. **Pre-registration is mandatory and hashed.** There is no default
+    pre-registration: criteria need a real registration timestamp and a persisted
+    SHA-256 hash, or the gate returns `insufficient_evidence`.
+12. **Cost is session-aware and missing telemetry is `null`, never zero.**
+    Cache-read/write tokens, cache misses, cold-cache rebuilds, model changes
+    within a session, retries, fallbacks and time-to-success are recorded. If
+    any observed trial lacks cost, `costMeasurementComplete` is false and the
+    cost gate is `insufficient_evidence` rather than a spuriously perfect
+    ratio.
 
 ## Consequences
 

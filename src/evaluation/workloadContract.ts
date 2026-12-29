@@ -96,7 +96,25 @@ export interface WorkloadVerification {
   evidence?: string;
   timestamp: string;
   llmJudgeUsed?: boolean;
+  /** Confidence reported by an external verifier, 0..1 (optional). */
+  verifierConfidence?: number;
+  /**
+   * Id of the signed verifier receipt this verification was derived from.
+   * Required for any verified (non-`unverified`) outcome.
+   */
+  receiptId?: string;
+  /**
+   * SHA-256 digest of the signed verifier receipt. Binds the verification to
+   * the exact receipt that was signed.
+   */
+  receiptDigest?: string;
 }
+
+/**
+ * The first pilot is coding only. Records for other profiles are rejected by the
+ * workload evaluator rather than silently evaluated.
+ */
+export const PILOT_PROFILES: readonly WorkloadProfileId[] = ['coding'] as const;
 
 // ============================================================
 // Built-in profiles
@@ -377,6 +395,24 @@ export function validateWorkloadVerification(
   if (!isIsoTimestamp(v.timestamp)) errors.push('timestamp');
   if (v.llmJudgeUsed === true && !contract.allowLlmJudge) {
     errors.push('llmJudgeUsed (contract forbids an LLM judge)');
+  }
+  if (
+    v.verifierConfidence !== undefined &&
+    (typeof v.verifierConfidence !== 'number' ||
+      !Number.isFinite(v.verifierConfidence) ||
+      v.verifierConfidence < 0 ||
+      v.verifierConfidence > 1)
+  ) {
+    errors.push('verifierConfidence (must be a number in [0, 1])');
+  }
+  if (v.receiptId !== undefined && (typeof v.receiptId !== 'string' || v.receiptId.trim() === '')) {
+    errors.push('receiptId (must be a non-empty string when present)');
+  }
+  if (
+    v.receiptDigest !== undefined &&
+    (typeof v.receiptDigest !== 'string' || !/^[0-9a-f]{64}$/.test(v.receiptDigest))
+  ) {
+    errors.push('receiptDigest (must be a 64-char lowercase hex SHA-256 when present)');
   }
 
   const declared = new Map(contract.criteria.map((c) => [c.id, c]));

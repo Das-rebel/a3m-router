@@ -1,9 +1,9 @@
 /**
- * Verified workload evaluation harness (V4 PR 3).
+ * Verified coding-workload evaluation harness (A3M coding pilot).
  *
- * Evaluates routing policies on a real customer-workload evidence set, where
- * "success" means an independent verifier proved the task was solved (see
- * `workloadContract.ts`), not that the model produced text.
+ * Evaluates routing policies on audited, receipt-backed workload evidence.
+ * "Success" means an independent trusted verifier actually ran the declared
+ * build, tests, acceptance and regression checks and signed a receipt.
  *
  * Policies compared, on the SAME locked holdout and the SAME candidate pool:
  *   - `legacy_a3m`            the production selector (supplied by the caller)
@@ -14,14 +14,17 @@
  *                               (the policy a rollout would install)
  *   - `oracle`                diagnostic upper bound, never a deployable policy
  *
- * Honesty rules:
- *   - Transport, response usability and task outcome stay separate. A
- *     transport failure is NOT a task failure; it is unverified.
- *   - Unverified outcomes are excluded from the verified-success denominator.
- *   - Holdout outcomes are never shown to any policy.
- *   - Every lift carries a seeded paired bootstrap interval.
- *   - Primary success and cost criteria are PRE-REGISTERED before the
- *     holdout is looked at; the gate reads them from the preregistration.
+ * Trust boundary:
+ *   - The evaluator consumes evidence records, never caller-supplied outcome
+ *     labels. Every record is validated and its verifier receipt authenticated
+ *     against the verifier secret before it can influence anything.
+ *   - A record cannot reach the training episodes unless its receipt verifies.
+ *   - Transport, usability and task outcome stay separate; unverified outcomes
+ *     are excluded from the verified-success denominator, and a missing cost is
+ *     reported as unavailable rather than treated as zero.
+ *   - The primary success and cost criteria are PRE-REGISTERED, with a real
+ *     registration timestamp and a persisted hash. Missing or invalid
+ *     pre-registration yields `insufficient_evidence`.
  */
 
 import { bootstrapPairedCI } from '../evaluation/bootstrap';
@@ -35,13 +38,25 @@ import {
 } from '../learning/episodeStore';
 import { selectWithMemoryChallenger } from '../learning/memoryChallenger';
 import { candidateIdentity } from '../identity/candidateIdentity';
-import type { ModelVersionSource } from '../identity/modelVersionProvenance';
-import type { TaskOutcome } from '../evaluation/outcomeEvaluator';
+import { sha256Hex, canonicalJson } from '../evaluation/verifierReceipt';
+import {
+  CODING_WORKLOAD_CONTRACT,
+  PILOT_PROFILES,
+  STRUCTURED_TOOL_WORKLOAD_CONTRACT,
+  type TaskOutcomeContract,
+} from '../evaluation/workloadContract';
+import {
+  validateWorkloadEvidenceRecord,
+  type WorkloadEvidenceRecord,
+} from '../learning/workloadLedger';
 import { splitTournamentHoldout } from './modelTournament';
 
 export const WORKLOAD_EVALUATION_SCHEMA_VERSION = 'workload-evaluation-v1';
 export const WORKLOAD_BOOTSTRAP_SEED = 1337;
 export const WORKLOAD_BOOTSTRAP_SAMPLES = 2000;
+
+/** Pre-registration timestamps must be real, not the epoch placeholder. */
+export const WORKLOAD_PREREGISTRATION_MIN_TIMESTAMP_MS = Date.parse('2000-01-01T00:00:00.000Z');
 
 export const WORKLOAD_EVAL_POLICIES = [
   'legacy_a3m',
@@ -61,19 +76,9 @@ export interface WorkloadTaskSpec {
   legacyChoice?: string | null;
 }
 
-export interface WorkloadCandidateOutcome {
-  taskId: string;
-  provider: string;
-  model: string;
-  modelVersion: string;
-  modelVersionSource?: ModelVersionSource;
-  /** Verified task outcome; null/undefined means not measured (unknown, not failure). */
-  taskOutcome: TaskOutcome | null;
-  costUsd?: number | null;
-}
-
 /**
- * Pre-registered acceptance criteria. Written before the holdout is examined.
+ * Pre-registered acceptance criteria. Written before the holdout is examined,
+ * with a real registration timestamp and a persisted hash.
  */
 export interface WorkloadPreregistration {
   /** Which comparison is the primary success criterion. */
@@ -86,20 +91,114 @@ export interface WorkloadPreregistration {
   minPrimaryLiftLowerBound: number;
   /** Minimum holdout size. */
   minHoldoutTasks: number;
-  /** When and by whom the criteria were registered. */
+  /** When the criteria were registered (ISO-8601). */
   registeredAt: string;
   registeredBy?: string;
+  /** SHA-256 hash of the pre-registration payload. */
+  hash: string;
 }
 
-export const DEFAULT_WORKLOAD_PREREGISTRATION: WorkloadPreregistration = {
-  primarySuccessMetric: 'lift_over_best_fixed_model',
-  minPrimaryLift: 0,
-  minPrimaryLiftLowerBound: 0,
-  maxCostRatioVsBestFixedModel: 1.25,
-  minHoldoutTasks: 20,
-  registeredAt: '1970-01-01T00:00:00.000Z',
-  registeredBy: 'default',
+export type WorkloadPreregistrationInput = Omit<WorkloadPreregistration, 'hash' | 'registeredAt'> & {
+  registeredAt?: string;
 };
+
+const PREREGISTRATION_HASHED_FIELDS = [
+  'primarySuccessMetric',
+  'minPrimaryLift',
+  'minPrimaryLiftLowerBound',
+  'maxCostRatioVsBestFixedModel',
+  'minHoldoutTasks',
+  'registeredAt',
+  'registeredBy',
+] as const;
+
+function preregistrationPayload(p: Omit<WorkloadPreregistration, 'hash'>): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const key of PREREGISTRATION_HASHED_FIELDS) {
+    const v = (p as Record<string, unknown>)[key];
+    payload[key] = v === undefined ? null : v;
+  }
+  return payload;
+}
+
+/** SHA-256 hash of the pre-registration payload (canonical JSON). */
+export function computeWorkloadPreregistrationHash(
+  p: Omit<WorkloadPreregistration, 'hash'> | WorkloadPreregistration
+): string {
+  const { hash: _hash, ...rest } = p as WorkloadPreregistration;
+  return sha256Hex(canonicalJson(preregistrationPayload(rest)));
+}
+
+/**
+ * Create a pre-registration with a real registration timestamp and its hash.
+ * Persist the returned object before running the evaluation.
+ */
+export function createWorkloadPreregistration(
+  input: WorkloadPreregistrationInput
+): WorkloadPreregistration {
+  const registeredAt = input.registeredAt ?? new Date().toISOString();
+  const base = {
+    primarySuccessMetric: input.primarySuccessMetric,
+    minPrimaryLift: input.minPrimaryLift,
+    minPrimaryLiftLowerBound: input.minPrimaryLiftLowerBound,
+    maxCostRatioVsBestFixedModel: input.maxCostRatioVsBestFixedModel,
+    minHoldoutTasks: input.minHoldoutTasks,
+    registeredAt,
+    ...(input.registeredBy !== undefined ? { registeredBy: input.registeredBy } : {}),
+  };
+  return { ...base, hash: computeWorkloadPreregistrationHash(base) };
+}
+
+/**
+ * Validate a pre-registration: must have a real timestamp, valid numbers and a
+ * matching persisted hash. Returns a list of problems; empty means valid.
+ */
+export function validateWorkloadPreregistration(p: unknown): string[] {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return ['<not an object>'];
+  const r = p as Record<string, unknown>;
+  const errors: string[] = [];
+
+  if (
+    r.primarySuccessMetric !== 'lift_over_best_fixed_model' &&
+    r.primarySuccessMetric !== 'lift_over_legacy_a3m'
+  ) {
+    errors.push('primarySuccessMetric');
+  }
+  for (const key of [
+    'minPrimaryLift',
+    'minPrimaryLiftLowerBound',
+    'maxCostRatioVsBestFixedModel',
+    'minHoldoutTasks',
+  ] as const) {
+    const v = r[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) errors.push(key);
+  }
+  if (typeof r.minHoldoutTasks === 'number' && r.minHoldoutTasks < 1) {
+    errors.push('minHoldoutTasks (must be >= 1)');
+  }
+
+  if (typeof r.registeredAt !== 'string' || Number.isNaN(Date.parse(r.registeredAt))) {
+    errors.push('registeredAt (must be an ISO timestamp)');
+  } else if (Date.parse(r.registeredAt) < WORKLOAD_PREREGISTRATION_MIN_TIMESTAMP_MS) {
+    errors.push('registeredAt (must be a real registration time, not the epoch placeholder)');
+  }
+
+  if (typeof r.hash !== 'string' || !/^[0-9a-f]{64}$/.test(r.hash)) {
+    errors.push('hash (must be a 64-char lowercase hex SHA-256)');
+  } else {
+    try {
+      const expected = computeWorkloadPreregistrationHash(
+        r as unknown as WorkloadPreregistration
+      );
+      if (expected !== r.hash) {
+        errors.push('hash (does not match the pre-registration payload)');
+      }
+    } catch {
+      errors.push('hash (could not be computed)');
+    }
+  }
+  return errors;
+}
 
 export interface WorkloadLiftComparison {
   tasks: number;
@@ -108,6 +207,18 @@ export interface WorkloadLiftComparison {
   lift: number | null;
   ciLo: number | null;
   ciHi: number | null;
+}
+
+export interface WorkloadCacheTelemetry {
+  /** Records among the policy's observed trials that reported cache telemetry. */
+  recordsWithTelemetry: number;
+  /** Records among the policy's observed trials that did not. */
+  recordsWithoutTelemetry: number;
+  /** Null when any observed record is missing the value — never silently zero. */
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  cacheMisses: number | null;
+  coldCacheRebuilds: number | null;
 }
 
 export interface WorkloadPolicyMetrics {
@@ -122,6 +233,16 @@ export interface WorkloadPolicyMetrics {
   verifiedSuccessRate: number | null;
   totalCostUsd: number;
   costPerVerifiedSuccessUsd: number | null;
+  /** Trials with a verified outcome whose cost is missing (treated as unavailable, not zero). */
+  missingCostTrials: number;
+  /** True when every observed trial has a cost value. */
+  costMeasurementComplete: boolean;
+  cacheTelemetry: WorkloadCacheTelemetry;
+  /** Attempts that changed model within the same session. */
+  modelChangesInSession: number;
+  /** Attempts that were a fallback to another model. */
+  fallbackUsedTrials: number;
+  meanTimeToSuccessMs: number | null;
   /** Distinct holdout tasks decided by this policy itself. */
   uniqueSelectedTasks: number;
   selectionCoverage: number | null;
@@ -156,81 +277,112 @@ export interface WorkloadEvaluationResult {
   schemaVersion: typeof WORKLOAD_EVALUATION_SCHEMA_VERSION;
   splitSeed: number;
   holdoutFraction: number;
-  preregistration: WorkloadPreregistration;
+  /** Null when no valid pre-registration was supplied. */
+  preregistration: WorkloadPreregistration | null;
   holdoutIds: string[];
   trainingIds: string[];
   candidates: string[];
+  /** Evidence records rejected by validation or receipt authentication. */
+  rejectedRecords: string[];
+  /** Duplicate (task, candidate) records that were ignored. */
+  duplicateRecords: number;
   byPolicy: Record<WorkloadEvalPolicy, WorkloadPolicyMetrics>;
   gates: WorkloadGateResult;
 }
 
 export interface WorkloadEvaluationInput {
   tasks: WorkloadTaskSpec[];
-  outcomes: WorkloadCandidateOutcome[];
+  /**
+   * Audited evidence records (from WorkloadEvidenceLedger or the LiteLLM
+   * integration). Caller-supplied success labels are not accepted.
+   */
+  evidence: WorkloadEvidenceRecord[] | { list(): WorkloadEvidenceRecord[] };
+  /** Secret used to authenticate verifier receipts. Without it, verified outcomes are rejected. */
+  receiptSecret?: string;
   candidates?: string[];
   holdoutFraction?: number;
   splitSeed?: number;
   preregistration?: WorkloadPreregistration;
   /** Legacy selector: returns a candidate id, or null when it has no choice. */
   legacySelector?: (task: WorkloadTaskSpec) => string | null;
-  /** Task signatures for training episodes. Tasks without one are skipped by memory policies. */
   nowMs?: number;
 }
 
-const candidateIdOf = (o: { provider: string; model: string; modelVersion: string }) =>
-  candidateIdentity(o.provider, o.model, o.modelVersion);
+const candidateIdOf = (r: { provider: string; model: string; modelVersion: string }) =>
+  candidateIdentity(r.provider, r.model, r.modelVersion);
 
-function outcomeToSuccess(o: TaskOutcome | null | undefined): 1 | 0 | null {
+function outcomeToSuccess(o: string | null | undefined): 1 | 0 | null {
   if (o === 'success') return 1;
   if (o === 'failure' || o === 'partial') return 0;
   // unverified / null / unknown -> excluded from the verified denominator
   return null;
 }
 
+const WORKLOAD_CONTRACTS: Map<string, TaskOutcomeContract> = new Map([
+  [CODING_WORKLOAD_CONTRACT.contractId, CODING_WORKLOAD_CONTRACT],
+  [STRUCTURED_TOOL_WORKLOAD_CONTRACT.contractId, STRUCTURED_TOOL_WORKLOAD_CONTRACT],
+]);
+
+interface EvidenceTrial {
+  success: 1 | 0 | null;
+  cost: number | null;
+  record: WorkloadEvidenceRecord;
+}
+
 function buildTrainingEpisodes(
   tasks: WorkloadTaskSpec[],
-  outcomesByTask: Map<string, WorkloadCandidateOutcome[]>,
+  recordsByTask: Map<string, WorkloadEvidenceRecord[]>,
   nowIso: string
 ): Episode[] {
   const episodes: Episode[] = [];
   for (const task of tasks) {
     if (!task.taskSignature) continue;
-    const outs = outcomesByTask.get(task.taskId) ?? [];
-    if (outs.length === 0) continue;
+    const recs = recordsByTask.get(task.taskId) ?? [];
+    if (recs.length === 0) continue;
     const requestId = `workload:${task.taskId}`;
-    const attempts: AttemptRecord[] = [];
-    outs.forEach((o, i) => {
-      const candidateId = candidateIdOf(o);
-      const success = outcomeToSuccess(o.taskOutcome);
-      attempts.push({
+    const attempts: AttemptRecord[] = recs.map((rec, i) => {
+      const candidateId = candidateIdOf(rec);
+      const success = outcomeToSuccess(rec.taskOutcome);
+      const contract = WORKLOAD_CONTRACTS.get(rec.contractId);
+      const verifierKind = (contract?.verifier.kind ?? 'deterministic') as
+        | 'deterministic'
+        | 'schema'
+        | 'exact'
+        | 'tool'
+        | 'validator'
+        | 'human'
+        | 'model';
+      return {
         schemaVersion: ATTEMPT_RECORD_SCHEMA_VERSION,
         attemptId: `${requestId}:a${i + 1}`,
         requestId,
         attemptIndex: i + 1,
-        retryCount: 0,
+        retryCount: rec.retries ?? 0,
         candidateId,
-        provider: o.provider,
-        model: o.model,
-        modelVersion: o.modelVersion,
-        ...(o.modelVersionSource ? { modelVersionSource: o.modelVersionSource } : {}),
-        fallbackUsed: false,
-        transportOutcome: success === null ? 'unknown' : 'success',
-        responseUsability: 'usable',
+        provider: rec.provider,
+        model: rec.model,
+        modelVersion: rec.modelVersion,
+        ...(rec.modelVersionSource ? { modelVersionSource: rec.modelVersionSource } : {}),
+        fallbackUsed: rec.fallbackUsed === true,
+        transportOutcome: success === null ? 'unknown' : rec.transport,
+        responseUsability: rec.responseUsability,
+        // Only receipt-authenticated records reach here, so a verification is
+        // attached only when its outcome came from a trusted verifier.
         verification:
           success === null
             ? undefined
             : {
                 outcome: success === 1 ? 'success' : 'failure',
-                verifierId: 'workload-evaluation',
-                verifierVersion: '1',
-                verifierKind: 'deterministic',
+                verifierId: rec.verification.verifierId,
+                verifierVersion: rec.verification.verifierVersion,
+                verifierKind,
                 verifierScore: success === 1 ? 1 : 0,
                 verifierReliability: 1,
               },
-        actualCost: o.costUsd ?? undefined,
-        timestamp: nowIso,
-        completedAt: nowIso,
-      });
+        actualCost: rec.cost?.actualCostUsd ?? undefined,
+        timestamp: rec.timestamp,
+        completedAt: rec.timestamp,
+      };
     });
     if (attempts.length === 0) continue;
     const request: RequestRecord = {
@@ -260,77 +412,115 @@ interface PolicyTaskChoice {
   fallback: boolean;
 }
 
-interface TaskEval {
-  success: number | null;
-  cost: number | null;
-  decided: boolean;
-}
-
-function collectTaskEvals(
-  holdoutIds: string[],
-  choiceFor: (taskId: string) => PolicyTaskChoice,
-  outcomeOf: (taskId: string, candidateId: string) => { success: 1 | 0 | null; cost: number | null }
-): Map<string, TaskEval> {
-  const out = new Map<string, TaskEval>();
-  for (const taskId of holdoutIds) {
-    const choice = choiceFor(taskId);
-    if (!choice.candidateId) {
-      out.set(taskId, { success: null, cost: null, decided: false });
-      continue;
-    }
-    const res = outcomeOf(taskId, choice.candidateId);
-    out.set(taskId, { success: res.success, cost: res.cost, decided: !choice.fallback });
-  }
-  return out;
-}
-
 function metricsFor(
   policy: WorkloadEvalPolicy,
   holdoutIds: string[],
   choiceFor: (taskId: string) => PolicyTaskChoice,
-  outcomeOf: (taskId: string, candidateId: string) => { success: 1 | 0 | null; cost: number | null },
+  outcomeOf: (taskId: string, candidateId: string) => EvidenceTrial | null,
   bestFixedId: string | null,
   legacyIdFor: (taskId: string) => string | null
 ): WorkloadPolicyMetrics {
-  const evals = collectTaskEvals(holdoutIds, choiceFor, outcomeOf);
-  let trials = 0;
   let observed = 0;
   let successes = 0;
   let failures = 0;
   let totalCost = 0;
+  let missingCostTrials = 0;
   let uniqueSelected = 0;
   let fallbackTrials = 0;
+  let fallbackUsedTrials = 0;
+  let modelChangesInSession = 0;
   const selectionCounts: Record<string, number> = {};
+  const successTimes: number[] = [];
 
+  // cache telemetry aggregation: stays available only if every observed record supplies it
+  let cacheRecordsWithTelemetry = 0;
+  let cacheRecordsWithoutTelemetry = 0;
+  let cacheReadSum = 0;
+  let cacheWriteSum = 0;
+  let cacheMissSum = 0;
+  let coldRebuildSum = 0;
+  let cacheReadComplete = true;
+  let cacheWriteComplete = true;
+  let cacheMissComplete = true;
+  let coldRebuildComplete = true;
+
+  const chosen = new Map<string, string | null>();
   for (const taskId of holdoutIds) {
-    trials++;
     const c = choiceFor(taskId);
+    chosen.set(taskId, c.candidateId);
     if (c.fallback) fallbackTrials++;
     if (c.candidateId) {
       selectionCounts[c.candidateId] = (selectionCounts[c.candidateId] ?? 0) + 1;
     }
     if (c.candidateId && !c.fallback) uniqueSelected++;
-    const e = evals.get(taskId)!;
-    if (e.success === null) continue;
+  }
+
+  for (const taskId of holdoutIds) {
+    const cid = chosen.get(taskId);
+    if (!cid) continue;
+    const trial = outcomeOf(taskId, cid);
+    if (!trial) continue;
+    const rec = trial.record;
+
+    if (rec.fallbackUsed === true) fallbackUsedTrials++;
+    if (rec.modelChangedInSession === true) modelChangesInSession++;
+
+    const hasCacheTelemetry =
+      rec.cost?.cacheReadTokens != null || rec.cost?.cacheWriteTokens != null;
+    if (hasCacheTelemetry) cacheRecordsWithTelemetry++;
+    else cacheRecordsWithoutTelemetry++;
+
+    if (typeof rec.cost?.cacheReadTokens === 'number') cacheReadSum += rec.cost.cacheReadTokens;
+    else cacheReadComplete = false;
+    if (typeof rec.cost?.cacheWriteTokens === 'number') cacheWriteSum += rec.cost.cacheWriteTokens;
+    else cacheWriteComplete = false;
+    if (typeof rec.cost?.cacheMisses === 'number') cacheMissSum += rec.cost.cacheMisses;
+    else cacheMissComplete = false;
+    if (typeof rec.cost?.coldCacheRebuilds === 'number') coldRebuildSum += rec.cost.coldCacheRebuilds;
+    else coldRebuildComplete = false;
+
+    if (trial.success === null) continue;
     observed++;
-    if (e.success === 1) successes++;
-    else failures++;
-    totalCost += e.cost ?? 0;
+    if (trial.success === 1) {
+      successes++;
+      if (typeof rec.timeToSuccessMs === 'number') successTimes.push(rec.timeToSuccessMs);
+    } else {
+      failures++;
+    }
+    if (trial.cost === null) missingCostTrials++;
+    else totalCost += trial.cost;
   }
 
   const verifiedSuccessRate = successes + failures > 0 ? successes / (successes + failures) : null;
-  const costPerVerifiedSuccessUsd = successes > 0 ? totalCost / successes : null;
+  const costMeasurementComplete = missingCostTrials === 0 && observed > 0;
+  const costPerVerifiedSuccessUsd =
+    successes > 0 && costMeasurementComplete ? totalCost / successes : null;
+
+  const cacheTelemetry: WorkloadCacheTelemetry = {
+    recordsWithTelemetry: cacheRecordsWithTelemetry,
+    recordsWithoutTelemetry: cacheRecordsWithoutTelemetry,
+    cacheReadTokens:
+      observed > 0 && cacheReadComplete ? cacheReadSum : null,
+    cacheWriteTokens:
+      observed > 0 && cacheWriteComplete ? cacheWriteSum : null,
+    cacheMisses:
+      observed > 0 && cacheMissComplete ? cacheMissSum : null,
+    coldCacheRebuilds:
+      observed > 0 && coldRebuildComplete ? coldRebuildSum : null,
+  };
 
   const compare = (baselineId: (taskId: string) => string | null): WorkloadLiftComparison | null => {
     const policyRates: number[] = [];
     const baselineRates: number[] = [];
     for (const taskId of holdoutIds) {
-      const p = evals.get(taskId)!;
-      if (p.success === null) continue;
+      const cid = chosen.get(taskId);
+      if (!cid) continue;
+      const p = outcomeOf(taskId, cid);
+      if (!p || p.success === null) continue;
       const bId = baselineId(taskId);
       if (!bId) continue;
       const b = outcomeOf(taskId, bId);
-      if (b.success === null) continue;
+      if (!b || b.success === null) continue;
       policyRates.push(p.success);
       baselineRates.push(b.success);
     }
@@ -356,26 +546,45 @@ function metricsFor(
     policy,
     available: observed > 0,
     tasks: holdoutIds.length,
-    trials,
+    trials: holdoutIds.length,
     observedTrials: observed,
-    unobservedTrials: trials - observed,
+    unobservedTrials: holdoutIds.length - observed,
     verifiedSuccesses: successes,
     verifiedFailures: failures,
     verifiedSuccessRate,
     totalCostUsd: totalCost,
     costPerVerifiedSuccessUsd,
+    missingCostTrials,
+    costMeasurementComplete,
+    cacheTelemetry,
+    modelChangesInSession,
+    fallbackUsedTrials,
+    meanTimeToSuccessMs:
+      successTimes.length > 0
+        ? successTimes.reduce((a, b) => a + b, 0) / successTimes.length
+        : null,
     uniqueSelectedTasks: uniqueSelected,
     selectionCoverage: holdoutIds.length > 0 ? uniqueSelected / holdoutIds.length : null,
     fallbackTrials,
-    fallbackRate: trials > 0 ? fallbackTrials / trials : null,
+    fallbackRate: holdoutIds.length > 0 ? fallbackTrials / holdoutIds.length : null,
     selectionCounts,
     liftVsBestFixedModel: bestFixedId ? compare(() => bestFixedId) : null,
     liftVsLegacyA3m: compare(legacyIdFor),
   };
 }
 
+function evidenceArray(
+  evidence: WorkloadEvaluationInput['evidence']
+): WorkloadEvidenceRecord[] {
+  if (Array.isArray(evidence)) return evidence;
+  if (evidence && typeof (evidence as { list?: unknown }).list === 'function') {
+    return (evidence as { list(): WorkloadEvidenceRecord[] }).list();
+  }
+  return [];
+}
+
 /**
- * Evaluate routing policies on a verified customer-workload evidence set.
+ * Evaluate routing policies on a verified coding-workload evidence set.
  *
  * Pure and deterministic for a given input (seeded split, seeded bootstrap).
  */
@@ -384,44 +593,87 @@ export async function evaluateWorkload(
 ): Promise<WorkloadEvaluationResult> {
   const holdoutFraction = input.holdoutFraction ?? 0.4;
   const splitSeed = input.splitSeed ?? 13;
-  const preregistration = input.preregistration ?? DEFAULT_WORKLOAD_PREREGISTRATION;
   const nowMs = input.nowMs ?? Date.parse('2026-01-01T00:00:00.000Z');
   const nowIso = new Date(nowMs).toISOString();
 
   const tasksById = new Map(input.tasks.map((t) => [t.taskId, t]));
-  const outcomesByTask = new Map<string, WorkloadCandidateOutcome[]>();
-  const outcomeIndex = new Map<string, WorkloadCandidateOutcome>();
-  for (const o of input.outcomes) {
-    if (!outcomeIndex.has(`${o.taskId}|${candidateIdOf(o)}`)) {
-      outcomeIndex.set(`${o.taskId}|${candidateIdOf(o)}`, o);
+
+  // ---- validate + authenticate every evidence record ----
+  const rejectedRecords: string[] = [];
+  let duplicateRecords = 0;
+  const seenKeys = new Set<string>();
+  const trialIndex = new Map<string, EvidenceTrial>();
+  const recordsByTask = new Map<string, WorkloadEvidenceRecord[]>();
+
+  for (const record of evidenceArray(input.evidence)) {
+    const contract = WORKLOAD_CONTRACTS.get(String(record?.contractId));
+    if (!contract) {
+      rejectedRecords.push(`${record?.recordId ?? '<unknown>'}: unknown contract ${record?.contractId}`);
+      continue;
     }
-    const arr = outcomesByTask.get(o.taskId) ?? [];
-    arr.push(o);
-    outcomesByTask.set(o.taskId, arr);
+    if (!PILOT_PROFILES.includes(contract.profile)) {
+      rejectedRecords.push(
+        `${record.recordId}: profile '${contract.profile}' is not part of the coding pilot`
+      );
+      continue;
+    }
+    if (!tasksById.has(record.taskId)) {
+      rejectedRecords.push(`${record.recordId}: task '${record.taskId}' is not in the task set`);
+      continue;
+    }
+    const errors = validateWorkloadEvidenceRecord(record, {
+      contract,
+      receiptSecret: input.receiptSecret,
+    });
+    if (errors.length > 0) {
+      rejectedRecords.push(`${record.recordId}: ${errors.join('; ')}`);
+      continue;
+    }
+    const key = `${record.taskId}|${candidateIdOf(record)}`;
+    if (seenKeys.has(key)) {
+      // The same task/candidate cannot be counted twice.
+      duplicateRecords++;
+      continue;
+    }
+    seenKeys.add(key);
+    trialIndex.set(key, {
+      success: outcomeToSuccess(record.taskOutcome),
+      cost: typeof record.cost?.actualCostUsd === 'number' ? record.cost.actualCostUsd : null,
+      record,
+    });
+    const arr = recordsByTask.get(record.taskId) ?? [];
+    arr.push(record);
+    recordsByTask.set(record.taskId, arr);
   }
 
-  // Candidate pool: either the caller's list, or the candidates with complete coverage.
+  const outcomeOf = (taskId: string, candidateId: string): EvidenceTrial | null =>
+    trialIndex.get(`${taskId}|${candidateId}`) ?? null;
+
+  // ---- candidate pool ----
+  const taskIdsWithEvidence = new Set(
+    input.tasks
+      .map((t) => t.taskId)
+      .filter((id) => (recordsByTask.get(id) ?? []).length > 0)
+  );
   let candidateIds: string[];
   if (input.candidates && input.candidates.length > 0) {
     candidateIds = [...new Set(input.candidates)].sort();
   } else {
     const byCand = new Map<string, number>();
-    for (const o of input.outcomes) {
-      const id = candidateIdOf(o);
+    for (const record of evidenceArray(input.evidence)) {
+      const key = `${record.taskId}|${candidateIdOf(record)}`;
+      if (!trialIndex.has(key)) continue; // rejected/duplicate record
+      const id = candidateIdOf(record);
       byCand.set(id, (byCand.get(id) ?? 0) + 1);
     }
+    const required = taskIdsWithEvidence.size;
     candidateIds = [...byCand.entries()]
-      .filter(([, n]) => n === input.tasks.length)
+      .filter(([, n]) => n === required)
       .map(([id]) => id)
       .sort();
   }
 
-  const outcomeOf = (taskId: string, candidateId: string) => {
-    const o = outcomeIndex.get(`${taskId}|${candidateId}`);
-    if (!o) return { success: null as 1 | 0 | null, cost: null as number | null };
-    return { success: outcomeToSuccess(o.taskOutcome), cost: o.costUsd ?? 0 };
-  };
-
+  // ---- lock the holdout ----
   const split = splitTournamentHoldout(input.tasks, holdoutFraction, splitSeed);
   const trainingIds = split.training.map((t) => t.taskId).sort();
   const holdoutIds = split.holdoutIds;
@@ -433,10 +685,10 @@ export async function evaluateWorkload(
     let s = 0;
     let n = 0;
     for (const taskId of trainingIds) {
-      const o = outcomeOf(taskId, cid);
-      if (o.success === null) continue;
+      const t = outcomeOf(taskId, cid);
+      if (!t || t.success === null) continue;
       n++;
-      s += o.success;
+      s += t.success;
     }
     const rate = n > 0 ? s / n : -1;
     if (rate > bestFixedRate) {
@@ -455,8 +707,8 @@ export async function evaluateWorkload(
   };
   const legacyAvailable = holdoutIds.some((id) => legacyChoiceFor(id) !== null);
 
-  // ---- memory challenger (uses training episodes only) ----
-  const episodes = buildTrainingEpisodes(split.training, outcomesByTask, nowIso);
+  // ---- memory challenger: training episodes come only from authenticated records ----
+  const episodes = buildTrainingEpisodes(split.training, recordsByTask, nowIso);
   const memoryChoiceCache = new Map<string, string | null>();
   const memoryChoiceFor = (taskId: string): string | null => {
     if (memoryChoiceCache.has(taskId)) return memoryChoiceCache.get(taskId)!;
@@ -490,10 +742,7 @@ export async function evaluateWorkload(
     return chosen;
   };
 
-  const choose = (
-    policy: WorkloadEvalPolicy,
-    taskId: string
-  ): PolicyTaskChoice => {
+  const choose = (policy: WorkloadEvalPolicy, taskId: string): PolicyTaskChoice => {
     switch (policy) {
       case 'legacy_a3m':
         return { candidateId: legacyChoiceFor(taskId), fallback: false };
@@ -509,14 +758,13 @@ export async function evaluateWorkload(
       }
       case 'oracle':
       default: {
-        // Diagnostic upper bound: the best observed outcome among the pool.
         let best: string | null = null;
         let bestSuccess = -1;
         for (const cid of candidateIds) {
-          const o = outcomeOf(taskId, cid);
-          if (o.success === null) continue;
-          if (o.success > bestSuccess) {
-            bestSuccess = o.success;
+          const t = outcomeOf(taskId, cid);
+          if (!t || t.success === null) continue;
+          if (t.success > bestSuccess) {
+            bestSuccess = t.success;
             best = cid;
           }
         }
@@ -537,14 +785,21 @@ export async function evaluateWorkload(
     );
   }
   byPolicy.legacy_a3m.available = legacyAvailable && byPolicy.legacy_a3m.observedTrials > 0;
-  byPolicy.oracle.available = byPolicy.oracle.available !== false;
 
-  // ---- gates (pre-registered) ----
+  // ---- pre-registration ----
+  const preregistration = input.preregistration ?? null;
+  const preregistrationErrors =
+    preregistration === null
+      ? ['missing pre-registration']
+      : validateWorkloadPreregistration(preregistration);
+
+  // ---- gates ----
   const gates = evaluateWorkloadGates({
     holdoutIds,
     byPolicy,
     legacyAvailable,
     preregistration,
+    preregistrationErrors,
   });
 
   return {
@@ -555,6 +810,8 @@ export async function evaluateWorkload(
     holdoutIds,
     trainingIds,
     candidates: candidateIds,
+    rejectedRecords,
+    duplicateRecords,
     byPolicy,
     gates,
   };
@@ -564,14 +821,31 @@ export interface WorkloadGateInput {
   holdoutIds: string[];
   byPolicy: Record<WorkloadEvalPolicy, WorkloadPolicyMetrics>;
   legacyAvailable: boolean;
-  preregistration: WorkloadPreregistration;
+  preregistration: WorkloadPreregistration | null;
+  preregistrationErrors?: string[];
 }
 
 export function evaluateWorkloadGates(input: WorkloadGateInput): WorkloadGateResult {
-  const { holdoutIds, byPolicy, preregistration } = input;
+  const { holdoutIds, byPolicy, preregistration, legacyAvailable } = input;
   const criteria: WorkloadGateCriterion[] = [];
   const add = (c: Omit<WorkloadGateCriterion, 'blocking'> & { blocking?: boolean }) =>
     criteria.push({ blocking: true, ...c });
+
+  const preregErrors = input.preregistrationErrors ?? [];
+  const preregValid = preregistration !== null && preregErrors.length === 0;
+
+  add({
+    name: 'preregistration',
+    available: preregistration !== null,
+    actual: preregValid ? preregistration!.hash : null,
+    threshold: null,
+    passed: preregValid,
+    note: preregValid
+      ? `registered at ${preregistration!.registeredAt} by ${preregistration!.registeredBy ?? 'unspecified'}`
+      : preregistration === null
+        ? 'no pre-registration supplied; primary success and cost criteria are undefined'
+        : preregErrors.join('; '),
+  });
 
   const memory = byPolicy.memory_challenger;
   const full = byPolicy.memory_plus_fallback;
@@ -580,8 +854,8 @@ export function evaluateWorkloadGates(input: WorkloadGateInput): WorkloadGateRes
     name: 'holdout_size',
     available: true,
     actual: holdoutIds.length,
-    threshold: preregistration.minHoldoutTasks,
-    passed: holdoutIds.length >= preregistration.minHoldoutTasks,
+    threshold: preregistration?.minHoldoutTasks ?? null,
+    passed: preregistration !== null && holdoutIds.length >= preregistration.minHoldoutTasks,
   });
 
   add({
@@ -603,38 +877,54 @@ export function evaluateWorkloadGates(input: WorkloadGateInput): WorkloadGateRes
   });
 
   const primary =
-    preregistration.primarySuccessMetric === 'lift_over_legacy_a3m'
-      ? byPolicy.memory_plus_fallback.liftVsLegacyA3m
-      : byPolicy.memory_plus_fallback.liftVsBestFixedModel;
+    preregistration?.primarySuccessMetric === 'lift_over_legacy_a3m'
+      ? full.liftVsLegacyA3m
+      : full.liftVsBestFixedModel;
   const primaryAvailable =
-    primary != null && primary.lift != null && primary.ciLo != null && primary.ciHi != null;
+    preregistration !== null &&
+    primary != null &&
+    primary.lift != null &&
+    primary.ciLo != null &&
+    primary.ciHi != null;
   add({
-    name: `primary_success:${preregistration.primarySuccessMetric}`,
+    name: `primary_success:${preregistration?.primarySuccessMetric ?? 'unregistered'}`,
     available: primaryAvailable,
     actual: primary?.lift ?? null,
-    threshold: preregistration.minPrimaryLift,
+    threshold: preregistration?.minPrimaryLift ?? null,
     passed:
       primaryAvailable &&
-      (primary!.lift ?? -Infinity) >= preregistration.minPrimaryLift &&
-      (primary!.ciLo ?? -Infinity) > preregistration.minPrimaryLiftLowerBound,
+      (primary!.lift ?? -Infinity) >= preregistration!.minPrimaryLift &&
+      (primary!.ciLo ?? -Infinity) > preregistration!.minPrimaryLiftLowerBound,
     note: primaryAvailable
-      ? `95% CI [${primary!.ciLo!.toFixed(4)}, ${primary!.ciHi!.toFixed(4)}]; lower bound must exceed ${preregistration.minPrimaryLiftLowerBound}`
+      ? `95% CI [${primary!.ciLo!.toFixed(4)}, ${primary!.ciHi!.toFixed(4)}]; lower bound must exceed ${preregistration!.minPrimaryLiftLowerBound}`
       : 'the primary comparison is unavailable',
   });
 
-  const costRatio =
+  // Cost: both sides must have complete cost measurement. A missing cost is
+  // reported as unavailable, never treated as zero.
+  const costAvailable =
+    full.costMeasurementComplete &&
+    byPolicy.best_fixed_model.costMeasurementComplete &&
     full.costPerVerifiedSuccessUsd != null &&
     byPolicy.best_fixed_model.costPerVerifiedSuccessUsd != null &&
-    byPolicy.best_fixed_model.costPerVerifiedSuccessUsd > 0
-      ? full.costPerVerifiedSuccessUsd / byPolicy.best_fixed_model.costPerVerifiedSuccessUsd
-      : null;
+    byPolicy.best_fixed_model.costPerVerifiedSuccessUsd > 0;
+  const costRatio = costAvailable
+    ? full.costPerVerifiedSuccessUsd! / byPolicy.best_fixed_model.costPerVerifiedSuccessUsd!
+    : null;
   add({
     name: 'cost_per_verified_success_ratio_vs_best_fixed_model',
-    available: costRatio != null,
+    available: costAvailable,
     actual: costRatio,
-    threshold: preregistration.maxCostRatioVsBestFixedModel,
-    passed: costRatio != null && costRatio <= preregistration.maxCostRatioVsBestFixedModel,
-    note: 'unverified outcomes are excluded from the verified-success denominator',
+    threshold: preregistration?.maxCostRatioVsBestFixedModel ?? null,
+    passed:
+      preregistration !== null &&
+      costRatio != null &&
+      costRatio <= preregistration.maxCostRatioVsBestFixedModel,
+    note:
+      (costAvailable
+        ? 'unverified outcomes are excluded from the verified-success denominator'
+        : `cost unavailable: memory missing cost on ${full.missingCostTrials} trial(s), best fixed model missing cost on ${byPolicy.best_fixed_model.missingCostTrials} trial(s)`) +
+      `; cache telemetry: memory ${full.cacheTelemetry.recordsWithoutTelemetry === 0 ? 'available' : 'unavailable'}`,
   });
 
   const legacyLift = full.liftVsLegacyA3m;
@@ -642,12 +932,13 @@ export function evaluateWorkloadGates(input: WorkloadGateInput): WorkloadGateRes
     name: 'lift_vs_legacy_a3m',
     available: legacyLift != null && legacyLift.lift != null,
     actual: legacyLift?.lift ?? null,
-    threshold: preregistration.minPrimaryLift,
+    threshold: preregistration?.minPrimaryLift ?? null,
     passed:
+      preregistration !== null &&
       legacyLift != null &&
       legacyLift.lift != null &&
       (legacyLift.ciLo ?? -Infinity) > preregistration.minPrimaryLiftLowerBound,
-    note: !input.legacyAvailable
+    note: !legacyAvailable
       ? 'the legacy selector was not supplied, so the production comparator was not evaluated'
       : legacyLift
         ? `full-workload comparison; 95% CI [${legacyLift.ciLo?.toFixed(4)}, ${legacyLift.ciHi?.toFixed(4)}]`
@@ -655,14 +946,17 @@ export function evaluateWorkloadGates(input: WorkloadGateInput): WorkloadGateRes
   });
 
   const insufficient =
-    holdoutIds.length < preregistration.minHoldoutTasks ||
+    !preregValid ||
+    holdoutIds.length < (preregistration?.minHoldoutTasks ?? Number.POSITIVE_INFINITY) ||
     memory.selectionCoverage == null ||
     memory.selectionCoverage < 0.5 ||
-    !primaryAvailable;
+    !primaryAvailable ||
+    !costAvailable;
 
   const passed = !insufficient && criteria.every((c) => !c.blocking || !c.available || c.passed);
   const legacyCriterion = criteria.find((c) => c.name === 'lift_vs_legacy_a3m');
-  const legacyEvaluatedAndPassed = !!legacyCriterion && legacyCriterion.available && legacyCriterion.passed;
+  const legacyEvaluatedAndPassed =
+    !!legacyCriterion && legacyCriterion.available && legacyCriterion.passed;
 
   return {
     verdict: insufficient ? 'insufficient_evidence' : passed ? 'pass' : 'fail',

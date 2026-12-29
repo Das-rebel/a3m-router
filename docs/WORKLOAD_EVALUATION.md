@@ -1,15 +1,17 @@
-# Verified workload evaluation (V4 PR 3)
+# Verified coding workload evaluation (coding pilot)
 
-This track exists to answer one question: **does A3M's execution memory improve
-real task completion?** Not "does it pick a higher-scoring model on a
-benchmark" — whether the task was actually solved, as proven by an independent
-verifier.
+This track answers one question: **does A3M's execution memory improve real task
+completion?** Not "does it pick a higher-scoring model on a benchmark" — whether
+the task was actually solved, as proven by an independent trusted verifier.
 
-It consists of three layers:
+The first pilot is **coding only**. Every verified outcome must come from a
+signed verifier receipt issued by the trusted coding verifier runner.
 
 | Layer | Module | Purpose |
 |---|---|---|
 | Task outcome contract | `src/evaluation/workloadContract.ts` | What "solved" means for a task, who verifies it, and what property was tested |
+| Verifier receipt | `src/evaluation/verifierReceipt.ts` | Signed, bound record of one real verification run |
+| Trusted verifier runner | `src/evaluation/codingVerifier.ts` | Actually runs build/tests/acceptance/regression and signs the receipt |
 | Evidence ledger | `src/learning/workloadLedger.ts` | Auditable, replayable, privacy-safe record of each candidate attempt |
 | Evaluation harness | `src/benchmark/workloadEvaluation.ts` | Policy comparison on a locked holdout with paired intervals and pre-registered gates |
 
@@ -18,19 +20,12 @@ It consists of three layers:
 A contract declares the profile, the verifier identity and version, the exact
 property that is verified, and the required criteria.
 
-Two built-in profiles:
+**`coding`** — `CODING_WORKLOAD_CONTRACT` (`workload/coding/build-and-tests`)
 
-- **`coding`** — `CODING_WORKLOAD_CONTRACT` (`workload/coding/build-and-tests`)
-  - verifier: `workload-coding-verifier@1` (kind: `deterministic`)
-  - verified property: `build_and_tests_pass`
-  - required criteria: `build_succeeds`, `tests_pass`, `independent_acceptance`,
-    `no_regression`
-- **`structured_tool`** — `STRUCTURED_TOOL_WORKLOAD_CONTRACT`
-  (`workload/structured_tool/schema-and-postconditions`)
-  - verifier: `workload-structured-tool-verifier@1` (kind: `schema`)
-  - verified property: `tool_call_schema_and_postconditions`
-  - required criteria: `tool_selection`, `arguments_schema_valid`,
-    `tool_execution_succeeded`, `postconditions_met`
+- verifier: `workload-coding-verifier@1` (kind: `deterministic`)
+- verified property: `build_and_tests_pass`
+- required criteria: `build_succeeds`, `tests_pass`, `independent_acceptance`,
+  `no_regression`
 
 Outcome derivation (`evaluateWorkloadContract`):
 
@@ -38,32 +33,78 @@ Outcome derivation (`evaluateWorkloadContract`):
 - every required criterion **passed** → `success`
 - anything else (some required criteria not evaluated) → `unverified`
 
-A missing criterion is "not evaluated" — never a pass and never a failure.
-Optional criteria are reported but never decide the outcome.
+A missing criterion is "not evaluated" — never a pass and never a failure. The
+recorded outcome is **derived** from the criteria; a caller cannot supply it.
+
+`STRUCTURED_TOOL_WORKLOAD_CONTRACT` still exists for backwards compatibility but
+is **not part of the pilot**: the evaluator rejects records whose profile is not
+`coding`.
 
 Additional rules:
 
-- The recorded outcome is **derived** from the criteria; a caller cannot supply
-  it.
 - The verifier identity and version are recorded on every verification
   (`verifierId`, `verifierVersion`), and `validateWorkloadVerification` rejects a
   verification whose verifier id/version, contract id or `verifiedProperty` does
   not match the contract.
-- **No LLM judge is ground truth by default**: both profiles have
-  `allowLlmJudge: false`, and `evaluateWorkloadContract` throws if
-  `llmJudgeUsed: true` is passed for such a contract.
+- **No LLM judge is ground truth by default**: `allowLlmJudge` is `false`, and
+  `evaluateWorkloadContract` throws if `llmJudgeUsed: true` is claimed.
 
-## 2. Evidence ledger
+## 2. The trust boundary: signed verifier receipts
+
+**A verifier identity string is not evidence that a verifier ran.**
+
+`runCodingVerifier()` in `src/evaluation/codingVerifier.ts` is the only
+sanctioned path from real work to a verified outcome. It:
+
+1. executes the declared `build`, `test`, `acceptance` and `regression`
+   commands via `spawnSync(argv[0], argv.slice(1))` (no shell, so there is no
+   shell-injection surface);
+2. records each command's exact argv, joined command string, exit code and
+   duration;
+3. reads the repository base SHA and resulting commit SHA (`git rev-parse HEAD`
+   by default);
+4. hashes each named test artifact with SHA-256;
+5. records environment identity (node, platform, arch, CI flag);
+6. signs the receipt with HMAC-SHA256 over the canonical JSON of the payload
+   using the verifier secret.
+
+The receipt binds:
+
+- task and candidate identity (`taskId`, `candidateId`, provider/model/version)
+- repository base and resulting commit SHA
+- verifier implementation identity and version
+- build/test/acceptance/regression commands and exit statuses
+- environment identity
+- test artifact digests
+- execution timestamp
+- signature
+
+**Only receipts issued by the trusted runner enter the verified-success evidence
+set.** `validateVerifierReceipt()` rejects a receipt that is:
+
+- **forged** — signature does not verify under the verifier secret
+- **incomplete** — a required command kind is missing, or a field is malformed
+- **mismatched** — its taskId / candidateId / verifier id / verifier version do
+  not match the task, candidate or contract
+- **modified** — any field changed after signing changes the payload, so the
+  signature no longer verifies (including modified artifact digests or exit
+  codes)
+
+## 3. Evidence ledger
 
 `WorkloadEvidenceRecord` stores, per candidate attempt:
 
-- `recordId`, `taskId`, `profile`, `contractId`
-- `provider`, `model`, `modelVersion`, `modelVersionSource` (see ADR-008)
+- `recordId`, `taskId`, optional `sessionId`, `profile`, `contractId`
+- `provider`, `model`, `modelVersion`, `modelVersionSource` (ADR-008)
 - `transport`, `responseUsability`, `taskOutcome` (three separate dimensions)
 - `verification` — verifier id/version, verified property, criterion results,
-  outcome, evidence note, timestamp
-- `cost` (`actualCostUsd`, `promptTokens`, `completionTokens`)
-- `retries`, `latencyMs`, `timeToSuccessMs`
+  outcome, evidence note, timestamp, `receiptId` and `receiptDigest`
+- `receipt` — the signed verifier receipt this verification was derived from
+  (required for any verified outcome)
+- `cost` — `actualCostUsd`, `promptTokens`, `completionTokens`,
+  `cacheReadTokens`, `cacheWriteTokens`, `cacheMisses`, `coldCacheRebuilds`
+- `retries`, `latencyMs`, `timeToSuccessMs`, `modelChangedInSession`,
+  `fallbackUsed`
 
 **Privacy:** raw prompts and completions are not stored. The validator rejects
 records carrying any of `RAW_CONTENT_FIELDS` (`prompt`, `completion`, `messages`,
@@ -73,14 +114,24 @@ constructed with `allowRawContent: true`.
 **Customer control:** `exportAll()` / `exportTo(path)` and `deleteTask(taskId)` /
 `deleteAll()`; JSONL persistence when `filePath` is supplied.
 
-**Audit and replay:** `replayWorkloadRecord(record, contract)` re-derives the
-verification from the stored criteria, and `auditWorkloadLedger(records, contracts)`
-reports any record whose recorded outcome its criteria do not prove.
+**Audit and replay:** `replayWorkloadRecord(record, contract, { receiptSecret })`
+re-derives the verification from the stored criteria **and** requires the receipt
+to be authentic and bound to the task/candidate.
+`auditWorkloadLedger(records, contracts, { receiptSecret })` reports any record
+that fails validation, has a forged/missing/unbound receipt, or whose recorded
+outcome its criteria do not prove.
 
-## 3. Evaluation harness
+## 4. Evaluation harness
 
-`evaluateWorkload(input)` compares, on a locked seeded holdout and the same
-candidate pool:
+`evaluateWorkload(input)` consumes **evidence records** (from a
+`WorkloadEvidenceLedger` or an array), never caller-supplied success labels. It:
+
+1. validates and authenticates every record (contract, receipt secret, binding);
+   invalid records are listed in `rejectedRecords` and cannot influence anything;
+2. rejects records whose profile is not `coding`;
+3. ignores duplicate `(task, candidate)` records (`duplicateRecords`) so a task
+   cannot inflate sample counts;
+4. locks a seeded holdout and compares, on it:
 
 | Policy | What it does |
 |---|---|
@@ -91,19 +142,35 @@ candidate pool:
 | `oracle` | diagnostic upper bound, never deployable |
 
 Per policy it reports verified success, cost per verified success, total cost,
-fallback rate, selection coverage, selection counts and paired 95% confidence
+fallback rate, selection coverage, selection counts, cache telemetry,
+model-changes-in-session, mean time-to-success, and paired 95% confidence
 intervals for the lift over the best fixed model and over the legacy selector.
 
 Unverified outcomes are excluded from the verified-success denominator, and a
 transport failure is never counted as a task failure.
 
+### Session-aware cost
+
+- Per-record cost includes `actualCostUsd`, `promptTokens`, `completionTokens`,
+  and (when reported) `cacheReadTokens`, `cacheWriteTokens`, `cacheMisses`,
+  `coldCacheRebuilds`.
+- A **missing cost is never treated as zero**: if any observed trial lacks a
+  cost, `costMeasurementComplete` is false and `costPerVerifiedSuccessUsd` is
+  `null`, so the cost gate becomes `insufficient_evidence` instead of a
+  spuriously perfect result.
+- **Missing cache telemetry is reported as unavailable** (`null`), never `0`.
+- `modelChangedInSession` and `fallbackUsed` counts are reported per policy,
+  and `meanTimeToSuccessMs` gives completion time.
+
 ### Pre-registration
 
-Thresholds come from a `WorkloadPreregistration` that is passed in before the
-holdout is looked at:
+There is **no default** pre-registration. Criteria must be created with
+`createWorkloadPreregistration(...)`, which records a real registration timestamp
+and a SHA-256 hash of the payload, and the object must be passed into
+`evaluateWorkload({ preregistration })`:
 
 ```ts
-const preregistration = {
+const preregistration = createWorkloadPreregistration({
   primarySuccessMetric: 'lift_over_best_fixed_model', // or 'lift_over_legacy_a3m'
   minPrimaryLift: 0,
   minPrimaryLiftLowerBound: 0,
@@ -111,15 +178,19 @@ const preregistration = {
   minHoldoutTasks: 20,
   registeredAt: '2026-12-29T00:00:00.000Z',
   registeredBy: 'subho',
-};
+});
 ```
+
+Missing pre-registration, a non-real (e.g. 1970) registration timestamp, or a
+hash that does not match the payload all produce `insufficient_evidence`.
 
 The gate:
 
 - requires the pre-registered primary lift **and** its paired 95% interval
   lower bound to clear the registered threshold;
 - requires the memory policy to have decided at least half the holdout itself;
-- requires the cost-per-verified-success ratio to be within the registered bound;
+- requires complete cost measurement on both sides and the cost ratio within
+  bound;
 - requires the production comparator (`legacy_a3m`) to have been evaluated and to
   have passed before `canaryAllowed` can be true;
 - always returns `activationAllowed: false`.
@@ -127,25 +198,36 @@ The gate:
 ### Cost estimate before any spend
 
 `estimateWorkloadCost(taskCount, candidatesPerTask, averageCostPerCallUsd)`
-returns the expected spend, or `null` when the per-call cost is unknown. **No
-paid inference is run by this harness.** The contract and harness are evaluated
-from recorded evidence only.
+returns the expected spend, or `null` when the per-call cost is unknown.
+**No paid inference is run by this harness.**
 
 ## Running the harness
 
 ```ts
-import { evaluateWorkload } from 'adaptive-memory-multi-model-router';
+import { evaluateWorkload, createWorkloadPreregistration } from 'adaptive-memory-multi-model-router';
 
-const result = await evaluateWorkload({ tasks, outcomes, preregistration });
+const result = await evaluateWorkload({
+  tasks,
+  evidence: ledger.list(),
+  receiptSecret: process.env.A3M_VERIFIER_RECEIPT_SECRET,
+  preregistration: createWorkloadPreregistration({ ... }),
+});
 console.log(result.gates.verdict, result.byPolicy);
 ```
 
 ## Tests
 
-- `tests/evaluation/workloadContract.test.ts` — 25 tests (profiles, validation,
-  outcome derivation, verifier identity/version, scoping, LLM-judge default).
-- `tests/learning/workloadLedger.test.ts` — 19 tests (validation, raw-content
-  rejection, persistence, export, deletion, audit, replay).
-- `tests/benchmark/workloadEvaluation.test.ts` — 14 tests (holdout split,
-  memory challenger win, unverified exclusion, transport failure, legacy
-  comparator, preregistered thresholds, determinism, cost estimate, safety).
+- `tests/evaluation/workloadContract.test.ts` — contract profiles, validation,
+  outcome derivation, verifier identity/version, property scoping, LLM-judge
+  default.
+- `tests/evaluation/verifierReceipt.test.ts` — canonical JSON, signing,
+  verification, forged/incomplete/mismatched/modified receipts, real command
+  execution, artifact digests, verification↔receipt binding.
+- `tests/learning/workloadLedger.test.ts` — record validation, receipt
+  requirement, raw-content rejection, persistence, export, deletion, audit,
+  replay.
+- `tests/benchmark/workloadEvaluation.test.ts` — locked holdout, memory
+  challenger discrimination, unverified exclusion, coding-only profile,
+  adversarial trust-boundary tests (fabricated outcomes, modified verification,
+  modified artifact digest, incomplete criteria, unavailable cost/cache,
+  duplicate tasks), pre-registration enforcement, legacy comparator, determinism.

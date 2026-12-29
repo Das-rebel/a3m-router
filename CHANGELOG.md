@@ -41,6 +41,35 @@
   (about 1.3 expected by chance), but only **2 of 26 replicate with the same sign across seeds**.
   Recombining the same five slices is not evidence; the next confirmation needs an independent
   workload and a pre-registered primary composition.
+### Fixed (workload evaluation trust boundary, ADR-009 updated)
+- The workload evaluator no longer accepts caller-supplied `taskOutcome` labels.
+  `evaluateWorkload()` consumes evidence records only (`evidence: WorkloadEvidenceRecord[]`
+  or a `WorkloadEvidenceLedger`) and validates each one against its contract before use.
+  Invalid records are listed in `rejectedRecords` and cannot enter training episodes.
+- **Verifier receipts**: a verifier identity string is not evidence that a verifier ran.
+  New `src/evaluation/verifierReceipt.ts` and `src/evaluation/codingVerifier.ts`:
+  `runCodingVerifier()` actually executes the declared build, test, acceptance and
+  regression commands (argv, no shell), hashes named test artifacts (SHA-256), records
+  repository base/result commit SHA and environment identity, and signs the receipt with
+  HMAC-SHA256. `validateVerifierReceipt()` rejects forged, incomplete, mismatched and
+  modified receipts.
+- `WorkloadEvidenceRecord.receipt` is required for any verified outcome; the verification
+  carries `receiptId` and `receiptDigest`. `replayWorkloadRecord()` and
+  `auditWorkloadLedger()` now require the receipt secret and verify the receipt binding as
+  well as the criteria-to-outcome derivation.
+- Pre-registration: no default pre-registration. `createWorkloadPreregistration()` records a
+  real timestamp and a SHA-256 hash of the payload; missing, epoch-dated or hash-mismatched
+  pre-registration yields `insufficient_evidence`.
+- Session-aware cost: records carry `cacheReadTokens`, `cacheWriteTokens`, `cacheMisses`,
+  `coldCacheRebuilds`, `sessionId`, `modelChangedInSession`, `fallbackUsed`. A missing cost
+  is never treated as zero (`costMeasurementComplete: false`, cost gate = `insufficient_evidence`);
+  missing cache telemetry is reported as `null`.
+- Coding-only pilot: the evaluator rejects records whose contract profile is not `coding`.
+- Duplicate `(task, candidate)` records are ignored (`duplicateRecords`) so a task cannot
+  inflate sample counts.
+- Tests: `tests/evaluation/verifierReceipt.test.ts` (19 tests), updated
+  `tests/learning/workloadLedger.test.ts` and `tests/benchmark/workloadEvaluation.test.ts`
+  including the adversarial cases.
 
 ### Added (verified workload evaluation track, ADR-009)
 - `src/evaluation/workloadContract.ts`: task outcome contract abstraction with two

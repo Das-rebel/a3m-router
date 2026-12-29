@@ -24,6 +24,12 @@ import {
   evaluateWorkloadContract,
   validateWorkloadVerification,
 } from '../evaluation/workloadContract';
+import type { VerifierReceipt } from '../evaluation/verifierReceipt';
+import {
+  validateVerifierReceipt,
+  verifierReceiptDigest,
+} from '../evaluation/verifierReceipt';
+import { validateVerificationAgainstReceipt } from '../evaluation/codingVerifier';
 import type { ResponseUsability, TransportOutcome } from './eventLedger';
 import type { ModelVersionSource } from '../identity/modelVersionProvenance';
 
@@ -52,12 +58,22 @@ export interface WorkloadEvidenceCost {
   actualCostUsd?: number | null;
   promptTokens?: number | null;
   completionTokens?: number | null;
+  /** Prompt-cache read tokens reported by the provider, when available. */
+  cacheReadTokens?: number | null;
+  /** Prompt-cache write tokens reported by the provider, when available. */
+  cacheWriteTokens?: number | null;
+  /** Cache misses counted for this attempt, when available. */
+  cacheMisses?: number | null;
+  /** Cold-cache rebuilds (full prompt re-sent after a model switch or eviction). */
+  coldCacheRebuilds?: number | null;
 }
 
 export interface WorkloadEvidenceRecord {
   schemaVersion: typeof WORKLOAD_EVIDENCE_SCHEMA_VERSION;
   recordId: string;
   taskId: string;
+  /** Logical session / trajectory this attempt belongs to, when known. */
+  sessionId?: string;
   profile: string;
   contractId: string;
   provider: string;
@@ -73,6 +89,15 @@ export interface WorkloadEvidenceRecord {
   latencyMs: number;
   /** Time until the first successful completion, when it succeeded. */
   timeToSuccessMs?: number | null;
+  /** True when the model changed inside the same session before this attempt. */
+  modelChangedInSession?: boolean | null;
+  /** True when this attempt was a fallback to a different model. */
+  fallbackUsed?: boolean;
+  /**
+   * Signed verifier receipt this record's verification was derived from.
+   * Required for any verified (non-`unverified`) outcome.
+   */
+  receipt?: VerifierReceipt;
   timestamp: string;
 }
 
@@ -109,7 +134,12 @@ function collectRawContentFields(value: unknown, path = ''): string[] {
  */
 export function validateWorkloadEvidenceRecord(
   record: unknown,
-  opts: { allowRawContent?: boolean; contract?: TaskOutcomeContract } = {}
+  opts: {
+    allowRawContent?: boolean;
+    contract?: TaskOutcomeContract;
+    /** Secret used to verify verifier receipt signatures. */
+    receiptSecret?: string;
+  } = {}
 ): string[] {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return ['<not an object>'];
   const r = record as Record<string, unknown>;
@@ -147,18 +177,31 @@ export function validateWorkloadEvidenceRecord(
 
   const cost = r.cost as WorkloadEvidenceCost | undefined;
   if (cost != null) {
-    if (cost.actualCostUsd != null && (typeof cost.actualCostUsd !== 'number' || cost.actualCostUsd < 0)) {
-      errors.push('cost.actualCostUsd');
-    }
-    if (cost.promptTokens != null && (typeof cost.promptTokens !== 'number' || cost.promptTokens < 0)) {
-      errors.push('cost.promptTokens');
-    }
-    if (
-      cost.completionTokens != null &&
-      (typeof cost.completionTokens !== 'number' || cost.completionTokens < 0)
-    ) {
-      errors.push('cost.completionTokens');
-    }
+    const nonNegative = (name: string, v: unknown) => {
+      if (v != null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) {
+        errors.push(`cost.${name}`);
+      }
+    };
+    nonNegative('actualCostUsd', cost.actualCostUsd);
+    nonNegative('promptTokens', cost.promptTokens);
+    nonNegative('completionTokens', cost.completionTokens);
+    nonNegative('cacheReadTokens', cost.cacheReadTokens);
+    nonNegative('cacheWriteTokens', cost.cacheWriteTokens);
+    nonNegative('cacheMisses', cost.cacheMisses);
+    nonNegative('coldCacheRebuilds', cost.coldCacheRebuilds);
+  }
+  if (r.sessionId !== undefined && !isNonEmptyString(r.sessionId)) {
+    errors.push('sessionId');
+  }
+  if (
+    r.modelChangedInSession !== undefined &&
+    r.modelChangedInSession !== null &&
+    typeof r.modelChangedInSession !== 'boolean'
+  ) {
+    errors.push('modelChangedInSession');
+  }
+  if (r.fallbackUsed !== undefined && typeof r.fallbackUsed !== 'boolean') {
+    errors.push('fallbackUsed');
   }
 
   if (!opts.allowRawContent) {
@@ -187,28 +230,129 @@ export function validateWorkloadEvidenceRecord(
     if (verification.outcome !== r.taskOutcome) {
       errors.push('taskOutcome (does not match verification outcome)');
     }
+
+    // A verified (non-`unverified`) outcome must be backed by a signed receipt
+    // from the trusted verifier runner. A caller-supplied boolean is not proof
+    // that a verifier ran.
+    const receipt = r.receipt as VerifierReceipt | undefined;
+    const isVerifiedOutcome = r.taskOutcome !== 'unverified';
+    if (!receipt) {
+      if (isVerifiedOutcome) {
+        errors.push('receipt (required for a verified outcome)');
+      }
+    } else if (!opts.receiptSecret) {
+      errors.push('receipt (cannot be authenticated without a receipt secret)');
+    } else {
+      const expectedCandidateId = `${String(r.provider)}/${String(r.model)}@${String(r.modelVersion)}`;
+      const receiptErrors = validateVerifierReceipt(receipt, {
+        secret: opts.receiptSecret,
+        expectedTaskId: String(r.taskId),
+        expectedCandidateId,
+        ...(opts.contract
+          ? {
+              expectedVerifierId: opts.contract.verifier.id,
+              expectedVerifierVersion: opts.contract.verifier.version,
+            }
+          : {}),
+      });
+      for (const e of receiptErrors) errors.push(`receipt.${e}`);
+      if (receiptErrors.length === 0) {
+        if (opts.contract) {
+          const against = validateVerificationAgainstReceipt(
+            opts.contract,
+            verification,
+            receipt,
+            {
+              receiptSecret: opts.receiptSecret,
+              taskId: String(r.taskId),
+              candidateId: expectedCandidateId,
+            }
+          );
+          for (const e of against) errors.push(e);
+        } else {
+          if (verification.receiptId !== receipt.receiptId) {
+            errors.push('verification.receiptId (does not match the receipt)');
+          }
+          if (verification.receiptDigest !== verifierReceiptDigest(receipt)) {
+            errors.push('verification.receiptDigest (does not match the receipt)');
+          }
+        }
+      }
+    }
   }
 
   return errors;
 }
 
 /**
- * Re-derive the task outcome from a record's own criteria, using the contract.
- * Throws when the record is not valid against the contract.
+ * Re-derive the task outcome from a record's own criteria, using the contract,
+ * and require the verifier receipt to be authentic and bound to the task.
+ *
+ * A replay establishes BOTH that the result follows from the recorded criteria
+ * AND that the receipt that produced it was signed by the trusted verifier and
+ * binds this task/candidate.
+ *
+ * Throws when the record is not valid, the receipt is missing/forged for a
+ * verified outcome, the receipt secret is not supplied, or the recorded outcome
+ * does not follow from the criteria.
  */
 export function replayWorkloadRecord(
   record: WorkloadEvidenceRecord,
-  contract: TaskOutcomeContract
+  contract: TaskOutcomeContract,
+  opts: { receiptSecret?: string } = {}
 ): WorkloadVerification {
   const errors = validateWorkloadVerification(contract, record.verification);
   if (errors.length > 0) {
     throw new Error(`Cannot replay record ${record.recordId}: ${errors.join('; ')}`);
   }
-  return evaluateWorkloadContract(contract, record.verification.criteria, {
+
+  const isVerifiedOutcome = record.taskOutcome !== 'unverified';
+  if (record.receipt || isVerifiedOutcome) {
+    if (!record.receipt) {
+      throw new Error(
+        `Cannot replay record ${record.recordId}: receipt (required for a verified outcome)`
+      );
+    }
+    if (!opts.receiptSecret) {
+      throw new Error(
+        `Cannot replay record ${record.recordId}: receipt (cannot be authenticated without a receipt secret)`
+      );
+    }
+    const candidateId = `${record.provider}/${record.model}@${record.modelVersion}`;
+    const receiptErrors = validateVerifierReceipt(record.receipt, {
+      secret: opts.receiptSecret,
+      expectedTaskId: record.taskId,
+      expectedCandidateId: candidateId,
+      expectedVerifierId: contract.verifier.id,
+      expectedVerifierVersion: contract.verifier.version,
+    });
+    if (receiptErrors.length > 0) {
+      throw new Error(
+        `Cannot replay record ${record.recordId}: receipt.${receiptErrors.join('; receipt.')}`
+      );
+    }
+    const against = validateVerificationAgainstReceipt(
+      contract,
+      record.verification,
+      record.receipt,
+      { receiptSecret: opts.receiptSecret, taskId: record.taskId, candidateId }
+    );
+    if (against.length > 0) {
+      throw new Error(`Cannot replay record ${record.recordId}: ${against.join('; ')}`);
+    }
+  }
+
+  const replayed = evaluateWorkloadContract(contract, record.verification.criteria, {
     timestamp: record.verification.timestamp,
     evidence: record.verification.evidence,
     llmJudgeUsed: record.verification.llmJudgeUsed,
   });
+  if (replayed.outcome !== record.taskOutcome) {
+    throw new Error(
+      `Cannot replay record ${record.recordId}: recorded outcome '${record.taskOutcome}' but criteria prove '${replayed.outcome}'`
+    );
+  }
+  return replayed;
 }
 
 export interface WorkloadLedgerAudit {
@@ -218,12 +362,14 @@ export interface WorkloadLedgerAudit {
 }
 
 /**
- * Replay every record against the contract it names and report any record
- * whose recorded outcome does not match what its criteria actually prove.
+ * Replay every record against the contract it names and report any record that
+ * fails validation, has a forged/missing/unbound receipt, or whose recorded
+ * outcome does not match what its criteria actually prove.
  */
 export function auditWorkloadLedger(
   records: WorkloadEvidenceRecord[],
-  contracts: Map<string, TaskOutcomeContract>
+  contracts: Map<string, TaskOutcomeContract>,
+  opts: { receiptSecret?: string } = {}
 ): WorkloadLedgerAudit {
   const issues: string[] = [];
   for (const record of records) {
@@ -232,19 +378,18 @@ export function auditWorkloadLedger(
       issues.push(`${record.recordId}: no contract registered for ${record.contractId}`);
       continue;
     }
-    const errors = validateWorkloadVerification(contract, record.verification);
-    for (const e of errors) issues.push(`${record.recordId}: ${e}`);
-    if (errors.length === 0) {
-      const replayed = evaluateWorkloadContract(contract, record.verification.criteria, {
-        timestamp: record.verification.timestamp,
-        evidence: record.verification.evidence,
-        llmJudgeUsed: record.verification.llmJudgeUsed,
-      });
-      if (replayed.outcome !== record.taskOutcome) {
-        issues.push(
-          `${record.recordId}: recorded outcome '${record.taskOutcome}' but criteria prove '${replayed.outcome}'`
-        );
-      }
+    const errors = validateWorkloadEvidenceRecord(record, {
+      contract,
+      receiptSecret: opts.receiptSecret,
+    });
+    if (errors.length > 0) {
+      for (const e of errors) issues.push(`${record.recordId}: ${e}`);
+      continue;
+    }
+    try {
+      replayWorkloadRecord(record, contract, { receiptSecret: opts.receiptSecret });
+    } catch (err: unknown) {
+      issues.push(err instanceof Error ? err.message : String(err));
     }
   }
   return { ok: issues.length === 0, checked: records.length, issues };
@@ -262,6 +407,8 @@ export interface WorkloadEvidenceLedgerOptions {
   filePath?: string;
   /** Explicit consent for raw content fields. Defaults to false. */
   allowRawContent?: boolean;
+  /** Secret used to authenticate verifier receipts on append. */
+  receiptSecret?: string;
   /** Injectable clock for deterministic tests. */
   now?: () => string;
 }
@@ -272,12 +419,14 @@ export interface WorkloadEvidenceLedgerOptions {
 export class WorkloadEvidenceLedger {
   private readonly filePath?: string;
   private readonly allowRawContent: boolean;
+  private readonly receiptSecret?: string;
   private readonly now: () => string;
   private records: WorkloadEvidenceRecord[] = [];
 
   constructor(opts: WorkloadEvidenceLedgerOptions = {}) {
     this.filePath = opts.filePath;
     this.allowRawContent = opts.allowRawContent === true;
+    this.receiptSecret = opts.receiptSecret;
     this.now = opts.now ?? (() => new Date().toISOString());
     if (this.filePath && existsSync(this.filePath)) {
       this.reload();
@@ -298,10 +447,15 @@ export class WorkloadEvidenceLedger {
   }
 
   /** Append a record after validation. Returns false when rejected. */
-  append(record: WorkloadEvidenceRecord, contract?: TaskOutcomeContract): boolean {
+  append(
+    record: WorkloadEvidenceRecord,
+    contract?: TaskOutcomeContract,
+    receiptSecret?: string
+  ): boolean {
     const errors = validateWorkloadEvidenceRecord(record, {
       allowRawContent: this.allowRawContent,
       contract,
+      receiptSecret: receiptSecret ?? this.receiptSecret,
     });
     if (errors.length > 0) return false;
     this.records.push(record);

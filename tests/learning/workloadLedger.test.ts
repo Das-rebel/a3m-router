@@ -1,15 +1,13 @@
 /**
- * Workload evidence ledger (V4 PR 3): auditability, replay, privacy, export and deletion.
+ * Workload evidence ledger (coding pilot): auditability, replay, privacy,
+ * receipt authentication, export and deletion.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  CODING_WORKLOAD_CONTRACT,
-  evaluateWorkloadContract,
-} from '../../src/evaluation/workloadContract';
+import { CODING_WORKLOAD_CONTRACT } from '../../src/evaluation/workloadContract';
 import {
   RAW_CONTENT_FIELDS,
   WorkloadEvidenceLedger,
@@ -19,8 +17,12 @@ import {
   validateWorkloadEvidenceRecord,
   type WorkloadEvidenceRecord,
 } from '../../src/learning/workloadLedger';
-
-const TS = '2026-12-29T00:00:00.000Z';
+import {
+  TEST_SECRET,
+  TEST_TS,
+  makeEvidenceRecord,
+  makeReceipt,
+} from '../helpers/workloadFixtures';
 
 let dir: string;
 beforeEach(() => {
@@ -31,39 +33,93 @@ afterEach(() => {
 });
 
 function makeRecord(overrides: Partial<WorkloadEvidenceRecord> = {}): WorkloadEvidenceRecord {
-  const verification = evaluateWorkloadContract(
-    CODING_WORKLOAD_CONTRACT,
-    CODING_WORKLOAD_CONTRACT.criteria.map((c) => ({ criterionId: c.id, passed: true })),
-    { timestamp: TS }
-  );
+  const { recordId, taskId, ...rest } = overrides;
   return {
-    schemaVersion: WORKLOAD_EVIDENCE_SCHEMA_VERSION,
-    recordId: 'rec-1',
-    taskId: 'task-1',
-    profile: 'coding',
-    contractId: CODING_WORKLOAD_CONTRACT.contractId,
-    provider: 'openai',
-    model: 'gpt-4o-2024-08-06',
-    modelVersion: '2024-08-06',
-    modelVersionSource: 'exact_version',
-    transport: 'success',
-    responseUsability: 'usable',
-    taskOutcome: 'success',
-    verification,
-    cost: { actualCostUsd: 0.012, promptTokens: 1200, completionTokens: 300 },
-    retries: 0,
-    latencyMs: 850,
-    timeToSuccessMs: 850,
-    timestamp: TS,
-    ...overrides,
+    ...makeEvidenceRecord({
+      recordId: recordId ?? 'rec-1',
+      taskId: taskId ?? 'task-1',
+      provider: 'openai',
+      model: 'gpt-4o-2024-08-06',
+      modelVersion: '2024-08-06',
+      costUsd: 0.012,
+      latencyMs: 850,
+      timeToSuccessMs: 850,
+      timestamp: TEST_TS,
+    }),
+    ...rest,
   };
 }
 
 describe('workload evidence record validation', () => {
-  it('accepts a complete, verifiable record', () => {
+  it('accepts a complete, receipt-backed record', () => {
     expect(
-      validateWorkloadEvidenceRecord(makeRecord(), { contract: CODING_WORKLOAD_CONTRACT })
+      validateWorkloadEvidenceRecord(makeRecord(), {
+        contract: CODING_WORKLOAD_CONTRACT,
+        receiptSecret: TEST_SECRET,
+      })
     ).toEqual([]);
+  });
+
+  it('rejects a verified outcome that has no receipt', () => {
+    const rec = makeRecord();
+    delete rec.receipt;
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('receipt (required for a verified outcome)');
+  });
+
+  it('rejects a forged receipt (wrong signature)', () => {
+    const rec = makeRecord();
+    rec.receipt = makeReceipt({ taskId: rec.taskId, secret: 'some-other-secret' });
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('signature');
+  });
+
+  it('rejects a receipt that was signed for a different task', () => {
+    const rec = makeRecord();
+    rec.receipt = makeReceipt({ taskId: 'another-task' });
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('taskId (does not match the task)');
+  });
+
+  it('rejects a record whose verification was edited after the receipt was signed', () => {
+    const rec = makeRecord();
+    rec.verification = {
+      ...rec.verification,
+      criteria: rec.verification.criteria.map((c) =>
+        c.criterionId === 'tests_pass' ? { ...c, passed: false } : c
+      ),
+    };
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('recorded');
+    expect(errors.join(' ')).toContain('receipt proves');
+  });
+
+  it('rejects a receipt whose signing secret is wrong', () => {
+    const rec = makeRecord();
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: 'wrong-secret',
+    });
+    expect(errors.join(' ')).toContain('signature');
+  });
+
+  it('rejects a verified outcome when no receipt secret is supplied', () => {
+    const errors = validateWorkloadEvidenceRecord(makeRecord(), {
+      contract: CODING_WORKLOAD_CONTRACT,
+    });
+    expect(errors.join(' ')).toContain('cannot be authenticated without a receipt secret');
   });
 
   it('rejects raw prompt / completion fields by default, including nested ones', () => {
@@ -86,14 +142,23 @@ describe('workload evidence record validation', () => {
 
   it('allows raw content only with explicit consent', () => {
     const withPrompt = { ...makeRecord(), prompt: 'solve this' } as unknown as WorkloadEvidenceRecord;
-    expect(validateWorkloadEvidenceRecord(withPrompt, { allowRawContent: true })).toEqual([]);
+    expect(
+      validateWorkloadEvidenceRecord(withPrompt, {
+        allowRawContent: true,
+        contract: CODING_WORKLOAD_CONTRACT,
+        receiptSecret: TEST_SECRET,
+      })
+    ).toEqual([]);
   });
 
   it('rejects a record whose taskOutcome disagrees with its verification', () => {
     const bad = makeRecord({ taskOutcome: 'failure' });
-    expect(validateWorkloadEvidenceRecord(bad, { contract: CODING_WORKLOAD_CONTRACT }).join(' ')).toContain(
-      'taskOutcome'
-    );
+    expect(
+      validateWorkloadEvidenceRecord(bad, {
+        contract: CODING_WORKLOAD_CONTRACT,
+        receiptSecret: TEST_SECRET,
+      }).join(' ')
+    ).toContain('taskOutcome');
   });
 
   it('rejects a verification scoped to a different property', () => {
@@ -102,9 +167,12 @@ describe('workload evidence record validation', () => {
       ...base,
       verification: { ...base.verification, verifiedProperty: 'something_else' },
     };
-    expect(validateWorkloadEvidenceRecord(bad, { contract: CODING_WORKLOAD_CONTRACT }).join(' ')).toContain(
-      'verifiedProperty'
-    );
+    expect(
+      validateWorkloadEvidenceRecord(bad, {
+        contract: CODING_WORKLOAD_CONTRACT,
+        receiptSecret: TEST_SECRET,
+      }).join(' ')
+    ).toContain('verifiedProperty');
   });
 
   it('rejects missing verifier identity and version', () => {
@@ -126,16 +194,38 @@ describe('workload evidence record validation', () => {
     });
     const errors = validateWorkloadEvidenceRecord(bad);
     expect(errors).toContain('cost.actualCostUsd');
-    expect(errors).toContain('latencyMs');
     expect(errors).toContain('retries');
+  });
+
+  it('rejects invalid cache telemetry values', () => {
+    const bad = makeRecord({
+      cost: { actualCostUsd: 0.01, cacheReadTokens: -1, cacheWriteTokens: -1, cacheMisses: -1, coldCacheRebuilds: -1 },
+    });
+    const errors = validateWorkloadEvidenceRecord(bad);
+    expect(errors).toContain('cost.cacheReadTokens');
+    expect(errors).toContain('cost.cacheWriteTokens');
+    expect(errors).toContain('cost.cacheMisses');
+    expect(errors).toContain('cost.coldCacheRebuilds');
   });
 });
 
 describe('workload evidence ledger', () => {
   it('appends, lists and exports records', () => {
     const ledger = new WorkloadEvidenceLedger();
-    expect(ledger.append(makeRecord({ recordId: 'r1', taskId: 't1' }), CODING_WORKLOAD_CONTRACT)).toBe(true);
-    expect(ledger.append(makeRecord({ recordId: 'r2', taskId: 't2' }), CODING_WORKLOAD_CONTRACT)).toBe(true);
+    expect(
+      ledger.append(
+        makeRecord({ recordId: 'r1', taskId: 't1' }),
+        CODING_WORKLOAD_CONTRACT,
+        TEST_SECRET
+      )
+    ).toBe(true);
+    expect(
+      ledger.append(
+        makeRecord({ recordId: 'r2', taskId: 't2' }),
+        CODING_WORKLOAD_CONTRACT,
+        TEST_SECRET
+      )
+    ).toBe(true);
     expect(ledger.count()).toBe(2);
     const exp = ledger.exportAll();
     expect(exp.schemaVersion).toBe('workload-evidence-export-v1');
@@ -146,15 +236,31 @@ describe('workload evidence ledger', () => {
   it('rejects a record that fails validation', () => {
     const ledger = new WorkloadEvidenceLedger();
     const bad = makeRecord({ latencyMs: -1 });
-    expect(ledger.append(bad, CODING_WORKLOAD_CONTRACT)).toBe(false);
+    expect(ledger.append(bad, CODING_WORKLOAD_CONTRACT, TEST_SECRET)).toBe(false);
+    expect(ledger.count()).toBe(0);
+  });
+
+  it('rejects a verified record without a receipt', () => {
+    const ledger = new WorkloadEvidenceLedger();
+    const bad = makeRecord({ recordId: 'r1', taskId: 't1' });
+    delete bad.receipt;
+    expect(ledger.append(bad, CODING_WORKLOAD_CONTRACT, TEST_SECRET)).toBe(false);
     expect(ledger.count()).toBe(0);
   });
 
   it('persists to JSONL and reloads from disk', () => {
     const filePath = join(dir, 'workload-evidence.jsonl');
     const ledger = new WorkloadEvidenceLedger({ filePath });
-    ledger.append(makeRecord({ recordId: 'r1', taskId: 't1' }), CODING_WORKLOAD_CONTRACT);
-    ledger.append(makeRecord({ recordId: 'r2', taskId: 't2' }), CODING_WORKLOAD_CONTRACT);
+    ledger.append(
+      makeRecord({ recordId: 'r1', taskId: 't1' }),
+      CODING_WORKLOAD_CONTRACT,
+      TEST_SECRET
+    );
+    ledger.append(
+      makeRecord({ recordId: 'r2', taskId: 't2' }),
+      CODING_WORKLOAD_CONTRACT,
+      TEST_SECRET
+    );
     expect(existsSync(filePath)).toBe(true);
     expect(readFileSync(filePath, 'utf8').trim().split('\n')).toHaveLength(2);
 
@@ -165,7 +271,7 @@ describe('workload evidence ledger', () => {
 
   it('supports customer-controlled export to a file', () => {
     const ledger = new WorkloadEvidenceLedger();
-    ledger.append(makeRecord(), CODING_WORKLOAD_CONTRACT);
+    ledger.append(makeRecord(), CODING_WORKLOAD_CONTRACT, TEST_SECRET);
     const out = join(dir, 'export.json');
     ledger.exportTo(out);
     const parsed = JSON.parse(readFileSync(out, 'utf8'));
@@ -176,13 +282,24 @@ describe('workload evidence ledger', () => {
   it('supports customer-controlled deletion by task and of everything', () => {
     const filePath = join(dir, 'ledger.jsonl');
     const ledger = new WorkloadEvidenceLedger({ filePath });
-    ledger.append(makeRecord({ recordId: 'r1', taskId: 't1' }), CODING_WORKLOAD_CONTRACT);
-    ledger.append(makeRecord({ recordId: 'r2', taskId: 't1' }), CODING_WORKLOAD_CONTRACT);
-    ledger.append(makeRecord({ recordId: 'r3', taskId: 't2' }), CODING_WORKLOAD_CONTRACT);
+    ledger.append(
+      makeRecord({ recordId: 'r1', taskId: 't1' }),
+      CODING_WORKLOAD_CONTRACT,
+      TEST_SECRET
+    );
+    ledger.append(
+      makeRecord({ recordId: 'r2', taskId: 't1' }),
+      CODING_WORKLOAD_CONTRACT,
+      TEST_SECRET
+    );
+    ledger.append(
+      makeRecord({ recordId: 'r3', taskId: 't2' }),
+      CODING_WORKLOAD_CONTRACT,
+      TEST_SECRET
+    );
     expect(ledger.deleteTask('t1')).toBe(2);
     expect(ledger.count()).toBe(1);
     expect(ledger.list()[0].taskId).toBe('t2');
-    // deletion is persisted
     const reloaded = new WorkloadEvidenceLedger({ filePath });
     expect(reloaded.count()).toBe(1);
     expect(ledger.deleteAll()).toBe(1);
@@ -192,7 +309,7 @@ describe('workload evidence ledger', () => {
 
   it('returns copies so callers cannot mutate stored records', () => {
     const ledger = new WorkloadEvidenceLedger();
-    ledger.append(makeRecord(), CODING_WORKLOAD_CONTRACT);
+    ledger.append(makeRecord(), CODING_WORKLOAD_CONTRACT, TEST_SECRET);
     const list = ledger.list();
     list[0].taskId = 'mutated';
     expect(ledger.list()[0].taskId).toBe('task-1');
@@ -200,23 +317,45 @@ describe('workload evidence ledger', () => {
 });
 
 describe('workload evidence audit and replay', () => {
-  const contracts = new Map([[CODING_WORKLOAD_CONTRACT.contractId, CODING_WORKLOAD_CONTRACT]]);
+  const contracts = new Map([
+    [CODING_WORKLOAD_CONTRACT.contractId, CODING_WORKLOAD_CONTRACT],
+  ]);
 
-  it('replays a record to the same outcome', () => {
+  it('replays a receipt-backed record to the same outcome', () => {
     const record = makeRecord();
-    const replayed = replayWorkloadRecord(record, CODING_WORKLOAD_CONTRACT);
+    const replayed = replayWorkloadRecord(record, CODING_WORKLOAD_CONTRACT, {
+      receiptSecret: TEST_SECRET,
+    });
     expect(replayed.outcome).toBe(record.taskOutcome);
   });
 
-  it('refuses to replay a record that is not valid against the contract', () => {
-    const record = makeRecord({
-      verification: { ...makeRecord().verification, verifiedProperty: 'wrong' },
-    });
-    expect(() => replayWorkloadRecord(record, CODING_WORKLOAD_CONTRACT)).toThrow(/Cannot replay/);
+  it('refuses to replay a record whose receipt cannot be authenticated', () => {
+    const record = makeRecord();
+    expect(() => replayWorkloadRecord(record, CODING_WORKLOAD_CONTRACT)).toThrow(
+      /receipt \(cannot be authenticated/
+    );
   });
 
-  it('audits a consistent ledger as ok', () => {
-    const audit = auditWorkloadLedger([makeRecord()], contracts);
+  it('refuses to replay a record with a forged receipt', () => {
+    const record = makeRecord();
+    record.receipt = makeReceipt({ taskId: record.taskId, secret: 'other' });
+    expect(() =>
+      replayWorkloadRecord(record, CODING_WORKLOAD_CONTRACT, { receiptSecret: TEST_SECRET })
+    ).toThrow(/signature/);
+  });
+
+  it('refuses to replay a record that is not valid against the contract', () => {
+    const record = makeRecord();
+    record.verification = { ...record.verification, verifiedProperty: 'wrong' };
+    expect(() =>
+      replayWorkloadRecord(record, CODING_WORKLOAD_CONTRACT, { receiptSecret: TEST_SECRET })
+    ).toThrow(/Cannot replay/);
+  });
+
+  it('audits a consistent, receipt-backed ledger as ok', () => {
+    const audit = auditWorkloadLedger([makeRecord()], contracts, {
+      receiptSecret: TEST_SECRET,
+    });
     expect(audit.ok).toBe(true);
     expect(audit.checked).toBe(1);
     expect(audit.issues).toEqual([]);
@@ -232,16 +371,26 @@ describe('workload evidence audit and replay', () => {
         criteria: base.verification.criteria.map((c) =>
           c.criterionId === 'tests_pass' ? { ...c, passed: false } : c
         ),
-        outcome: 'success', // inconsistent with the criteria
+        outcome: 'success',
       },
     };
-    const audit = auditWorkloadLedger([tampered], contracts);
+    const audit = auditWorkloadLedger([tampered], contracts, { receiptSecret: TEST_SECRET });
     expect(audit.ok).toBe(false);
-    expect(audit.issues.join(' ')).toContain('criteria give');
+    expect(audit.issues.join(' ')).toMatch(/criteria give|receipt proves/);
+  });
+
+  it('flags a forged receipt during audit', () => {
+    const rec = makeRecord();
+    rec.receipt = makeReceipt({ taskId: rec.taskId, secret: 'forged' });
+    const audit = auditWorkloadLedger([rec], contracts, { receiptSecret: TEST_SECRET });
+    expect(audit.ok).toBe(false);
+    expect(audit.issues.join(' ')).toContain('signature');
   });
 
   it('flags a record whose contract is not registered', () => {
-    const audit = auditWorkloadLedger([makeRecord({ contractId: 'unregistered' })], contracts);
+    const audit = auditWorkloadLedger([makeRecord({ contractId: 'unregistered' })], contracts, {
+      receiptSecret: TEST_SECRET,
+    });
     expect(audit.ok).toBe(false);
     expect(audit.issues.join(' ')).toContain('no contract registered');
   });

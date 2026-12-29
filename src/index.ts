@@ -416,17 +416,21 @@ export {
   WORKLOAD_EVALUATION_SCHEMA_VERSION,
   WORKLOAD_BOOTSTRAP_SEED,
   WORKLOAD_BOOTSTRAP_SAMPLES,
+  WORKLOAD_PREREGISTRATION_MIN_TIMESTAMP_MS,
   WORKLOAD_EVAL_POLICIES,
-  DEFAULT_WORKLOAD_PREREGISTRATION,
+  computeWorkloadPreregistrationHash,
+  createWorkloadPreregistration,
+  validateWorkloadPreregistration,
   evaluateWorkload,
   evaluateWorkloadGates,
   estimateWorkloadCost,
 } from './benchmark/workloadEvaluation';
 export type {
   WorkloadTaskSpec,
-  WorkloadCandidateOutcome,
   WorkloadPreregistration,
+  WorkloadPreregistrationInput,
   WorkloadLiftComparison,
+  WorkloadCacheTelemetry,
   WorkloadPolicyMetrics,
   WorkloadGateCriterion,
   WorkloadGateResult,
@@ -435,6 +439,40 @@ export type {
   WorkloadGateInput,
   WorkloadEvalPolicy,
 } from './benchmark/workloadEvaluation';
+
+export {
+  VERIFIER_RECEIPT_SCHEMA_VERSION,
+  VERIFIER_COMMAND_KINDS,
+  signVerifierReceipt,
+  verifyVerifierReceiptSignature,
+  verifierReceiptDigest,
+  validateVerifierReceipt,
+  codingCriteriaFromReceipt,
+} from './evaluation/verifierReceipt';
+export type {
+  VerifierCommandKind,
+  VerifierCommandResult,
+  VerifierArtifact,
+  VerifierEnvironment,
+  VerifierReceipt,
+  UnsignedVerifierReceipt,
+  ValidateVerifierReceiptOptions,
+} from './evaluation/verifierReceipt';
+
+export {
+  CODING_VERIFIER_ID,
+  CODING_VERIFIER_VERSION,
+  hashVerifierArtifacts,
+  runCodingVerifier,
+  verificationFromReceipt,
+  validateVerificationAgainstReceipt,
+  verifierCommandsDigest,
+} from './evaluation/codingVerifier';
+export type {
+  CodingCommandArgv,
+  CodingVerifierCommands,
+  CodingVerifierInput,
+} from './evaluation/codingVerifier';
 
 export {
   CORPUS_TOURNAMENT_SCHEMA_VERSION,
