@@ -86,9 +86,14 @@ processes are never launched with `--no-warnings`.
 
 `ProviderDefinition.modelVersions?: Record<string, string>` maps a model name to an explicit
 version, used by the canonical identity (`provider/model@version`). As of 2026-12-26, none of
-the 19 providers in `~/.config/a3m-router/providers.json` declare `modelVersions`, so all
-gateway records use the honest `unknown` placeholder (`provider/model@unknown`). No version is
-inferred or invented.
+the 19 providers in `~/.config/a3m-router/providers.json` declare `modelVersions`, so records
+use the honest `unknown` placeholder (`provider/model@unknown`) unless the model identifier is
+an immutable dated snapshot (`...-YYYY-MM-DD` / `...-YYYYMMDD`), in which case the date is the
+exact version. Every attempt record also stores `modelVersionSource`
+(`exact_version` | `configured_version` | `mutable_alias` | `unknown_version`); the field is
+optional for backwards compatibility and older records are classified on read.
+
+Inspect the distribution with `a3m-router memory inspect --versions`. See ADR-008.
 
 ## Schema (episodes-v1)
 

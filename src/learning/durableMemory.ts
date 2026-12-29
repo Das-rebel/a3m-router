@@ -46,6 +46,7 @@ import {
   type RequestRecord,
 } from './episodeStore';
 import { TASK_SIGNATURE_SCHEMA_VERSION, deriveTaskSignature, type TaskSignature } from './taskSignature';
+import type { ModelVersionSource } from '../identity/modelVersionProvenance';
 import { LearningProjection, type LearningProjectionStats } from './learningProjection';
 import { VERSION } from '../version';
 
@@ -576,6 +577,8 @@ export interface AttemptInput {
   provider: string;
   model: string;
   modelVersion: string;
+  /** Provenance of `modelVersion` (exact / configured / mutable alias / unknown). */
+  modelVersionSource?: ModelVersionSource;
   parentAttemptId?: string;
   fallbackUsed: boolean;
   taskNiche: Record<string, number>;
@@ -810,6 +813,7 @@ export class GatewayMemory {
         provider: input.provider,
         model: input.model,
         modelVersion: input.modelVersion,
+        modelVersionSource: input.modelVersionSource,
         fallbackUsed: input.fallbackUsed,
         attemptIndex: input.attemptIndex,
         evidenceStatus: 'observed',
@@ -833,6 +837,7 @@ export class GatewayMemory {
         provider: input.provider,
         model: input.model,
         modelVersion: input.modelVersion,
+        ...(input.modelVersionSource ? { modelVersionSource: input.modelVersionSource } : {}),
         parentAttemptId: input.parentAttemptId,
         fallbackUsed: input.fallbackUsed,
         transportOutcome: input.transportOutcome,
@@ -858,6 +863,7 @@ export class GatewayMemory {
           provider: input.provider,
           model: input.model,
           modelVersion: input.modelVersion,
+          modelVersionSource: input.modelVersionSource,
           fallbackUsed: input.fallbackUsed,
           attemptIndex: input.attemptIndex,
           retryCount: input.retryCount ?? 0,
@@ -884,6 +890,7 @@ export class GatewayMemory {
             provider: input.provider,
             model: input.model,
             modelVersion: input.modelVersion,
+            modelVersionSource: input.modelVersionSource,
             transportOutcome: input.transportOutcome,
             responseUsability: input.responseUsability,
             evidenceStatus: 'observed',
@@ -906,6 +913,7 @@ export class GatewayMemory {
             provider: input.provider,
             model: input.model,
             modelVersion: input.modelVersion,
+            modelVersionSource: input.modelVersionSource,
             taskOutcome: v.outcome,
             verifierId: v.verifierId,
             verifierVersion: v.verifierVersion,

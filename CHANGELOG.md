@@ -44,6 +44,32 @@
   Recombining the same five slices is not evidence; the next confirmation needs an independent
   workload and a pre-registered primary composition.
 
+### Added (model-version provenance, ADR-008)
+- `src/identity/modelVersionProvenance.ts`: resolves a candidate's model version and
+  its provenance with four explicit classes — `exact_version` (provider metadata, an immutable
+  dated model identifier, or a documented provider response), `configured_version`
+  (`provider.modelVersions`), `mutable_alias`, and `unknown_version`.
+  - Immutable dated identifiers (`...-YYYY-MM-DD`, `...-YYYYMMDD`, including provider-prefixed
+    forms) are recognised as exact versions. A year alone, a `-latest`/`-preview` alias and a
+    marketing name are never treated as a version.
+  - Unknown stays unknown: a mutable alias keeps the explicit `unknown` placeholder in the
+    identity and is labelled `mutable_alias`; no version is invented.
+  - Different exact versions produce different candidate identities, so evidence for one exact
+    version cannot contaminate another's capability estimate.
+  - `ModelVersionSource`, `ModelVersionProvenance`, `ModelVersionInput`,
+    `VersionProvenanceCounts` and helpers are exported from the package root.
+- `modelVersionSource` is recorded on `LearningEvent` and `AttemptRecord`, is validated, and
+  is optional for backwards compatibility (old records are classified on read by
+  `classifyExistingModelVersion`).
+- `modelMapper` and `advancedRouter` now derive `modelVersion` through the provenance
+  resolver (configured version -> immutable identifier -> explicit unknown).
+- New CLI diagnostic: `a3m-router memory inspect [--versions] [--dir PATH] [--json]` reports raw
+  request/attempt counts and the provenance distribution. The `concrete-version fraction`
+  counts only `exact_version + configured_version` and the CLI prints that definition.
+- 22 unit/integration tests in `tests/identity/modelVersionProvenance.test.ts` plus 4 CLI tests
+  in `tests/tools/memoryInspectCli.test.ts` covering version drift, unknown versions, alias
+  changes, migration, candidate identity isolation, and invalid sources.
+
 ## [2.19.0] - 2026-12-27
 
 ### Added (LLMRouterBench multi-slice measurement programme)

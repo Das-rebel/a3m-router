@@ -12,6 +12,7 @@
  */
 
 import { getAvailableProviders } from "../providers/providerConfig";
+import { resolveModelVersionProvenance } from "../identity/modelVersionProvenance";
 import { estimateCost, countTokens } from "../utils/tokenUtils";
 import { logScaleCostScore } from "../utils/costUtils";
 import { quickselectTopK } from "../utils/sorting";
@@ -145,7 +146,7 @@ interface ModelProfile {
   supports_multimodal: boolean;
   name: string;
   provider: string;
-  /** Explicit configured version (provider.modelVersions[model]), if any. */
+  /** Model version from configuration or an immutable model identifier; `unknown` otherwise. */
   modelVersion?: string;
   providerName: string;
   cost_per_1k_input: number;
@@ -318,10 +319,14 @@ function buildModelProfiles(): Record<string, ModelProfile> {
         name: modelKey,
         provider: providerId,
         providerName: provider.name,
-        modelVersion:
-          provider.modelVersions && typeof provider.modelVersions === 'object'
-            ? provider.modelVersions[model]?.trim() || undefined
-            : undefined,
+        modelVersion: resolveModelVersionProvenance({
+          provider: providerId,
+          model,
+          configuredVersion:
+            provider.modelVersions && typeof provider.modelVersions === 'object'
+              ? provider.modelVersions[model]
+              : undefined,
+        }).modelVersion,
         cost_per_1k_input: costPerKInput,
         cost_per_1k_output: costPerKOutput,
         latency_ms: provider.type === 'cli' ? 5000 : (provider.priority * 200 + 300),

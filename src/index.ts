@@ -215,6 +215,22 @@ export {
   normalizeModelVersion,
 } from './identity/candidateIdentity';
 export type { CandidateIdentity } from './identity/candidateIdentity';
+export {
+  MODEL_VERSION_PROVENANCE_SCHEMA_VERSION,
+  MODEL_VERSION_SOURCES,
+  extractImmutableModelVersion,
+  isMutableAliasModel,
+  isModelVersionSource,
+  resolveModelVersionProvenance,
+  classifyExistingModelVersion,
+  summarizeVersionProvenance,
+} from './identity/modelVersionProvenance';
+export type {
+  ModelVersionSource,
+  ModelVersionProvenance,
+  ModelVersionInput,
+  VersionProvenanceCounts,
+} from './identity/modelVersionProvenance';
 
 export {
   LEDGER_SCHEMA_VERSION,
