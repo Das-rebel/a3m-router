@@ -17,7 +17,6 @@
 - The oracle gap compared the oracle's full-holdout rate against the memory policy's selected-only
   rate. Both sides are now measured on the same matched task set
   (`oracleGapOnMatchedTasks`), and the cost criterion uses same-task costs on both sides.
-
 ### Added (selection coverage and total policy impact)
 - `uniqueSelectedTasks`, `uniqueSelectedTasksWithVerifiedOutcome` and `selectionCoverage`: distinct
   decided tasks and their coverage of the complete holdout. Repeated trials of one task cannot
@@ -34,7 +33,6 @@
   above the threshold passing, a zero-selection policy not passing, a tiny selected subset not
   passing, repeated trials not inflating coverage, the full-workload legacy comparison, the
   matched-task oracle gap, and insufficient evidence for missing confidence or a small holdout.
-
 ### Measured (the gate is now stricter, and the pooled result does not replicate)
 - Under the corrected gate the five-slice pool returns **fail** (lift +0.0184, interval
   [-0.0103, 0.0460]) rather than passing on the point estimate, and `emorynlp/test` returns
