@@ -30,6 +30,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import { CandidateIdentityError, candidateIdentity } from '../identity/candidateIdentity';
+import { isModelVersionSource, type ModelVersionSource } from '../identity/modelVersionProvenance';
 import { withFileLock } from '../utils/fileLock';
 import type { VerifierKind } from '../evaluation/verifierRegistry';
 
@@ -167,6 +168,12 @@ export interface LearningEvent {
   provider?: string;
   model?: string;
   modelVersion?: string;
+  /**
+   * Provenance of `modelVersion` (exact / configured / mutable alias / unknown).
+   * Optional for backwards compatibility with existing records; readers classify
+   * missing values with `classifyExistingModelVersion`.
+   */
+  modelVersionSource?: ModelVersionSource;
   executionMode?: string;
 
   /** Eligible candidate set (canonical identities) at decision time. */
@@ -550,6 +557,9 @@ export function validateLearningEvent(e: unknown, opts: EventValidationOptions =
   }
 
   // Enumerated outcomes.
+  if (o.modelVersionSource != null && !isModelVersionSource(o.modelVersionSource)) {
+    errors.push('modelVersionSource');
+  }
   if (o.transportOutcome != null && !(TRANSPORT_OUTCOMES as readonly unknown[]).includes(o.transportOutcome)) {
     errors.push('transportOutcome');
   }

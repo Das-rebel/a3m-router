@@ -145,8 +145,30 @@ See `docs/DURABLE_MEMORY_STORAGE.md` for the storage trade-offs.
 | `A3M_DECISION_POLICY_VERSION` | `legacy-policy-v1` | Decision policy label stored in request records and events |
 
 Providers may declare `modelVersions` (model name -> version) in their provider configuration.
-The gateway uses that value in the canonical candidate identity (`provider/model@version`); when
-absent it records the explicit `unknown` placeholder. Deterministic response verification
+The gateway uses that value in the canonical candidate identity (`provider/model@version`).
+When absent, A3M falls back in this order (see ADR-008):
+1. an exact version reported by the provider (metadata / documented response), if any;
+2. `provider.modelVersions[model]` -> `configured_version`;
+3. an immutable dated model identifier (`...-YYYY-MM-DD` or `...-YYYYMMDD`) ->
+   `exact_version`, e.g. `gpt-4o-2024-08-06` -> `2024-08-06`;
+4. otherwise a `mutable_alias` (the alias is recorded, but the version stays the explicit
+   `unknown` placeholder) or, when nothing is known at all, `unknown_version`.
+
+A version is never inferred from a marketing name or a mutable alias, and evidence for one
+exact version cannot contaminate another version's estimate: different exact versions have
+different canonical identities.
+
+Inspect the provenance distribution of the stored memory:
+
+```bash
+npx a3m-router memory inspect --versions
+npx a3m-router memory inspect --versions --json
+npx a3m-router memory inspect --versions --dir ~/.a3m-router/memory
+```
+
+The report counts each attempt record as `exact_version`, `configured_version`, `mutable_alias`
+or `unknown_version`. `concrete-version fraction` counts only `exact_version + configured_version`
+— unknown and mutable alias are **not** counted. Deterministic response verification
 (JSON / tool-call structure / truncation) runs on usable non-streaming responses and records
 `verification_completed` events with verifier identity `gateway-contract-verifier@1`; free-form
 text yields no verification evidence rather than a fake success.

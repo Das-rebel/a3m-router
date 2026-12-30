@@ -51,6 +51,7 @@ import {
   type TransportOutcome,
 } from './eventLedger';
 import type { VerifierKind } from '../evaluation/verifierRegistry';
+import { isModelVersionSource, type ModelVersionSource } from '../identity/modelVersionProvenance';
 import type { TaskSignature } from './taskSignature';
 import { withFileLock } from '../utils/fileLock';
 export { withFileLock } from '../utils/fileLock';
@@ -116,6 +117,8 @@ export interface AttemptRecord {
   provider: string;
   model: string;
   modelVersion: string;
+  /** Provenance of `modelVersion` (absent on records written before it existed). */
+  modelVersionSource?: ModelVersionSource;
   /** Previous attempt this one retried or fell back from. */
   parentAttemptId?: string;
   fallbackUsed: boolean;
@@ -268,6 +271,9 @@ export function validateAttemptRecord(a: unknown): string[] {
     if (o.provider !== parsed.provider) errors.push('provider');
     if (o.model !== parsed.model) errors.push('model');
     if (o.modelVersion !== parsed.modelVersion) errors.push('modelVersion');
+  }
+  if (o.modelVersionSource != null && !isModelVersionSource(o.modelVersionSource)) {
+    errors.push('modelVersionSource');
   }
 
   if (!(TRANSPORT_OUTCOMES as readonly unknown[]).includes(o.transportOutcome)) {
