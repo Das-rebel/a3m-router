@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+### Added (dogfood pilot runner)
+- `a3m-router workload verify` runs the trusted coding verifier for one task/candidate,
+  signs the receipt, derives the verification from the receipt's exit codes, writes
+  `<out-dir>/receipts/<receiptId>.json`, and appends the evidence record to
+  `<out-dir>/workload-evidence.jsonl`. Accepts commands as whitespace-separated argv or a
+  JSON array and executes them without a shell.
+- `examples/coding-pilot/run_dogfood.mjs` dogfoods the pilot against this repository: verifies
+  HEAD against its parent with build (`npm run build`), test (`npx vitest run tests/`),
+  acceptance (`node eval/check_golden_routes.js`) and regression (`npx vitest run test/`),
+  then audits the ledger and prints the scorecard.
+- 6 new CLI tests for `workload verify` (receipt + evidence written and audited, failed command
+  records a failure outcome, missing options, malformed base SHA, malformed command argv,
+  secret from environment).
+
+### Added (optional LiteLLM evidence-layer integration, ADR-010)
+- `python/a3m/litellm_evidence.py`: `A3MLiteLLMEvidenceLogger`, a passive LiteLLM
+  callback that records execution evidence for A3M without replacing LiteLLM's
+  routing or gateway.
+  - Hooks: `log_success_event`, `log_failure_event`, `async_log_success_event`,
+    `async_log_failure_event`; every hook is failure-isolated (errors counted in
+    `logger.errors()`, never raised into LiteLLM).
+  - Identity normalisation mirrors ADR-008 (`exact_version` / `configured_version` /
+    `mutable_alias` / `unknown_version`).
+  - Attempts link to one logical task via `metadata["a3m_task_id"]`; retries and
+    fallbacks from `metadata["a3m_retries"]` / `metadata["a3m_fallback"]`.
+  - A successful HTTP request is never task success: records stay `unverified` until
+    `record_task_outcome` attaches an externally verified outcome derived from the
+    contract's required criteria, preserving verifier id/version and
+    `verifierConfidence`.
+  - Raw prompts/completions are never read or stored; no network calls; atomic JSONL
+    persistence; `recommend()` is disabled by default and cannot alter routing.
+  - `export_evidence`, `delete_task`, `clear_evidence` for customer control.
+- New CLI subcommands: `a3m-router workload audit --file PATH` (validate + replay)
+  and `a3m-router workload import --file PATH --dir PATH` (import into
+  `<dir>/workload-evidence.jsonl`).
+- `examples/litellm/evidence_logger_example.py` and
+  `docs/LITELLM_EVIDENCE_INTEGRATION.md` documenting deployment, configuration,
+  failure isolation and rollback.
+- 33 new tests: 26 Python tests (`tests/python/test_litellm_evidence.py`, including
+  cross-language interoperability with the Node CLI) and 7 TS CLI tests
+  (`tests/tools/workloadCli.test.ts`).
+
 ### Fixed (the rollout gate contradicted ADR-003)
 - `lift_over_historical_model` was a **blocking** criterion and historical-baseline availability
   counted towards `insufficient_evidence`, while ADR-003 states the historical baseline is a

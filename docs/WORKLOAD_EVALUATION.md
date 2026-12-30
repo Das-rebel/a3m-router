@@ -201,6 +201,55 @@ The gate:
 returns the expected spend, or `null` when the per-call cost is unknown.
 **No paid inference is run by this harness.**
 
+## Running the trusted verifier from the CLI
+
+`a3m-router workload verify` runs `runCodingVerifier` for one task and candidate, signs the
+receipt, derives the verification from the receipt's exit codes, and records the evidence record:
+
+```bash
+a3m-router workload verify \
+  --task-id task-1 \
+  --provider acme --model coder --model-version 1 \
+  --repo /path/to/repo \
+  --base-sha "$(git rev-parse HEAD~1)" --result-sha "$(git rev-parse HEAD)" \
+  --build "npm run build" \
+  --test "npx vitest run tests/" \
+  --acceptance "node eval/check_golden_routes.js" \
+  --regression "npx vitest run test/" \
+  --out-dir ~/.a3m-router/pilot \
+  --receipt-secret "$A3M_VERIFIER_RECEIPT_SECRET"
+```
+
+- Commands are argv arrays separated by whitespace, or a JSON array of strings
+  (e.g. `'["npm","run","build"]'`). They are executed without a shell.
+- The receipt is written to `<out-dir>/receipts/<receiptId>.json` and the evidence record is
+  appended to `<out-dir>/workload-evidence.jsonl`.
+- The receipt secret can be passed with `--receipt-secret` or `A3M_VERIFIER_RECEIPT_SECRET`.
+- `--json` prints the scorecard as JSON (task, candidate, repository base/result SHA, verifier,
+  per-command exit codes, outcome, receipt/evidence paths, cost `null` because the verifier
+  measures no provider cost).
+
+### Dogfood pilot
+
+`examples/coding-pilot/run_dogfood.mjs` runs the full pilot loop against this repository:
+
+```bash
+npm run build
+node examples/coding-pilot/run_dogfood.mjs [--repo DIR] [--out-dir DIR]
+```
+
+It verifies HEAD against its parent commit with:
+
+| Command kind | Command |
+|---|---|
+| build | `npm run build` |
+| test | `npx vitest run tests/` |
+| acceptance | `node eval/check_golden_routes.js` |
+| regression | `npx vitest run test/` |
+
+then audits the ledger and prints the scorecard. No model inference is run and no external API is
+called.
+
 ## Running the harness
 
 ```ts
