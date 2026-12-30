@@ -12,6 +12,10 @@ on:
         required: true
         default: "latest"
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   fix-tag:
     runs-on: ubuntu-latest
@@ -20,7 +24,9 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org/
+      - name: Ensure npm >= 11.5.1 for Trusted Publishing
+        run: |
+          npm install -g npm@11
+          npm --version
       - name: dist-tag add
         run: npm dist-tag add adaptive-memory-multi-model-router@${{ inputs.version }} ${{ inputs.tag }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.npm_token }}
