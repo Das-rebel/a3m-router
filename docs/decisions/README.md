@@ -72,6 +72,7 @@ measured; none are projected.
 | Cost was per-request only and a missing cost was silently treated as zero | `src/learning/workloadLedger.ts`, `src/benchmark/workloadEvaluation.ts` | ADR-009 (updated) |
 | A3M had no way to gather execution evidence from a gateway the customer already runs (LiteLLM); evidence could only come from A3M's own proxy | `python/a3m/litellm_evidence.py`, `tests/python/test_litellm_evidence.py` | ADR-010 |
 | There was no CLI to run the trusted coding verifier and record a receipt-backed outcome for a real repository task | `src/cli.ts` (`workload verify`), `examples/coding-pilot/run_dogfood.mjs`, `tests/tools/workloadCli.test.ts` | ADR-009 |
+| There was no report turning audited workload evidence into the six audit answers (completion per task, acceptance/regression, cost per passing task, cost drivers, cheaper-model trade-off, recommendation) | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 |
 
 ## What the graph does not yet contain
 

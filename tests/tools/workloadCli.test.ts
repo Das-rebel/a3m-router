@@ -329,3 +329,176 @@ describe('a3m-router workload verify', () => {
     expect(JSON.parse(res.stdout).taskOutcome).toBe('success');
   });
 });
+
+describe('a3m-router workload report', () => {
+  it.skipIf(!hasDist)('emits a JSON audit report over a verified ledger', () => {
+    const outDir = join(dir, 'pilot-report');
+    const verify = spawnSync(
+      process.execPath,
+      [
+        CLI,
+        'workload',
+        'verify',
+        '--task-id',
+        'report-task',
+        '--provider',
+        'acme',
+        '--model',
+        'coder',
+        '--model-version',
+        '1',
+        '--repo',
+        dir,
+        '--base-sha',
+        'a'.repeat(40),
+        '--result-sha',
+        'b'.repeat(40),
+        '--build',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--test',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--acceptance',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--regression',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--out-dir',
+        outDir,
+        '--receipt-secret',
+        TEST_SECRET,
+        '--json',
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(verify.status, verify.stderr).toBe(0);
+    const evidenceFile = JSON.parse(verify.stdout).evidencePath;
+
+    const report = spawnSync(
+      process.execPath,
+      [CLI, 'workload', 'report', '--file', evidenceFile, '--receipt-secret', TEST_SECRET, '--json'],
+      { encoding: 'utf8' }
+    );
+    expect(report.status, report.stderr).toBe(0);
+    const parsed = JSON.parse(report.stdout);
+    expect(parsed.schemaVersion).toBe('workload-report-v1');
+    expect(parsed.audit.ok).toBe(true);
+    expect(parsed.tasks).toHaveLength(1);
+    expect(parsed.tasks[0].completedBy).toEqual(['acme/coder@1']);
+    expect(parsed.byCandidate).toHaveLength(1);
+    expect(parsed.byCandidate[0].verifiedSuccesses).toBe(1);
+    expect(parsed.recommendation.action).toBe('insufficient_evidence');
+  });
+
+  it.skipIf(!hasDist)('prints a markdown report by default', () => {
+    const outDir = join(dir, 'pilot-report-md');
+    const verify = spawnSync(
+      process.execPath,
+      [
+        CLI,
+        'workload',
+        'verify',
+        '--task-id',
+        'report-task-md',
+        '--provider',
+        'acme',
+        '--model',
+        'coder',
+        '--model-version',
+        '1',
+        '--repo',
+        dir,
+        '--base-sha',
+        'a'.repeat(40),
+        '--result-sha',
+        'b'.repeat(40),
+        '--build',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--test',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--acceptance',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--regression',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--out-dir',
+        outDir,
+        '--receipt-secret',
+        TEST_SECRET,
+        '--json',
+      ],
+      { encoding: 'utf8' }
+    );
+    const evidenceFile = JSON.parse(verify.stdout).evidencePath;
+    const report = spawnSync(
+      process.execPath,
+      [CLI, 'workload', 'report', '--file', evidenceFile, '--receipt-secret', TEST_SECRET],
+      { encoding: 'utf8' }
+    );
+    expect(report.status, report.stderr).toBe(0);
+    expect(report.stdout).toContain('# AI Coding Model Audit');
+    expect(report.stdout).toContain('Which model completed each task?');
+    expect(report.stdout).toContain('## Recommendation');
+  });
+
+  it.skipIf(!hasDist)('fails when a record was forged or tampered', () => {
+    const outDir = join(dir, 'pilot-report-bad');
+    const verify = spawnSync(
+      process.execPath,
+      [
+        CLI,
+        'workload',
+        'verify',
+        '--task-id',
+        'report-task-bad',
+        '--provider',
+        'acme',
+        '--model',
+        'coder',
+        '--model-version',
+        '1',
+        '--repo',
+        dir,
+        '--base-sha',
+        'a'.repeat(40),
+        '--result-sha',
+        'b'.repeat(40),
+        '--build',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--test',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--acceptance',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--regression',
+        JSON.stringify([process.execPath, '-e', 'process.exit(0)']),
+        '--out-dir',
+        outDir,
+        '--receipt-secret',
+        TEST_SECRET,
+        '--json',
+      ],
+      { encoding: 'utf8' }
+    );
+    const evidenceFile = JSON.parse(verify.stdout).evidencePath;
+    // Tamper with the stored evidence: flip one criterion to false.
+    const records = readFileSync(evidenceFile, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    records[0].verification.criteria[0].passed = false;
+    writeFileSync(evidenceFile, records.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+
+    const report = spawnSync(
+      process.execPath,
+      [CLI, 'workload', 'report', '--file', evidenceFile, '--receipt-secret', TEST_SECRET, '--json'],
+      { encoding: 'utf8' }
+    );
+    expect(report.status).toBe(1);
+    const parsed = JSON.parse(report.stdout);
+    expect(parsed.excludedRecords).toHaveLength(1);
+    expect(parsed.excludedRecords[0].reasons.join(' ')).toMatch(/receipt proves|recorded/);
+  });
+
+  it.skipIf(!hasDist)('reports a missing required flag', () => {
+    const res = spawnSync(process.execPath, [CLI, 'workload', 'report'], { encoding: 'utf8' });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('--file');
+  });
+});

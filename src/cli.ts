@@ -38,6 +38,10 @@ import {
 } from './evaluation/codingVerifier';
 import { classifyExistingModelVersion } from './identity/modelVersionProvenance';
 import {
+  buildWorkloadReport,
+  formatWorkloadReportMarkdown,
+} from './benchmark/workloadReport';
+import {
   WORKLOAD_EVIDENCE_SCHEMA_VERSION,
   WorkloadEvidenceLedger,
   auditWorkloadLedger,
@@ -90,6 +94,12 @@ function printHelp(): void {
                                               and record a signed receipt + evidence
     a3m-router workload audit --file PATH [--receipt-secret S] [--json]
                                               Validate and replay workload evidence
+    a3m-router workload report --file PATH [--receipt-secret S] [--json]
+                                              AI coding model audit report (who completed
+                                              what, cost per passing task, cost drivers,
+                                              cheaper-model trade-off, recommendation)
+                                              Optional: --baseline <candidateId>
+                                              --min-shared-tasks N --max-cost-ratio X
     a3m-router workload import --file PATH --dir PATH [--receipt-secret S] [--json]
                                               Validate and import workload evidence
                                               into <dir>/workload-evidence.jsonl
@@ -558,6 +568,54 @@ function runWorkloadVerify(args: string[]): number {
   return 0;
 }
 
+/**
+ * `a3m-router workload report` — the AI coding model audit report.
+ *
+ * Reads workload evidence, authenticates it, and emits a reproducible report that
+ * answers: which model completed each task, which passed the acceptance and
+ * regression checks, cost per passing task, the cost drivers, the cheaper-model
+ * trade-off, and whether the evidence supports recommending a different model.
+ *
+ * Exit code is 1 when the audit fails or any record was excluded, even though the
+ * report is still printed so the problems are visible.
+ */
+function runWorkloadReport(args: string[]): number {
+  const file = flagValue(args, '--file');
+  if (!file) {
+    console.error('a3m-router: workload report requires --file PATH');
+    return 1;
+  }
+  const json = args.includes('--json');
+  const receiptSecret = receiptSecretFrom(args);
+  const { records, lineErrors } = readWorkloadEvidenceFile(file);
+
+  const minSharedTasks = flagValue(args, '--min-shared-tasks');
+  const maxCostRatio = flagValue(args, '--max-cost-ratio');
+  const baselineCandidateId = flagValue(args, '--baseline');
+
+  const report = buildWorkloadReport({
+    evidence: records,
+    receiptSecret,
+    file,
+    ...(minSharedTasks ? { minSharedTasks: Number(minSharedTasks) } : {}),
+    ...(maxCostRatio ? { maxCostRatio: Number(maxCostRatio) } : {}),
+    ...(baselineCandidateId ? { baselineCandidateId } : {}),
+  });
+
+  // Malformed lines are reported in the audit section too.
+  if (lineErrors.length > 0) {
+    report.audit.issues = [...lineErrors, ...report.audit.issues];
+    report.audit.ok = false;
+  }
+
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(formatWorkloadReportMarkdown(report));
+  }
+  return report.audit.ok && report.excludedRecords.length === 0 ? 0 : 1;
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   const command = args[0];
@@ -569,8 +627,9 @@ function main(): void {
       if (sub === 'audit') code = runWorkloadAudit(args.slice(2));
       else if (sub === 'import') code = runWorkloadImport(args.slice(2));
       else if (sub === 'verify') code = runWorkloadVerify(args.slice(2));
+      else if (sub === 'report') code = runWorkloadReport(args.slice(2));
       else {
-        console.error('a3m-router: unknown workload subcommand (use audit, import or verify)');
+        console.error('a3m-router: unknown workload subcommand (use audit, import, report or verify)');
         code = 1;
       }
       if (code !== 0) process.exit(code);

@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Added (AI coding model audit report)
+- `src/benchmark/workloadReport.ts`: `buildWorkloadReport()` and
+  `formatWorkloadReportMarkdown()` turn authenticated workload evidence into a
+  reproducible report that answers: which model completed each task, which
+  passed the acceptance and regression checks, cost per passing task, the cost
+  drivers (retries, model switches, fallbacks, cache tokens/misses/rebuilds),
+  the cheaper-model quality/time trade-off, and whether the evidence supports
+  recommending a different model.
+  - Records that fail validation or receipt authentication are excluded and
+    listed.
+  - Missing cost/cache data is reported as `null` (unavailable), never zero,
+    and the report lists its own limitations.
+  - Recommendations require a baseline incumbent (`baselineCandidateId`, CLI
+    `--baseline`; defaults to the most-observed candidate), at least
+    `minSharedTasks` (default 20) shared verified tasks, a paired 95% CI lower
+    bound above zero, and a cost ratio at most `maxCostRatio` (default 1.25).
+- New CLI: `a3m-router workload report --file PATH [--receipt-secret S]
+  [--json] [--baseline ID] [--min-shared-tasks N] [--max-cost-ratio X]`.
+- 16 new report tests (`tests/benchmark/workloadReport.test.ts`) and 4 new CLI
+  tests (`tests/tools/workloadCli.test.ts`).
+
 ### Added (dogfood pilot runner)
 - `a3m-router workload verify` runs the trusted coding verifier for one task/candidate,
   signs the receipt, derives the verification from the receipt's exit codes, writes

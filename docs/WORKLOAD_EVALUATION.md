@@ -229,6 +229,52 @@ a3m-router workload verify \
   per-command exit codes, outcome, receipt/evidence paths, cost `null` because the verifier
   measures no provider cost).
 
+### Auditing a model: the AI coding model audit report
+
+`a3m-router workload report --file <evidence.jsonl> [--receipt-secret S] [--json]` turns
+audited workload evidence into a reproducible report that answers:
+
+1. **Which model actually completed each task?** (`tasks[].completedBy`)
+2. **Which model passed the independent acceptance and regression checks?**
+   (per-attempt criterion table: `build_succeeds`, `tests_pass`,
+   `independent_acceptance`, `no_regression`, with verifier id/version and receipt id)
+3. **What was the total cost per passing task?** (`byCandidate[].costPerVerifiedSuccessUsd`,
+   `null` when any attempt's cost is missing)
+4. **How much did retries, model switches and cache misses cost?** (`costDrivers`: retries,
+   modelSwitches, fallbacks, cache read/write tokens, cache misses, cold-cache rebuilds,
+   cost of attempts with retries, cost of attempts after a model switch)
+5. **Did a cheaper model reduce quality or increase completion time?**
+   (`cheaperModelComparison`: cheapest vs highest-success candidate, with `reducedQuality`
+   and `increasedCompletionTime`, `null` when either side is unavailable)
+6. **Is there enough evidence to recommend a different model?** (`recommendation`)
+
+The recommendation compares a candidate against the **incumbent baseline** (`--baseline
+<candidateId>`; when omitted, the candidate with the most verified outcomes). It is made only when:
+- at least two candidates have verified outcomes,
+- at least `--min-shared-tasks` (default 20) tasks have verified outcomes for both the
+  candidate and the baseline,
+- the paired 95% bootstrap **lower bound** of the verified-success lift is above zero, and
+- the cost ratio is at most `--max-cost-ratio` (default 1.25).
+
+Otherwise the recommendation is `no_change` or `insufficient_evidence`, with the reason stated.
+
+The report always lists its own `limitations` (excluded records, missing costs, missing cache
+telemetry, tasks with only unverified attempts, insufficient evidence for a recommendation).
+A record that fails validation or receipt authentication is excluded and never counted.
+
+Example on the dogfood ledger produced by `run_dogfood.mjs`:
+
+```bash
+node dist/cli.js workload report \
+  --file ~/.a3m-router/pilot/workload-evidence.jsonl \
+  --receipt-secret "$A3M_VERIFIER_RECEIPT_SECRET" \
+  --json
+```
+
+With a single candidate, the report correctly returns
+`recommendation.action = "insufficient_evidence"` and cost fields as `null` when no provider
+cost was measured.
+
 ### Dogfood pilot
 
 `examples/coding-pilot/run_dogfood.mjs` runs the full pilot loop against this repository:

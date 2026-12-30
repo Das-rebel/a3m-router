@@ -441,6 +441,22 @@ export type {
 } from './benchmark/workloadEvaluation';
 
 export {
+  WORKLOAD_REPORT_SCHEMA_VERSION,
+  buildWorkloadReport,
+  formatWorkloadReportMarkdown,
+} from './benchmark/workloadReport';
+export type {
+  WorkloadReportAttempt,
+  WorkloadReportTask,
+  WorkloadReportCandidate,
+  WorkloadReportCostDrivers,
+  WorkloadReportCheaperModelComparison,
+  WorkloadReportRecommendation,
+  WorkloadReport,
+  BuildWorkloadReportInput,
+} from './benchmark/workloadReport';
+
+export {
   VERIFIER_RECEIPT_SCHEMA_VERSION,
   VERIFIER_COMMAND_KINDS,
   signVerifierReceipt,
