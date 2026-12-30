@@ -60,6 +60,17 @@ export interface VerifierReceipt {
   schemaVersion: typeof VERIFIER_RECEIPT_SCHEMA_VERSION;
   receiptId: string;
   taskId: string;
+  /**
+   * One candidate's attempt to complete one logical task. A trajectory may
+   * contain several provider requests, retries and tool attempts.
+   */
+  trajectoryId: string;
+  /**
+   * The exact evidence record ids (attempts) this receipt verifies, sorted and
+   * unique. Binds the receipt to one trajectory, not to every record that
+   * happens to share the same task and candidate.
+   */
+  attemptIds: string[];
   candidateId: string;
   provider: string;
   model: string;
@@ -72,6 +83,8 @@ export interface VerifierReceipt {
     id: string;
     version: string;
   };
+  /** SHA-256 digest of the locked verifier policy manifest this receipt was issued under. */
+  policyDigest: string;
   commands: VerifierCommandResult[];
   environment: VerifierEnvironment;
   artifacts: VerifierArtifact[];
@@ -152,6 +165,12 @@ export interface ValidateVerifierReceiptOptions {
   secret: string;
   expectedTaskId?: string;
   expectedCandidateId?: string;
+  expectedTrajectoryId?: string;
+  /** Exact set of attempt ids the receipt must bind (sorted comparison). */
+  expectedAttemptIds?: string[];
+  /** A single attempt id the receipt must bind (membership check). */
+  expectedAttemptId?: string;
+  expectedPolicyDigest?: string;
   expectedVerifierId?: string;
   expectedVerifierVersion?: string;
 }
@@ -181,6 +200,17 @@ export function validateVerifierReceipt(
   if (!isNonEmptyString(r.provider)) errors.push('provider');
   if (!isNonEmptyString(r.model)) errors.push('model');
   if (!isNonEmptyString(r.modelVersion)) errors.push('modelVersion');
+  if (!isNonEmptyString(r.trajectoryId)) errors.push('trajectoryId');
+  if (
+    !Array.isArray(r.attemptIds) ||
+    r.attemptIds.length === 0 ||
+    !r.attemptIds.every((a) => isNonEmptyString(a))
+  ) {
+    errors.push('attemptIds (must be a non-empty array of attempt record ids)');
+  }
+  if (!isNonEmptyString(r.policyDigest) || !SHA256_HEX.test(String(r.policyDigest))) {
+    errors.push('policyDigest (must be a 64-char lowercase hex SHA-256)');
+  }
 
   const repo = r.repository as Record<string, unknown> | undefined;
   if (!repo || typeof repo !== 'object') {
@@ -285,6 +315,25 @@ export function validateVerifierReceipt(
   }
   if (opts.expectedCandidateId !== undefined && r.candidateId !== opts.expectedCandidateId) {
     errors.push('candidateId (does not match the candidate)');
+  }
+  if (opts.expectedTrajectoryId !== undefined && r.trajectoryId !== opts.expectedTrajectoryId) {
+    errors.push('trajectoryId (does not match the trajectory)');
+  }
+  if (opts.expectedAttemptId !== undefined) {
+    const actual = Array.isArray(r.attemptIds) ? (r.attemptIds as string[]) : [];
+    if (!actual.includes(opts.expectedAttemptId)) {
+      errors.push('attemptIds (do not include this attempt)');
+    }
+  }
+  if (opts.expectedAttemptIds !== undefined) {
+    const expected = [...opts.expectedAttemptIds].sort();
+    const actual = Array.isArray(r.attemptIds) ? [...(r.attemptIds as string[])].sort() : [];
+    if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+      errors.push('attemptIds (do not match the trajectory attempts)');
+    }
+  }
+  if (opts.expectedPolicyDigest !== undefined && r.policyDigest !== opts.expectedPolicyDigest) {
+    errors.push('policyDigest (does not match the locked policy)');
   }
   if (
     opts.expectedVerifierId !== undefined &&

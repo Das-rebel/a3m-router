@@ -38,6 +38,9 @@ CLI = os.path.join(
 TEST_RECEIPT_SECRET = "test-verifier-receipt-secret"
 
 
+TEST_POLICY_DIGEST = "d" * 64
+
+
 def make_receipt(
     task_id,
     provider="openai",
@@ -50,6 +53,9 @@ def make_receipt(
     artifacts=None,
     receipt_id=None,
     commands=None,
+    trajectory_id=None,
+    attempt_ids=None,
+    policy_digest=TEST_POLICY_DIGEST,
 ):
     codes = {"build": 0, "test": 0, "acceptance": 0, "regression": 0}
     codes.update(exit_codes or {})
@@ -64,16 +70,20 @@ def make_receipt(
             }
             for kind in VERIFIER_COMMAND_KINDS
         ]
+    effective_receipt_id = receipt_id or f"receipt-{task_id}"
     payload = {
         "schemaVersion": VERIFIER_RECEIPT_SCHEMA_VERSION,
-        "receiptId": receipt_id or f"receipt-{task_id}",
+        "receiptId": effective_receipt_id,
         "taskId": task_id,
+        "trajectoryId": trajectory_id or f"trajectory:{task_id}",
+        "attemptIds": sorted(attempt_ids or [f"verify:{effective_receipt_id}"]),
         "candidateId": f"{provider}/{model}@{model_version}",
         "provider": provider,
         "model": model,
         "modelVersion": model_version,
         "repository": {"baseSha": "a" * 40, "resultSha": "b" * 40},
         "verifier": {"id": verifier_id, "version": verifier_version},
+        "policyDigest": policy_digest,
         "commands": commands,
         "environment": {"node": "v22.0.0", "platform": "darwin", "arch": "arm64"},
         "artifacts": artifacts or [],
@@ -83,6 +93,32 @@ def make_receipt(
         secret.encode("utf-8"), canonical_json(payload).encode("utf-8"), hashlib.sha256
     ).hexdigest()
     return dict(payload, signature=signature)
+
+
+def receipt_for_records(task_id, records, **kw):
+    """Build a receipt bound to the given records of one trajectory."""
+    trajectory_id = records[0]["trajectoryId"]
+    attempt_ids = sorted(r["recordId"] for r in records)
+    provider = records[0]["provider"]
+    model = records[0]["model"]
+    version = records[0]["modelVersion"]
+    return make_receipt(
+        task_id,
+        provider=provider,
+        model=model,
+        model_version=version,
+        trajectory_id=trajectory_id,
+        attempt_ids=attempt_ids,
+        **kw,
+    )
+
+
+def records_for(logger, task_id, model="gpt-4o-2024-08-06"):
+    return [
+        r
+        for r in logger.records()
+        if r["taskId"] == task_id and r["model"] == model
+    ]
 
 
 class FakeChoice:
@@ -364,11 +400,10 @@ def test_record_task_outcome_derives_and_attaches_verification_from_a_receipt(tm
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="task-1"), FakeResponse(), NOW, NOW))
     assert logger.records()[0]["taskOutcome"] == "unverified"
 
-    receipt = make_receipt("task-1")
-    res = logger.record_task_outcome(
-        "task-1", receipt=receipt, verifier_confidence=0.85, evidence="tests green"
-    )
+    receipt = receipt_for_records("task-1", records_for(logger, "task-1"))
+    res = logger.record_task_outcome("task-1", receipt=receipt)
     assert res["updated"] == 1
+    assert res["trajectoryId"] == logger.records()[0]["trajectoryId"]
     rec = logger.records()[0]
     assert rec["taskOutcome"] == "success"
     assert rec["receipt"]["receiptId"] == "receipt-task-1"
@@ -376,8 +411,6 @@ def test_record_task_outcome_derives_and_attaches_verification_from_a_receipt(tm
     assert rec["verification"]["verifierId"] == "workload-coding-verifier"
     assert rec["verification"]["verifierVersion"] == "1"
     assert rec["verification"]["verifiedProperty"] == "build_and_tests_pass"
-    assert rec["verification"]["verifierConfidence"] == 0.85
-    assert rec["verification"]["evidence"] == "tests green"
     assert rec["verification"]["receiptId"] == "receipt-task-1"
     assert rec["verification"]["receiptDigest"] == verifier_receipt_digest(receipt)
 
@@ -385,22 +418,34 @@ def test_record_task_outcome_derives_and_attaches_verification_from_a_receipt(tm
 def test_record_task_outcome_returns_failure_when_a_receipt_command_failed(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="task-2"), FakeResponse(), NOW, NOW))
-    receipt = make_receipt("task-2", exit_codes={"test": 1})
+    receipt = receipt_for_records(
+        "task-2", records_for(logger, "task-2"), exit_codes={"test": 1}
+    )
     res = logger.record_task_outcome("task-2", receipt=receipt)
     assert res["verification"]["outcome"] == "failure"
     assert logger.records()[0]["taskOutcome"] == "failure"
 
 
-def test_record_task_outcome_rejects_invalid_confidence(tmp_path):
+def test_record_task_outcome_does_not_accept_caller_supplied_confidence(tmp_path):
     logger = make_logger(tmp_path)
-    with pytest.raises(ValueError, match="verifier_confidence"):
-        logger.record_task_outcome("t", receipt=make_receipt("t"), verifier_confidence=1.5)
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t"), FakeResponse(), NOW, NOW))
+    receipt = receipt_for_records("t", records_for(logger, "t"))
+    # the old verifier_confidence keyword is gone: a caller cannot supply confidence
+    with pytest.raises(TypeError):
+        logger.record_task_outcome("t", receipt=receipt, verifier_confidence=0.9)
+    # and a verification carrying verifierConfidence is rejected by validation
+    verification = evaluate_workload_contract(CODING_WORKLOAD_CONTRACT, [], timestamp="2026-12-29T00:00:00.000Z")
+    verification["verifierConfidence"] = 0.9
+    errors = validate_workload_verification(CODING_WORKLOAD_CONTRACT, verification)
+    assert any("verifierConfidence" in e for e in errors)
 
 
 def test_record_task_outcome_rejects_a_forged_receipt(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="task-1"), FakeResponse(), NOW, NOW))
-    forged = make_receipt("task-1", secret="wrong-secret")
+    forged = receipt_for_records(
+        "task-1", records_for(logger, "task-1"), secret="wrong-secret"
+    )
     with pytest.raises(ValueError, match="Invalid verifier receipt"):
         logger.record_task_outcome("task-1", receipt=forged)
     # The record stays unverified (no forged evidence was attached).
@@ -410,9 +455,13 @@ def test_record_task_outcome_rejects_a_forged_receipt(tmp_path):
 def test_record_task_outcome_rejects_an_incomplete_receipt(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="task-1"), FakeResponse(), NOW, NOW))
-    full = make_receipt("task-1")
+    recs = records_for(logger, "task-1")
+    full = receipt_for_records("task-1", recs)
     incomplete = make_receipt(
-        "task-1", commands=[c for c in full["commands"] if c["kind"] != "regression"]
+        "task-1",
+        commands=[c for c in full["commands"] if c["kind"] != "regression"],
+        trajectory_id=full["trajectoryId"],
+        attempt_ids=full["attemptIds"],
     )
     with pytest.raises(ValueError, match="missing required 'regression'"):
         logger.record_task_outcome("task-1", receipt=incomplete)
@@ -431,7 +480,9 @@ def test_record_task_outcome_attaches_to_the_matching_candidate_only(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t", model="openai/gpt-4o-2024-08-06"), FakeResponse(), NOW, NOW))
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t", model="openai/gpt-4o-mini"), FakeResponse(), NOW, NOW))
-    receipt = make_receipt("t")
+    recs = records_for(logger, "t", "gpt-4o-2024-08-06")
+    assert len(recs) == 1
+    receipt = receipt_for_records("t", recs)
     res = logger.record_task_outcome("t", receipt=receipt)
     assert res["updated"] == 1
     outcomes = sorted(r["taskOutcome"] for r in logger.records())
@@ -571,16 +622,14 @@ def test_python_evidence_is_accepted_by_the_node_audit_cli(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t1"), FakeResponse(cost=0.01), NOW, NOW))
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t2"), FakeResponse(cost=0.02), NOW, NOW))
-    logger.record_task_outcome(
-        "t1", receipt=make_receipt("t1"), verifier_confidence=0.9
-    )
+    logger.record_task_outcome("t1", receipt=receipt_for_records("t1", records_for(logger, "t1")))
 
     evidence_file = str(tmp_path / "litellm-evidence.jsonl")
     proc = subprocess.run(
-        ["node", CLI, "workload", "audit", "--file", evidence_file,
-         "--receipt-secret", TEST_RECEIPT_SECRET, "--json"],
+        ["node", CLI, "workload", "audit", "--file", evidence_file, "--json"],
         capture_output=True,
         text=True,
+        env=dict(os.environ, A3M_VERIFIER_RECEIPT_SECRET=TEST_RECEIPT_SECRET),
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
     result = json.loads(proc.stdout)
@@ -595,12 +644,14 @@ def test_python_evidence_is_accepted_by_the_node_audit_cli(tmp_path):
 def test_node_audit_rejects_verified_record_without_a_receipt_secret(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t1"), FakeResponse(), NOW, NOW))
-    logger.record_task_outcome("t1", receipt=make_receipt("t1"))
+    logger.record_task_outcome("t1", receipt=receipt_for_records("t1", records_for(logger, "t1")))
     evidence_file = str(tmp_path / "litellm-evidence.jsonl")
+    env = {k: v for k, v in os.environ.items() if k != "A3M_VERIFIER_RECEIPT_SECRET"}
     proc = subprocess.run(
         ["node", CLI, "workload", "audit", "--file", evidence_file, "--json"],
         capture_output=True,
         text=True,
+        env=env,
     )
     assert proc.returncode == 1
     result = json.loads(proc.stdout)
@@ -612,7 +663,7 @@ def test_node_audit_rejects_verified_record_without_a_receipt_secret(tmp_path):
 def test_node_audit_rejects_tampered_evidence(tmp_path):
     logger = make_logger(tmp_path)
     asyncio.run(logger.async_log_success_event(kwargs_for(task_id="t1"), FakeResponse(), NOW, NOW))
-    logger.record_task_outcome("t1", receipt=make_receipt("t1"))
+    logger.record_task_outcome("t1", receipt=receipt_for_records("t1", records_for(logger, "t1")))
     evidence_file = str(tmp_path / "litellm-evidence.jsonl")
     records = [json.loads(l) for l in open(evidence_file) if l.strip()]
     records[0]["verification"]["criteria"][0]["passed"] = False
@@ -621,10 +672,10 @@ def test_node_audit_rejects_tampered_evidence(tmp_path):
             fh.write(json.dumps(r) + "\n")
 
     proc = subprocess.run(
-        ["node", CLI, "workload", "audit", "--file", evidence_file,
-         "--receipt-secret", TEST_RECEIPT_SECRET, "--json"],
+        ["node", CLI, "workload", "audit", "--file", evidence_file, "--json"],
         capture_output=True,
         text=True,
+        env=dict(os.environ, A3M_VERIFIER_RECEIPT_SECRET=TEST_RECEIPT_SECRET),
     )
     assert proc.returncode == 1
     result = json.loads(proc.stdout)
@@ -640,10 +691,10 @@ def test_node_import_into_memory_dir(tmp_path):
     memory_dir = str(tmp_path / "memory")
 
     proc = subprocess.run(
-        ["node", CLI, "workload", "import", "--file", evidence_file, "--dir", memory_dir,
-         "--receipt-secret", TEST_RECEIPT_SECRET, "--json"],
+        ["node", CLI, "workload", "import", "--file", evidence_file, "--dir", memory_dir, "--json"],
         capture_output=True,
         text=True,
+        env=dict(os.environ, A3M_VERIFIER_RECEIPT_SECRET=TEST_RECEIPT_SECRET),
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
     result = json.loads(proc.stdout)
@@ -661,26 +712,71 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 def test_node_trusted_verifier_receipt_is_accepted_by_the_python_verifier(tmp_path):
     """Cross-language proof: the Node trusted verifier runner signs a receipt and
     the Python evidence layer validates the same HMAC-SHA256 canonical payload."""
+    # A tiny git repository with a base commit and a result commit.
+    gitrepo = os.path.join(str(tmp_path), "gitrepo")
+    os.makedirs(gitrepo)
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=gitrepo, capture_output=True, text=True, check=True)
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("config", "commit.gpgsign", "false")
+    with open(os.path.join(gitrepo, "README.md"), "w") as fh:
+        fh.write("base\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    base_sha = git("rev-parse", "HEAD").stdout.strip()
+    with open(os.path.join(gitrepo, "CHANGED.txt"), "w") as fh:
+        fh.write("result\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "result")
+    result_sha = git("rev-parse", "HEAD").stdout.strip()
+
+    logger = make_logger(tmp_path)
+    asyncio.run(
+        logger.async_log_success_event(
+            kwargs_for(task_id="cross-lang-task"), FakeResponse(), NOW, NOW
+        )
+    )
+    record = logger.records()[0]
+
     script = r"""
 import { runCodingVerifier } from './dist/evaluation/codingVerifier.js';
+import { createVerifierPolicyManifest, lockVerifierPolicyManifest } from './dist/evaluation/verifierPolicy.js';
+import { CODING_WORKLOAD_CONTRACT } from './dist/evaluation/workloadContract.js';
+const cmd = ['node', '-e', 'process.exit(0)'];
+const policy = lockVerifierPolicyManifest(createVerifierPolicyManifest({
+  policyId: 'test/cross-lang', createdAt: '2026-12-29T12:00:00.000Z',
+  verifier: { id: CODING_WORKLOAD_CONTRACT.verifier.id, version: CODING_WORKLOAD_CONTRACT.verifier.version },
+  commands: { build: cmd, test: cmd, acceptance: cmd, regression: cmd },
+  acceptanceSuite: null, regressionSuite: null, requiredArtifacts: [], environment: {}, dependencyLinks: [],
+}), '2026-12-29T12:00:00.000Z');
 const receipt = runCodingVerifier({
   taskId: 'cross-lang-task',
+  trajectoryId: process.env.A3M_TRAJECTORY_ID,
+  attemptIds: [process.env.A3M_ATTEMPT_ID],
   provider: 'openai', model: 'gpt-4o-2024-08-06', modelVersion: '2024-08-06',
-  repositoryDir: process.cwd(),
-  baseSha: 'a'.repeat(40),
-  resultSha: 'b'.repeat(40),
-  receiptSecret: process.env.TEST_RECEIPT_SECRET,
+  repositoryDir: process.env.A3M_REPO_DIR,
+  baseSha: process.env.A3M_BASE_SHA,
+  resultSha: process.env.A3M_RESULT_SHA,
+  policy,
+  receiptId: 'receipt-cross-lang',
+  receiptSecret: process.env.A3M_VERIFIER_RECEIPT_SECRET,
   now: new Date('2026-12-29T12:00:00.000Z'),
-  commands: {
-    build: ['node', '-e', 'process.exit(0)'],
-    test: ['node', '-e', 'process.exit(0)'],
-    acceptance: ['node', '-e', 'process.exit(0)'],
-    regression: ['node', '-e', 'process.exit(0)'],
-  },
 });
 console.log(JSON.stringify(receipt));
 """
-    env = dict(os.environ, TEST_RECEIPT_SECRET=TEST_RECEIPT_SECRET)
+    env = dict(
+        os.environ,
+        A3M_VERIFIER_RECEIPT_SECRET=TEST_RECEIPT_SECRET,
+        A3M_TRAJECTORY_ID=record["trajectoryId"],
+        A3M_ATTEMPT_ID=record["recordId"],
+        A3M_REPO_DIR=gitrepo,
+        A3M_BASE_SHA=base_sha,
+        A3M_RESULT_SHA=result_sha,
+    )
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
         cwd=REPO_ROOT,
@@ -692,24 +788,113 @@ console.log(JSON.stringify(receipt));
     receipt = json.loads(proc.stdout.strip().splitlines()[-1])
     assert validate_verifier_receipt(receipt, TEST_RECEIPT_SECRET) == []
 
-    logger = make_logger(tmp_path)
-    asyncio.run(
-        logger.async_log_success_event(
-            kwargs_for(task_id="cross-lang-task"), FakeResponse(), NOW, NOW
-        )
-    )
     res = logger.record_task_outcome("cross-lang-task", receipt=receipt)
     assert res["verification"]["outcome"] == "success"
     assert logger.records()[0]["taskOutcome"] == "success"
     assert logger.records()[0]["verification"]["verifierId"] == "workload-coding-verifier"
     assert logger.records()[0]["verification"]["verifierVersion"] == "1"
+    assert logger.records()[0]["verification"]["receiptId"] == "receipt-cross-lang"
 
     evidence_file = str(tmp_path / "litellm-evidence.jsonl")
     audit = subprocess.run(
-        ["node", CLI, "workload", "audit", "--file", evidence_file,
-         "--receipt-secret", TEST_RECEIPT_SECRET, "--json"],
+        ["node", CLI, "workload", "audit", "--file", evidence_file, "--json"],
         capture_output=True,
         text=True,
+        env=dict(os.environ, A3M_VERIFIER_RECEIPT_SECRET=TEST_RECEIPT_SECRET),
     )
     assert audit.returncode == 0, audit.stderr + audit.stdout
     assert json.loads(audit.stdout)["ok"] is True
+
+
+# ---------------------------------------------------------------- trajectories ----
+
+
+def test_record_task_outcome_attaches_to_a_multi_request_trajectory(tmp_path):
+    logger = make_logger(tmp_path)
+    # two requests of the same candidate for the same task -> one trajectory
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="multi-1"), FakeResponse(), NOW, NOW))
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="multi-1"), FakeResponse(), NOW, NOW))
+    recs = records_for(logger, "multi-1")
+    assert len(recs) == 2
+    assert len({r["trajectoryId"] for r in recs}) == 1
+
+    receipt = receipt_for_records("multi-1", recs)
+    assert len(receipt["attemptIds"]) == 2
+    res = logger.record_task_outcome("multi-1", receipt=receipt)
+    assert res["updated"] == 2
+    assert [r["taskOutcome"] for r in logger.records()] == ["success", "success"]
+
+
+def test_record_task_outcome_is_idempotent_for_the_same_receipt(tmp_path):
+    logger = make_logger(tmp_path)
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="idem-1"), FakeResponse(), NOW, NOW))
+    recs = records_for(logger, "idem-1")
+    receipt = receipt_for_records("idem-1", recs)
+    first = logger.record_task_outcome("idem-1", receipt=receipt)
+    count_after_first = len(logger.records())
+    second = logger.record_task_outcome("idem-1", receipt=receipt)
+    assert first["updated"] == second["updated"] == 1
+    assert len(logger.records()) == count_after_first
+    assert logger.records()[0]["taskOutcome"] == "success"
+
+
+def test_record_task_outcome_rejects_a_receipt_for_another_trajectory(tmp_path):
+    logger = make_logger(tmp_path)
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="traj-1"), FakeResponse(), NOW, NOW))
+    recs = records_for(logger, "traj-1")
+    # receipt names a trajectory that does not own the record
+    receipt = make_receipt(
+        "traj-1",
+        trajectory_id="trajectory:somewhere-else",
+        attempt_ids=[r["recordId"] for r in recs],
+    )
+    with pytest.raises(ValueError, match="belongs to trajectory"):
+        logger.record_task_outcome("traj-1", receipt=receipt)
+    assert logger.records()[0]["taskOutcome"] == "unverified"
+
+
+def test_record_task_outcome_rejects_receipt_reuse_for_another_trajectory(tmp_path):
+    logger = make_logger(tmp_path)
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="reuse-1"), FakeResponse(), NOW, NOW))
+    recs = records_for(logger, "reuse-1")
+    receipt = receipt_for_records("reuse-1", recs)
+    logger.record_task_outcome("reuse-1", receipt=receipt)
+    # the same receipt cannot be used for a different trajectory
+    with pytest.raises(ValueError, match="was already used for trajectory"):
+        logger.record_task_outcome(
+            "reuse-1", receipt=receipt, trajectory_id="trajectory:different"
+        )
+
+
+def test_record_task_outcome_rejects_ambiguous_trajectories(tmp_path):
+    logger = make_logger(tmp_path)
+    kw1 = kwargs_for(task_id="amb-1")
+    kw2 = kwargs_for(task_id="amb-1")
+    kw2["metadata"]["a3m_trajectory_id"] = "trajectory:other"
+    asyncio.run(logger.async_log_success_event(kw1, FakeResponse(), NOW, NOW))
+    asyncio.run(logger.async_log_success_event(kw2, FakeResponse(), NOW, NOW))
+    recs = records_for(logger, "amb-1")
+    receipt = make_receipt(
+        "amb-1",
+        trajectory_id=recs[0]["trajectoryId"],
+        attempt_ids=[recs[0]["recordId"]],
+    )
+    with pytest.raises(ValueError, match="ambiguous"):
+        logger.record_task_outcome("amb-1", receipt=receipt)
+
+
+def test_record_task_outcome_rejects_a_receipt_without_policy_digest(tmp_path):
+    logger = make_logger(tmp_path)
+    asyncio.run(logger.async_log_success_event(kwargs_for(task_id="pol-1"), FakeResponse(), NOW, NOW))
+    recs = records_for(logger, "pol-1")
+    receipt = receipt_for_records("pol-1", recs)
+    receipt["policyDigest"] = ""
+    # re-sign after tampering so the failure is the missing policy digest, not the signature
+    del receipt["signature"]
+    receipt["signature"] = hmac.new(
+        TEST_RECEIPT_SECRET.encode("utf-8"),
+        canonical_json(receipt).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    with pytest.raises(ValueError, match="policyDigest"):
+        logger.record_task_outcome("pol-1", receipt=receipt)

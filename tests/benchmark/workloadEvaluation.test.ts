@@ -375,7 +375,8 @@ describe('workload evaluation harness', () => {
 
   it('does not let the same task inflate sample counts through duplicates', async () => {
     const { tasks, evidence } = makeWorkload(12);
-    const dup = { ...evidence[0], recordId: evidence[0].recordId + '-dup' };
+    // An exact duplicate of an existing record (same recordId, same trajectory).
+    const dup = { ...evidence[0] };
     const res = await evaluateWorkload({
       tasks,
       evidence: [...evidence, dup],

@@ -18,6 +18,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { randomUUID } from 'node:crypto';
 import { startServer } from './server/bootstrap';
 import {
   createMemoryStore,
@@ -36,6 +37,11 @@ import {
   runCodingVerifier,
   verificationFromReceipt,
 } from './evaluation/codingVerifier';
+import {
+  createVerifierPolicyManifest,
+  lockVerifierPolicyManifest,
+  validateVerifierPolicyManifest,
+} from './evaluation/verifierPolicy';
 import { classifyExistingModelVersion } from './identity/modelVersionProvenance';
 import {
   buildWorkloadReport,
@@ -261,13 +267,13 @@ function readWorkloadEvidenceFile(file: string): {
 }
 
 /**
- * Receipt secret for authenticating verifier receipts. A flag wins over the
- * environment. Without it, any record with a verified outcome is rejected
- * because its receipt cannot be authenticated.
+ * Receipt secret for authenticating verifier receipts.
+ *
+ * Read from the environment ONLY. A secret must never be passed as a command
+ * line argument (it would be visible in the process list and could leak to
+ * child processes).
  */
-function receiptSecretFrom(args: string[]): string | undefined {
-  const fromFlag = flagValue(args, '--receipt-secret');
-  if (fromFlag) return fromFlag;
+function receiptSecretFrom(): string | undefined {
   const fromEnv = process.env.A3M_VERIFIER_RECEIPT_SECRET;
   return fromEnv && fromEnv.trim() ? fromEnv : undefined;
 }
@@ -279,7 +285,7 @@ function runWorkloadAudit(args: string[]): number {
     return 1;
   }
   const json = args.includes('--json');
-  const receiptSecret = receiptSecretFrom(args);
+  const receiptSecret = receiptSecretFrom();
   const contracts = workloadContracts();
   const { records, lineErrors } = readWorkloadEvidenceFile(file);
 
@@ -344,7 +350,7 @@ function runWorkloadImport(args: string[]): number {
     return 1;
   }
   const json = args.includes('--json');
-  const receiptSecret = receiptSecretFrom(args);
+  const receiptSecret = receiptSecretFrom();
   const contracts = workloadContracts();
   const { records, lineErrors } = readWorkloadEvidenceFile(file);
   const target = path.join(dir, 'workload-evidence.jsonl');
@@ -374,67 +380,122 @@ function runWorkloadImport(args: string[]): number {
 }
 
 /**
- * Parse a CLI command value into an argv array. Accepts a JSON array
- * (e.g. '["npm","run","build"]') or a whitespace-separated command
- * (e.g. 'npm run build'). The command is always executed as an argv array
- * without a shell.
+ * `a3m-router workload policy lock|validate`
+ *
+ * Locks a verifier policy manifest before evaluation: the digest is computed
+ * over the locked payload and the manifest is written back. A receipt can only
+ * be verified against the exact locked policy.
  */
-function parseCommandArgv(value: string, flag: string): string[] {
-  const trimmed = value.trim();
-  if (!trimmed) throw new Error(`${flag} must not be empty`);
-  if (trimmed.startsWith('[')) {
-    const parsed = JSON.parse(trimmed);
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length === 0 ||
-      parsed.some((x) => typeof x !== 'string' || x.length === 0)
-    ) {
-      throw new Error(`${flag} must be a JSON array of non-empty strings`);
-    }
-    return parsed as string[];
+function runWorkloadPolicy(args: string[]): number {
+  const sub = args[0];
+  const rest = args.slice(1);
+  const file = flagValue(rest, '--file');
+  const json = rest.includes('--json');
+
+  if (!file) {
+    console.error(`a3m-router: workload policy ${sub ?? ''} requires --file PATH`.trim());
+    return 1;
   }
-  const argv = trimmed.split(/\s+/).filter(Boolean);
-  if (argv.length === 0) throw new Error(`${flag} must not be empty`);
-  return argv;
+  if (!fs.existsSync(file)) {
+    console.error(`a3m-router: policy file not found: ${file}`);
+    return 1;
+  }
+
+  if (sub === 'validate') {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const errors = validateVerifierPolicyManifest(parsed);
+    const ok = errors.length === 0;
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            schemaVersion: 'workload-policy-v1',
+            file,
+            ok,
+            locked: parsed?.locked === true,
+            digest: parsed?.digest ?? null,
+            errors,
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      console.log('A3M verifier policy');
+      console.log(`  file:   ${file}`);
+      console.log(`  locked: ${parsed?.locked === true}`);
+      console.log(`  digest: ${parsed?.digest ?? 'none'}`);
+      console.log(`  verdict: ${ok ? 'ok' : 'FAILED'}`);
+      for (const e of errors) console.log(`    - ${e}`);
+    }
+    return ok ? 0 : 1;
+  }
+
+  if (sub === 'lock') {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const lockedAt = flagValue(rest, '--locked-at') ?? new Date().toISOString();
+    const input = {
+      ...parsed,
+      schemaVersion: parsed.schemaVersion ?? 'verifier-policy-v1',
+      locked: false,
+      lockedAt: null,
+      digest: parsed.digest ?? '',
+    };
+    const created = createVerifierPolicyManifest(input);
+    const locked = lockVerifierPolicyManifest(created, lockedAt);
+    const errors = validateVerifierPolicyManifest(locked);
+    if (errors.length > 0) {
+      console.error(`a3m-router: cannot lock policy: ${errors.join('; ')}`);
+      return 1;
+    }
+    fs.writeFileSync(file, JSON.stringify(locked, null, 2), 'utf8');
+    if (json) {
+      console.log(JSON.stringify({ schemaVersion: 'workload-policy-v1', file, locked: true, digest: locked.digest }, null, 2));
+    } else {
+      console.log('A3M verifier policy locked');
+      console.log(`  file:   ${file}`);
+      console.log(`  digest: ${locked.digest}`);
+      console.log(`  locked at: ${locked.lockedAt}`);
+    }
+    return 0;
+  }
+
+  console.error('a3m-router: workload policy expects lock or validate');
+  return 1;
 }
 
 /**
  * `a3m-router workload verify` — run the trusted coding verifier for one
- * task/candidate and record a signed receipt plus a workload evidence record.
+ * task/candidate trajectory under a locked verifier policy, and record a signed
+ * receipt plus a workload evidence record.
  *
- * This is the sanctioned path from real work to a verified outcome: the
- * declared build/test/acceptance/regression commands are actually executed
- * (argv, no shell), the receipt is signed with the verifier secret, the
- * verification is derived from the receipt's exit codes, and the evidence
- * record is written to the pilot ledger.
+ * The approved commands come from the locked policy, never from the command
+ * line. The commands run in an isolated temporary worktree of the result commit
+ * with a restricted environment that excludes the HMAC secret and provider API
+ * keys.
  */
 function runWorkloadVerify(args: string[]): number {
+  const policyFile = flagValue(args, '--policy');
   const taskId = flagValue(args, '--task-id');
+  const trajectoryId = flagValue(args, '--trajectory-id');
   const provider = flagValue(args, '--provider');
   const model = flagValue(args, '--model');
   const modelVersion = flagValue(args, '--model-version');
   const repo = flagValue(args, '--repo');
   const baseSha = flagValue(args, '--base-sha');
   const resultSha = flagValue(args, '--result-sha');
-  const build = flagValue(args, '--build');
-  const test = flagValue(args, '--test');
-  const acceptance = flagValue(args, '--acceptance');
-  const regression = flagValue(args, '--regression');
-  const receiptSecret = receiptSecretFrom(args);
+  const receiptSecret = receiptSecretFrom();
   const json = args.includes('--json');
 
   const missing: string[] = [];
+  if (!policyFile) missing.push('--policy');
   if (!taskId) missing.push('--task-id');
   if (!provider) missing.push('--provider');
   if (!model) missing.push('--model');
   if (!modelVersion) missing.push('--model-version');
   if (!repo) missing.push('--repo');
   if (!baseSha) missing.push('--base-sha');
-  if (!build) missing.push('--build');
-  if (!test) missing.push('--test');
-  if (!acceptance) missing.push('--acceptance');
-  if (!regression) missing.push('--regression');
-  if (!receiptSecret) missing.push('--receipt-secret (or A3M_VERIFIER_RECEIPT_SECRET)');
+  if (!receiptSecret) missing.push('A3M_VERIFIER_RECEIPT_SECRET (environment)');
   if (missing.length > 0) {
     console.error(`a3m-router: workload verify missing required option(s): ${missing.join(', ')}`);
     return 1;
@@ -443,76 +504,65 @@ function runWorkloadVerify(args: string[]): number {
     console.error(`a3m-router: repository directory not found: ${repo}`);
     return 1;
   }
-
-  const outDir =
-    flagValue(args, '--out-dir') ?? path.join(os.homedir(), '.a3m-router', 'pilot');
-  const receiptId = flagValue(args, '--receipt-id');
-
-  // --artifact can be repeated
-  const artifactPaths: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--artifact' && args[i + 1]) artifactPaths.push(args[i + 1]);
+  if (!fs.existsSync(policyFile!)) {
+    console.error(`a3m-router: policy file not found: ${policyFile}`);
+    return 1;
   }
 
+  const policy = JSON.parse(fs.readFileSync(policyFile!, 'utf8'));
+  const policyErrors = validateVerifierPolicyManifest(policy);
+  if (policyErrors.length > 0) {
+    console.error(`a3m-router: invalid verifier policy: ${policyErrors.join('; ')}`);
+    return 1;
+  }
+
+  const outDir =
+    flagValue(args, '--out-dir') ?? path.join(homeDir(), '.a3m-router', 'pilot');
+  const receiptId = flagValue(args, '--receipt-id') ?? `receipt-${randomUUID()}`;
+
+  // Attempt ids: repeated --attempt-id, else one derived from the receipt id.
+  const attemptIds: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--attempt-id' && args[i + 1]) attemptIds.push(args[i + 1]);
+  }
+  if (attemptIds.length === 0) attemptIds.push(`verify:${receiptId}`);
+  const uniqueAttemptIds = [...new Set(attemptIds)].sort();
+
+  const effectiveTrajectoryId =
+    trajectoryId ?? `trajectory:${taskId}:${provider}/${model}@${modelVersion}`;
+
+  const verifierStartedAt = new Date().toISOString();
   const receipt = runCodingVerifier({
     taskId: taskId!,
+    trajectoryId: effectiveTrajectoryId,
+    attemptIds: uniqueAttemptIds,
     provider: provider!,
     model: model!,
     modelVersion: modelVersion!,
     repositoryDir: repo!,
     baseSha: baseSha!,
     ...(resultSha ? { resultSha } : {}),
-    ...(receiptId ? { receiptId } : {}),
+    receiptId,
     receiptSecret: receiptSecret!,
-    commands: {
-      build: parseCommandArgv(build!, '--build'),
-      test: parseCommandArgv(test!, '--test'),
-      acceptance: parseCommandArgv(acceptance!, '--acceptance'),
-      regression: parseCommandArgv(regression!, '--regression'),
-    },
-    artifactPaths,
+    policy,
+    ...(flagValue(args, '--command-timeout-ms')
+      ? { commandTimeoutMs: Number(flagValue(args, '--command-timeout-ms')) }
+      : {}),
   });
+  const verifierCompletedAt = new Date().toISOString();
 
   const candidateId = `${receipt.provider}/${receipt.model}@${receipt.modelVersion}`;
   const verification = verificationFromReceipt(CODING_WORKLOAD_CONTRACT, receipt, {
     receiptSecret: receiptSecret!,
     taskId: receipt.taskId,
     candidateId,
+    trajectoryId: receipt.trajectoryId,
+    attemptIds: uniqueAttemptIds,
   });
 
-  const latencyMs = receipt.commands.reduce((sum, c) => sum + (c.durationMs ?? 0), 0);
-  const record: WorkloadEvidenceRecord = {
-    schemaVersion: WORKLOAD_EVIDENCE_SCHEMA_VERSION,
-    recordId: `verify:${receipt.receiptId}`,
-    taskId: receipt.taskId,
-    profile: 'coding',
-    contractId: CODING_WORKLOAD_CONTRACT.contractId,
-    provider: receipt.provider,
-    model: receipt.model,
-    modelVersion: receipt.modelVersion,
-    modelVersionSource: classifyExistingModelVersion(receipt.model, receipt.modelVersion),
-    transport: 'success',
-    responseUsability: 'usable',
-    taskOutcome: verification.outcome,
-    verification,
-    // No provider cost was measured by the verifier: the field stays absent
-    // rather than being filled with zero.
-    cost: {},
-    retries: 0,
-    latencyMs,
-    timeToSuccessMs: verification.outcome === 'success' ? latencyMs : null,
-    receipt,
-    timestamp: receipt.executedAt,
-  };
-
-  const errors = validateWorkloadEvidenceRecord(record, {
-    contract: CODING_WORKLOAD_CONTRACT,
-    receiptSecret: receiptSecret!,
-  });
-  if (errors.length > 0) {
-    console.error(`a3m-router: invalid workload evidence: ${errors.join('; ')}`);
-    return 1;
-  }
+  const commandDurationMs = receipt.commands.reduce((sum, c) => sum + (c.durationMs ?? 0), 0);
+  const agentStartedAt = flagValue(args, '--agent-started-at');
+  const agentCompletedAt = flagValue(args, '--agent-completed-at');
 
   const receiptsDir = path.join(outDir, 'receipts');
   fs.mkdirSync(receiptsDir, { recursive: true });
@@ -521,18 +571,63 @@ function runWorkloadVerify(args: string[]): number {
   fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2), 'utf8');
 
   const evidencePath = path.join(outDir, 'workload-evidence.jsonl');
-  const ledger = new WorkloadEvidenceLedger({ filePath: evidencePath, receiptSecret: receiptSecret! });
-  if (!ledger.append(record, CODING_WORKLOAD_CONTRACT)) {
-    console.error('a3m-router: failed to append the evidence record to the pilot ledger');
-    return 1;
+  const ledger = new WorkloadEvidenceLedger({ filePath: evidencePath, receiptSecret: receiptSecret });
+
+  // One request-level evidence record per attempt id. Cost is unknown for a
+  // CLI verification: the field stays absent rather than being filled with zero.
+  for (const attemptId of uniqueAttemptIds) {
+    const record: WorkloadEvidenceRecord = {
+      schemaVersion: WORKLOAD_EVIDENCE_SCHEMA_VERSION,
+      recordId: attemptId,
+      taskId: receipt.taskId,
+      trajectoryId: receipt.trajectoryId,
+      profile: 'coding',
+      contractId: CODING_WORKLOAD_CONTRACT.contractId,
+      provider: receipt.provider,
+      model: receipt.model,
+      modelVersion: receipt.modelVersion,
+      modelVersionSource: classifyExistingModelVersion(receipt.model, receipt.modelVersion),
+      transport: 'success',
+      responseUsability: 'usable',
+      taskOutcome: verification.outcome,
+      verification,
+      cost: {},
+      retries: 0,
+      latencyMs: commandDurationMs,
+      ...(agentStartedAt ? { agentStartedAt } : {}),
+      ...(agentCompletedAt ? { agentCompletedAt } : {}),
+      verifierStartedAt,
+      verifierCompletedAt,
+      // Request-level time is not agent completion time, and the verifier does
+      // not claim one: it stays null unless agent timestamps are supplied.
+      timeToSuccessMs: null,
+      receipt,
+      timestamp: receipt.executedAt,
+    };
+
+    const errors = validateWorkloadEvidenceRecord(record, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: receiptSecret!,
+    });
+    if (errors.length > 0) {
+      console.error(`a3m-router: invalid workload evidence: ${errors.join('; ')}`);
+      return 1;
+    }
+    if (!ledger.append(record, CODING_WORKLOAD_CONTRACT)) {
+      console.error('a3m-router: failed to append the evidence record to the pilot ledger');
+      return 1;
+    }
   }
 
   const summary = {
     schemaVersion: 'workload-verify-v1',
     taskId: receipt.taskId,
+    trajectoryId: receipt.trajectoryId,
+    attemptIds: uniqueAttemptIds,
     candidateId,
     repository: receipt.repository,
     verifier: receipt.verifier,
+    policyDigest: receipt.policyDigest,
     commands: receipt.commands.map((c) => ({
       kind: c.kind,
       command: c.command,
@@ -542,6 +637,10 @@ function runWorkloadVerify(args: string[]): number {
     artifacts: receipt.artifacts,
     taskOutcome: verification.outcome,
     costUsd: null,
+    agentStartedAt: agentStartedAt ?? null,
+    agentCompletedAt: agentCompletedAt ?? null,
+    verifierStartedAt,
+    verifierCompletedAt,
     receiptId: receipt.receiptId,
     receiptPath,
     evidencePath,
@@ -553,9 +652,12 @@ function runWorkloadVerify(args: string[]): number {
   } else {
     console.log('A3M workload verification');
     console.log(`  task:        ${summary.taskId}`);
+    console.log(`  trajectory:  ${summary.trajectoryId}`);
+    console.log(`  attempts:    ${summary.attemptIds.join(', ')}`);
     console.log(`  candidate:   ${summary.candidateId}`);
     console.log(`  repository:  ${receipt.repository.baseSha} -> ${receipt.repository.resultSha}`);
     console.log(`  verifier:    ${receipt.verifier.id}@${receipt.verifier.version}`);
+    console.log(`  policy:      ${receipt.policyDigest}`);
     console.log(`  artifacts:   ${receipt.artifacts.length}`);
     for (const c of summary.commands) {
       console.log(`    ${c.kind.padEnd(10)} exit=${c.exitCode}  ${c.command}`);
@@ -568,16 +670,21 @@ function runWorkloadVerify(args: string[]): number {
   return 0;
 }
 
+function homeDir(): string {
+  return os.homedir();
+}
+
 /**
  * `a3m-router workload report` — the AI coding model audit report.
  *
- * Reads workload evidence, authenticates it, and emits a reproducible report that
- * answers: which model completed each task, which passed the acceptance and
- * regression checks, cost per passing task, the cost drivers, the cheaper-model
- * trade-off, and whether the evidence supports recommending a different model.
+ * Reads workload evidence, authenticates it, and emits a reproducible report
+ * that answers: which model completed each task, which passed the acceptance
+ * and regression checks, cost per passing task, the cost drivers, the
+ * cheaper-model trade-off, and whether the evidence supports recommending a
+ * different model.
  *
- * Exit code is 1 when the audit fails or any record was excluded, even though the
- * report is still printed so the problems are visible.
+ * The incumbent and primary challenger come from --preregistration FILE. Exit
+ * code is 1 when the audit fails or any record/trajectory was excluded.
  */
 function runWorkloadReport(args: string[]): number {
   const file = flagValue(args, '--file');
@@ -586,23 +693,26 @@ function runWorkloadReport(args: string[]): number {
     return 1;
   }
   const json = args.includes('--json');
-  const receiptSecret = receiptSecretFrom(args);
+  const receiptSecret = receiptSecretFrom();
   const { records, lineErrors } = readWorkloadEvidenceFile(file);
 
-  const minSharedTasks = flagValue(args, '--min-shared-tasks');
-  const maxCostRatio = flagValue(args, '--max-cost-ratio');
-  const baselineCandidateId = flagValue(args, '--baseline');
+  let preregistration = null;
+  const preregFile = flagValue(args, '--preregistration');
+  if (preregFile) {
+    if (!fs.existsSync(preregFile)) {
+      console.error(`a3m-router: preregistration file not found: ${preregFile}`);
+      return 1;
+    }
+    preregistration = JSON.parse(fs.readFileSync(preregFile, 'utf8'));
+  }
 
   const report = buildWorkloadReport({
     evidence: records,
     receiptSecret,
     file,
-    ...(minSharedTasks ? { minSharedTasks: Number(minSharedTasks) } : {}),
-    ...(maxCostRatio ? { maxCostRatio: Number(maxCostRatio) } : {}),
-    ...(baselineCandidateId ? { baselineCandidateId } : {}),
+    preregistration,
   });
 
-  // Malformed lines are reported in the audit section too.
   if (lineErrors.length > 0) {
     report.audit.issues = [...lineErrors, ...report.audit.issues];
     report.audit.ok = false;
@@ -613,7 +723,11 @@ function runWorkloadReport(args: string[]): number {
   } else {
     console.log(formatWorkloadReportMarkdown(report));
   }
-  return report.audit.ok && report.excludedRecords.length === 0 ? 0 : 1;
+  return report.audit.ok &&
+    report.excludedRecords.length === 0 &&
+    report.excludedTrajectories.length === 0
+    ? 0
+    : 1;
 }
 
 function main(): void {
@@ -628,8 +742,9 @@ function main(): void {
       else if (sub === 'import') code = runWorkloadImport(args.slice(2));
       else if (sub === 'verify') code = runWorkloadVerify(args.slice(2));
       else if (sub === 'report') code = runWorkloadReport(args.slice(2));
+      else if (sub === 'policy') code = runWorkloadPolicy(args.slice(2));
       else {
-        console.error('a3m-router: unknown workload subcommand (use audit, import, report or verify)');
+        console.error('a3m-router: unknown workload subcommand (use audit, import, report, verify or policy)');
         code = 1;
       }
       if (code !== 0) process.exit(code);

@@ -33,7 +33,7 @@ resp = litellm.completion(model=MODEL_NAME, messages=[...])
 # When the trusted coding verifier has run the build/tests/acceptance/regression
 # checks, it issues a signed receipt (runCodingVerifier in the Node package).
 # Attach that receipt to the task's recorded attempts:
-logger.record_task_outcome("task-1", receipt=signed_receipt, verifier_confidence=0.95)
+logger.record_task_outcome("task-1", receipt=signed_receipt)
 ```
 
 A verified outcome **requires a signed verifier receipt** — the logger rejects an
@@ -45,17 +45,18 @@ command exit codes.
 Then audit or import the evidence with the A3M CLI:
 
 ```bash
-npx a3m-router workload audit  --file ~/.a3m-router/litellm-evidence.jsonl \
-                                 --receipt-secret "$A3M_VERIFIER_RECEIPT_SECRET"
-npx a3m-router workload import --file ~/.a3m-router/litellm-evidence.jsonl \
-                                   --dir ~/.a3m-router/memory \
-                                   --receipt-secret "$A3M_VERIFIER_RECEIPT_SECRET"
+A3M_VERIFIER_RECEIPT_SECRET="$A3M_VERIFIER_RECEIPT_SECRET" \
+  npx a3m-router workload audit --file ~/.a3m-router/litellm-evidence.jsonl
+A3M_VERIFIER_RECEIPT_SECRET="$A3M_VERIFIER_RECEIPT_SECRET" \
+  npx a3m-router workload import --file ~/.a3m-router/litellm-evidence.jsonl \
+                                   --dir ~/.a3m-router/memory
 ```
 
-The verifier receipt secret can also be supplied through the environment variable
-`A3M_VERIFIER_RECEIPT_SECRET`. Without it, records with a verified outcome are
-rejected (`cannot be authenticated without a receipt secret`); unverified records
-still audit fine.
+The verifier receipt secret is read from the environment variable
+`A3M_VERIFIER_RECEIPT_SECRET` only — it is never accepted as a command-line
+argument (that would expose it in the process list and to child processes). Without
+it, records with a verified outcome are rejected (`cannot be authenticated without a
+receipt secret`); unverified records still audit fine.
 
 `workload audit` validates every record, replays its verification from the stored
 criteria and reports the transport/outcome/provenance breakdown. `workload import`
@@ -103,14 +104,19 @@ Node package, ADR-009):
 - The receipt is validated: schema, required command kinds (`build`, `test`,
   `acceptance`, `regression`), command exit codes, repository base/result SHAs,
   environment, artifact digests, execution timestamp, HMAC-SHA256 signature, and
-  binding to the task and the candidate.
+  binding to the task, the candidate, the trajectory and its exact attempt ids.
+  The policy digest it was issued under is recorded too.
 - The outcome is derived from the receipt's command exit codes via the contract
   exactly like the TypeScript contract (`src/evaluation/workloadContract.ts`):
   any required criterion failed → `failure`; all required passed → `success`;
   otherwise `unverified`.
 - The verifier's identity and version come from the contract and are recorded,
-  as are `receiptId` and `receiptDigest`; `verifier_confidence` (0..1) is
-  preserved as `verifierConfidence`.
+  as are `receiptId` and `receiptDigest`. A caller-supplied confidence is not
+  accepted: confidence must be authenticated and calibrated by the verifier policy.
+- `record_task_outcome` updates only the records of the receipt's own trajectory
+  (`receipt["trajectoryId"]`) whose ids match `receipt["attemptIds"]`. It rejects an
+  ambiguous set of trajectories, a receipt for another trajectory, and reuses of a
+  receipt for a different trajectory; re-attaching the same receipt is idempotent.
 - An LLM judge is rejected unless the contract sets `allowLlmJudge` to true.
 - Only the `coding` profile is receipt-verifiable (the pilot is coding only);
   `STRUCTURED_TOOL_WORKLOAD_CONTRACT` remains available for reference only.
@@ -154,8 +160,11 @@ logger = A3MLiteLLMEvidenceLogger(
 1. `pip install` A3M's Python SDK (or add `python/` to `PYTHONPATH`).
 2. Construct `A3MLiteLLMEvidenceLogger(output_path=...)`.
 3. Append it to `litellm.callbacks` (or pass `callbacks=[logger]` per call).
-4. Optionally add `metadata={"a3m_task_id": "...", "a3m_retries": n, "a3m_fallback": bool}`
-   to LiteLLM calls.
+4. Optionally add `metadata={"a3m_task_id": "...", "a3m_trajectory_id": "...",
+   "a3m_retries": n, "a3m_fallback": bool}` to LiteLLM calls. Attempts sharing a
+   trajectory id belong to the same candidate-task trajectory; if
+   `a3m_trajectory_id` is omitted the logger derives
+   `trajectory:<task_id>:<provider>/<model>@<version>`.
 5. Record verified outcomes with `record_task_outcome(...)`.
 
 **Failure isolation**
@@ -180,11 +189,11 @@ logger = A3MLiteLLMEvidenceLogger(
 Records use the same `workload-evidence-v1` schema as
 `src/learning/workloadLedger.ts`:
 
-- `schemaVersion`, `recordId`, `taskId`, `profile`, `contractId`
+- `schemaVersion`, `recordId`, `taskId`, `trajectoryId`, `profile`, `contractId`
 - `provider`, `model`, `modelVersion`, `modelVersionSource`
 - `transport`, `responseUsability`, `taskOutcome`
 - `verification` (verifier id/version, verified property, criteria, outcome,
-  evidence, timestamp, optional `verifierConfidence`)
+  evidence, timestamp, `receiptId`, `receiptDigest`)
 - `cost` (`actualCostUsd`, `promptTokens`, `completionTokens`, and when the
   provider reports them `cacheReadTokens`, `cacheWriteTokens`), `retries`,
   `latencyMs`, `timestamp`
@@ -193,8 +202,11 @@ Records use the same `workload-evidence-v1` schema as
 
 ## Tests
 
-- `tests/python/test_litellm_evidence.py` — 26 tests: identity normalisation,
-contract derivation, callback classification, task linking, external
-verification, privacy, recommendation interface, persistence, and end-to-end
-interoperability with the Node CLI (`workload audit`, `workload import`).
-- `tests/tools/workloadCli.test.ts` — 7 tests for the CLI subcommands.
+- `tests/python/test_litellm_evidence.py` — 39 tests: identity normalisation,
+contract derivation, callback classification, task linking, receipt-backed
+verification, trajectory/attempt binding, idempotent re-attachment, receipt
+reuse rejection, ambiguous trajectory rejection, privacy, recommendation
+interface, persistence, and end-to-end interoperability with the Node CLI
+(`workload audit`, `workload import`).
+- `tests/tools/workloadCli.test.ts` — 22 tests for the CLI subcommands
+(`policy lock/validate`, `verify`, `audit`, `import`, `report`).

@@ -62,48 +62,26 @@ class _Response:
     _hidden_params = {"response_cost": 0.0012}
 
 
-def _run_node_verifier(task_id: str):
-    """Run the trusted Node coding verifier against this repo and return its receipt.
+def _load_receipt(path: str):
+    """Load a signed verifier receipt produced by the trusted Node verifier.
 
-    Returns None when the Node package has not been built.
+    Example (see docs/WORKLOAD_EVALUATION.md):
+
+        node dist/cli.js workload policy lock --file policy.json
+        node dist/cli.js workload verify --policy policy.json --task-id example-task-1 \
+          --provider openai --model gpt-4o-2024-08-06 --model-version 2024-08-06 \
+          --repo . --base-sha <sha> --trajectory-id <trajectoryId> --out-dir ~/.a3m-router/pilot
+        # -> <out-dir>/receipts/<receiptId>.json
+
+    A verified outcome without such a receipt is rejected by A3M.
     """
-    script = r"""
-import { runCodingVerifier } from './dist/evaluation/codingVerifier.js';
-const receipt = runCodingVerifier({
-  taskId: process.env.A3M_DEMO_TASK,
-  provider: 'openai',
-  model: 'gpt-4o-2024-08-06',
-  modelVersion: '2024-08-06',
-  repositoryDir: process.cwd(),
-  baseSha: 'a'.repeat(40),
-  resultSha: 'b'.repeat(40),
-  receiptSecret: process.env.A3M_DEMO_SECRET,
-  now: new Date('2026-12-29T12:00:00.000Z'),
-  commands: {
-    build: ['node', '-e', 'process.exit(0)'],
-    test: ['node', '-e', 'process.exit(0)'],
-    acceptance: ['node', '-e', 'process.exit(0)'],
-    regression: ['node', '-e', 'process.exit(0)'],
-  },
-});
-console.log(JSON.stringify(receipt));
-"""
-    env = dict(os.environ, A3M_DEMO_TASK=task_id, A3M_DEMO_SECRET=DEMO_SECRET)
-    proc = subprocess.run(
-        ["node", "--input-type=module", "-e", script],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    if proc.returncode != 0:
-        return None
-    lines = [l for l in proc.stdout.splitlines() if l.strip()]
-    return json.loads(lines[-1]) if lines else None
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
 
 
 def main() -> int:
     out = sys.argv[1] if len(sys.argv) > 1 else "/tmp/a3m-litellm-evidence.jsonl"
+    receipt_path = sys.argv[2] if len(sys.argv) > 2 else None
     task_id = "example-task-1"
     logger = A3MLiteLLMEvidenceLogger(
         output_path=out,
@@ -130,15 +108,19 @@ def main() -> int:
     }
     asyncio.run(logger.async_log_success_event(kwargs, _Response(), start, end))
     print("after the call, taskOutcome =", logger.records()[0]["taskOutcome"])
+    print("trajectoryId =", logger.records()[0]["trajectoryId"])
 
-    # 2. The trusted verifier runs the build/tests/acceptance/regression commands
-    #    and signs a receipt. The outcome is derived from its exit codes.
-    receipt = _run_node_verifier(task_id)
-    if receipt is None:
-        print("trusted verifier unavailable (run `npm run build` first); record stays unverified")
-    else:
-        logger.record_task_outcome(task_id, receipt=receipt, verifier_confidence=0.95)
+    # 2. Attach a signed verifier receipt produced by the trusted verifier
+    #    runner. The outcome is derived from the receipt's command exit codes.
+    if receipt_path:
+        receipt = _load_receipt(receipt_path)
+        logger.record_task_outcome(task_id, receipt=receipt)
         print("after verification, taskOutcome =", logger.records()[0]["taskOutcome"])
+    else:
+        print(
+            "no receipt supplied: the record stays unverified "
+            "(pass the path to a receipt JSON as the second argument)"
+        )
 
     print("identity:", normalize_model_identity("openai", "openai/gpt-4o-2024-08-06"))
     print("summary:", logger.summarize())

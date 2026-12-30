@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+### Fixed (coding audit trust boundary and accounting, ADR-009 updated)
+- **Verifier policy**: new `src/evaluation/verifierPolicy.ts` — a versioned
+  `VerifierPolicyManifest` fixing the verifier id/version, the exact approved argv
+  for build/test/acceptance/regression, the acceptance/regression suite identities
+  and digests, required artifact paths and expected digests, environment
+  constraints and a digest. The policy must be locked before use; the receipt
+  embeds `policyDigest`.
+- **Trusted runner**: `runCodingVerifier()` no longer accepts caller-supplied
+  commands. It enforces `HEAD == resultSha`, `baseSha` ancestry and a clean
+  working tree, runs the policy commands in an isolated temporary git worktree at
+  `resultSha`, uses a restricted child environment (allowlist only — the HMAC
+  secret and provider API keys are excluded), verifies suite/artifact digests and
+  signs the receipt in the parent process. CLI `workload verify` takes `--policy`
+  and no longer accepts `--build/--test/--acceptance/--regression`.
+- **Receipt binding**: receipts now bind `trajectoryId` and the exact `attemptIds`.
+- **CLI secret handling**: the verifier receipt secret is read only from
+  `A3M_VERIFIER_RECEIPT_SECRET`; `--receipt-secret` was removed from every
+  workload command.
+- **Trajectory-level accounting**: the report groups request records into
+  candidate-task trajectories (one successful trajectory = one completed task),
+  sums trajectory costs across requests, ignores duplicate records, and excludes
+  contradictory trajectories.
+- **Explicit pre-registration** for the report: `createWorkloadReportPreregistration`
+  with incumbent, primary challenger, registration timestamp and hash. Quality and
+  cost are compared on the same matched task ids; other candidates are exploratory
+  only; missing cost yields no positive recommendation; sample-size planning is
+  reported as a floor, not a power guarantee.
+- **Honest timing and telemetry**: agent completion time from
+  `agentStartedAt`/`agentCompletedAt` only; cache misses / cold-cache rebuilds
+  remain `null` until instrumented; caller-supplied `verifierConfidence` is
+  rejected.
+- **Coding-only pilot**: the report rejects the structured-tool contract and the
+  unconditional contract filter was removed.
+- New `workload policy lock|validate` CLI commands and new `workload report`
+  subcommand.
+- Dogfood runner requires `A3M_VERIFIER_RECEIPT_SECRET` and locks a policy for
+  the run; the public fallback secret was removed.
+- Tests: `tests/evaluation/verifierReceipt.test.ts` (44),
+  `tests/benchmark/workloadReport.test.ts` (29),
+  `tests/tools/workloadCli.test.ts` (22),
+  `tests/python/test_litellm_evidence.py` (39).
+
 ### Added (AI coding model audit report)
 - `src/benchmark/workloadReport.ts`: `buildWorkloadReport()` and
   `formatWorkloadReportMarkdown()` turn authenticated workload evidence into a

@@ -442,19 +442,46 @@ export type {
 
 export {
   WORKLOAD_REPORT_SCHEMA_VERSION,
+  WORKLOAD_REPORT_BOOTSTRAP_SEED,
+  WORKLOAD_REPORT_BOOTSTRAP_SAMPLES,
+  WORKLOAD_REPORT_PREREGISTRATION_SCHEMA_VERSION,
+  computeWorkloadReportPreregistrationHash,
+  createWorkloadReportPreregistration,
+  validateWorkloadReportPreregistration,
+  requiredSharedTasksForPower,
   buildWorkloadReport,
   formatWorkloadReportMarkdown,
 } from './benchmark/workloadReport';
 export type {
+  WorkloadReportPreregistration,
+  WorkloadReportPreregistrationInput,
   WorkloadReportAttempt,
+  WorkloadReportTrajectory,
   WorkloadReportTask,
   WorkloadReportCandidate,
+  WorkloadMatchedComparison,
   WorkloadReportCostDrivers,
   WorkloadReportCheaperModelComparison,
   WorkloadReportRecommendation,
   WorkloadReport,
   BuildWorkloadReportInput,
 } from './benchmark/workloadReport';
+
+export {
+  VERIFIER_POLICY_SCHEMA_VERSION,
+  computeVerifierPolicyDigest,
+  createVerifierPolicyManifest,
+  lockVerifierPolicyManifest,
+  validateVerifierPolicyManifest,
+  validateReceiptAgainstPolicy,
+} from './evaluation/verifierPolicy';
+export type {
+  VerifierPolicyArtifactSpec,
+  VerifierPolicySuiteIdentity,
+  VerifierPolicyEnvironmentConstraints,
+  VerifierPolicyManifest,
+  VerifierPolicyInput,
+} from './evaluation/verifierPolicy';
 
 export {
   VERIFIER_RECEIPT_SCHEMA_VERSION,
@@ -478,6 +505,10 @@ export type {
 export {
   CODING_VERIFIER_ID,
   CODING_VERIFIER_VERSION,
+  VERIFIER_ENV_ALLOWLIST,
+  VERIFIER_ENV_DENY_PATTERNS,
+  buildVerifierCommandEnv,
+  checkRepositoryState,
   hashVerifierArtifacts,
   runCodingVerifier,
   verificationFromReceipt,
@@ -486,8 +517,8 @@ export {
 } from './evaluation/codingVerifier';
 export type {
   CodingCommandArgv,
-  CodingVerifierCommands,
   CodingVerifierInput,
+  RepositoryState,
 } from './evaluation/codingVerifier';
 
 export {
