@@ -20,6 +20,7 @@ names the artifact that justifies it.
 | [ADR-007](ADR-007-rollout-gate-contract.md) | The rollout gate requires an interval, a real selection, and the production comparator | Accepted | 2026-12-28 | informs ADR-001, ADR-002, ADR-003, ADR-005 |
 | [ADR-008](ADR-008-model-version-provenance.md) | Model-version provenance is explicit, classified and never inferred | Accepted | 2026-12-29 | informs ADR-001, ADR-004 |
 | [ADR-009](ADR-009-verified-workload-evaluation.md) | A verified workload evaluation is judged by an independent verifier, not by transport success | Accepted | 2026-12-29 | informs ADR-001, ADR-008 |
+| [ADR-010](ADR-010-litellm-evidence-layer.md) | A3M can record execution evidence alongside LiteLLM as an optional evidence layer | Accepted | 2026-12-29 | informs ADR-001, ADR-009 |
 
 ## Graph shape
 
@@ -33,6 +34,10 @@ names the artifact that justifies it.
  corpora               only decided tasks  request identity     match the gate
         |                   |                   |                   |
         +-------------------+-------------------+-------------------+
+                            |
+                        ADR-009  verified workload evaluation (signed receipts)
+                            |
+                        ADR-010  optional LiteLLM evidence layer
                             |
                    measured outcome (2026-12-28)
         memory routing shows a small, not-yet-significant lift
@@ -65,6 +70,8 @@ measured; none are projected.
 | The evaluator accepted caller-supplied `taskOutcome` labels and turned them into training episodes with a synthesized verifier identity and reliability 1; a verifier id string was treated as proof a verifier ran | `src/evaluation/verifierReceipt.ts`, `src/evaluation/codingVerifier.ts`, `tests/evaluation/verifierReceipt.test.ts` | ADR-009 (updated) |
 | The default pre-registration was dated 1970-01-01 | `src/benchmark/workloadEvaluation.ts` | ADR-009 (updated) |
 | Cost was per-request only and a missing cost was silently treated as zero | `src/learning/workloadLedger.ts`, `src/benchmark/workloadEvaluation.ts` | ADR-009 (updated) |
+| A3M had no way to gather execution evidence from a gateway the customer already runs (LiteLLM); evidence could only come from A3M's own proxy | `python/a3m/litellm_evidence.py`, `tests/python/test_litellm_evidence.py` | ADR-010 |
+| There was no CLI to run the trusted coding verifier and record a receipt-backed outcome for a real repository task | `src/cli.ts` (`workload verify`), `examples/coding-pilot/run_dogfood.mjs`, `tests/tools/workloadCli.test.ts` | ADR-009 |
 
 ## What the graph does not yet contain
 
