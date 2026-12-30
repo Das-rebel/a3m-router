@@ -34,11 +34,12 @@ sleep 3
 echo "
 ━━━ SCENE 2: Same Prompt Through Normal Stack ━━━
 
-  OpenAI GPT-4: \$0.03 per 1K tokens × 500 tokens = \$0.015
+  Premium provider: higher cost per token
 
-  A3M → Groq: \$0.00 (free tier)
+  A3M: cheapest healthy provider that fits the request tier
 
-  Savings: 100%
+  No representative customer-workload saving has been established.
+  Measured results: docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md
 
 "
 

@@ -54,7 +54,7 @@ node examples/a3m-sdk.js
 
 - **Parallel ensemble voting** — query multiple LLMs and compare results (no other router does this)
 - **RouteLLM-style routing** — learned cost-quality tradeoff based on arXiv:2404.06035
-- **47+ providers** — free, cheap, mid, premium, enterprise tiers
+- **83 configured providers** — free, cheap, mid, premium, enterprise tiers
 - **Semantic cache** — returns cached responses for semantically similar queries
 - **Budget enforcement** — hard caps per API key with monthly reset
 - **Guardrails** — prompt injection detection, PII redaction, content filtering

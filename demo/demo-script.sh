@@ -51,8 +51,8 @@ echo "  OpenAI GPT-4o     | 2.1s        | \$2.50/1M       | 95%"
 echo ""
 
 echo "💰 Cost comparison for 1M queries:"
-echo "  All GPT-4o:  \$1,250.00"
-echo "  A3M Router:  \$   87.50  (93% savings)"
+echo "  Premium-only baseline: see docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md"
+echo "  A3M Router:  re-routes to the cheapest healthy provider that fits the tier"
 echo ""
 
 echo "🚀 Try it:"

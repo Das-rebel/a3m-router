@@ -1,4 +1,6 @@
-# Improved Prompts for A3M Router Product Video (10x Better)
+<!-- WITHDRAWN — historical video material. The benchmark, cost-saving and ranking figures in this file were withdrawn on 2026-12-27 and are not current claims. -->
+
+# Improved Prompts for A3M Router Product Video (Revised)
 # Based on vault learnings from successful launches on X/HN/PH
 
 ## Key Patterns from Vault
@@ -52,7 +54,7 @@
 - This is a DEMO, not HYPE
 - Viewers get bored, leave before the good stuff
 
-### The 10x Better Structure (Based on Vault)
+### The Revised Structure (Based on Vault)
 **Total: 15-20 seconds max**
 
 1. **HOOK (0-2s):** "I built a router that saves $10,000/month" - SHOCK VALUE
@@ -131,7 +133,7 @@
 
 ### Frame 4: SOCIAL PROOF (12-15s)
 **Image prompt:**
-> Clean minimalist dark card floating in space, "A3M Router" in bold white text centered, below in gold/amber text: "Parallel LLM Router · 70.32 benchmark score", below that gray text: "40 providers · 213× cheaper than GPT-4", subtle blue glow around text, spotlight from above, Apple keynote aesthetic, dark void background, professional product photography
+> Clean minimalist dark card floating in space, "A3M Router" in bold white text centered, below in gold/amber text: "Parallel LLM Router · 70.32 benchmark score", below that gray text: "83 configured providers · cost comparison (withdrawn figures) than GPT-4", subtle blue glow around text, spotlight from above, Apple keynote aesthetic, dark void background, professional product photography
 
 **Video prompt (JSON):**
 ```json
@@ -150,7 +152,7 @@
 
 ### Frame 5: CTA (15-18s)
 **Image prompt:**
-> Dark terminal window with green on black text: "npm install adaptive-memory-multi-model-router" in large monospace font. Below: GitHub and npm logos side by side. Below that: "47+ providers" badge. Clean, minimal, developer-focused aesthetic, dark mode IDE style, professional product shot on desk
+> Dark terminal window with green on black text: "npm install adaptive-memory-multi-model-router" in large monospace font. Below: GitHub and npm logos side by side. Below that: "83 configured providers" badge. Clean, minimal, developer-focused aesthetic, dark mode IDE style, professional product shot on desk
 
 **Video prompt (JSON):**
 ```json
@@ -169,7 +171,7 @@
 
 ## KEY IMPROVEMENTS FROM VAULT
 
-| Old Approach | 10x Better (Vault) |
+| Old Approach | Revised (Vault) |
 |-------------|-------------------|
 | 5-frame feature dump | 5-frame HYPE story |
 | AI data center hero | Developer SHOCK moment |

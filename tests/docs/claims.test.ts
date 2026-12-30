@@ -17,7 +17,7 @@
  * The pattern list below is the enforced policy. If you add a legitimate
  * sentence that trips one, tighten the regex — do not add file exemptions.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, extname } from 'node:path';
 import { describe, it, expect } from 'vitest';
 
@@ -72,7 +72,9 @@ const BANNED_PATTERNS: Array<{ name: string; re: RegExp }> = [
   // artifact/disclaimer-labeled lines)
   {
     name: 'routerarena-rank',
-    re: /routerarena[^.\n]{0,40}(?:no\.?\s?1|rank\s*#?\s?1|#\s?1)|#\s?1[^.\n]{0,40}routerarena/i,
+    // The trailing negative lookahead keeps "#144" (a PR number) from reading
+    // as a rank-#1 claim.
+    re: /routerarena[^.\n]{0,40}(?:no\.?\s?1|rank\s*#?\s?1|#\s?1(?!\d))|#\s?1(?!\d)[^.\n]{0,40}routerarena/i,
   },
 ];
 
@@ -140,6 +142,67 @@ const docFiles = [
   ...collectFiles(join(REPO_ROOT, 'docs')),
   join(REPO_ROOT, 'README.md'),
 ];
+
+/**
+ * Public surfaces: everything a user or an AI index can reach outside the
+ * docs tree. The gate must inspect these too — a claim that is withdrawn
+ * from README.md but still present in llms.txt, a Hugging Face demo, the
+ * post-install message or a marketing SVG is still a live claim.
+ */
+function collectByExt(dir: string, exts: string[]): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      out.push(...collectByExt(full, exts));
+    } else if (exts.includes(extname(entry))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const PUBLIC_SURFACE_EXTENSIONS = [
+  '.md',
+  '.txt',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.py',
+  '.js',
+  '.mjs',
+  '.sh',
+  '.html',
+  '.cast',
+];
+
+const PUBLIC_SURFACE_FILES: string[] = [
+  ...collectByExt(join(REPO_ROOT, 'examples'), PUBLIC_SURFACE_EXTENSIONS),
+  ...collectByExt(join(REPO_ROOT, 'demo'), PUBLIC_SURFACE_EXTENSIONS),
+  ...collectByExt(join(REPO_ROOT, 'proxy'), PUBLIC_SURFACE_EXTENSIONS),
+  join(REPO_ROOT, 'llms.txt'),
+  join(REPO_ROOT, 'llms-full.txt'),
+  join(REPO_ROOT, 'docs', 'llms.txt'),
+  join(REPO_ROOT, 'docs', 'llms-full.txt'),
+  join(REPO_ROOT, 'scripts', 'postinstall-nudge.js'),
+  join(REPO_ROOT, 'sitemap.xml'),
+].filter((f) => existsSync(f));
+
+/**
+ * Marketing SVGs. Assets carrying a withdrawal marker are historical
+ * research kept for the record and are exempt; the rest are active surfaces.
+ */
+const SVG_FILES = existsSync(join(REPO_ROOT, 'assets'))
+  ? readdirSync(join(REPO_ROOT, 'assets'))
+      .filter((f) => f.endsWith('.svg'))
+      .map((f) => join(REPO_ROOT, 'assets', f))
+  : [];
+
+function isWithdrawnAsset(file: string): boolean {
+  return readFileSync(file, 'utf-8').includes('data-withdrawn="true"');
+}
 
 /**
  * Endpoint mentions are asserted for docs/** only (docs/*.md in the runbook,
@@ -216,6 +279,124 @@ describe('docs truthfulness: banned claims', () => {
       });
     }
     expect(violations, violations.join('\n')).toEqual([]);
+  });
+});
+
+describe('docs truthfulness: public surfaces', () => {
+  function scanFiles(files: string[]): string[] {
+    const violations: string[] = [];
+    for (const file of files) {
+      const rel = relative(REPO_ROOT, file);
+      const lines = readFileSync(file, 'utf-8').split('\n');
+      lines.forEach((line, i) => {
+        if (contextExempt(lines, i)) return;
+        if (RUBRIC_BAND_ROW.test(line)) return;
+        for (const { name, re } of BANNED_PATTERNS) {
+          if (!re.test(line)) continue;
+          if (name === 'percent-savings') {
+            const m = line.match(/\d{1,3}(?:\.\d+)?/);
+            if (m && ARTIFACT_BACKED_SAVINGS.has(m[0])) continue;
+          }
+          violations.push(`${rel}:${i + 1} [${name}] ${line.trim().slice(0, 120)}`);
+        }
+      });
+    }
+    return violations;
+  }
+
+  it('no banned marketing claims in the public surfaces', () => {
+    const violations = scanFiles(PUBLIC_SURFACE_FILES);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('no banned marketing claims in the active marketing SVGs', () => {
+    // Assets marked as withdrawn are historical research kept for the record;
+    // they are exempt by design, and the exemption is asserted below.
+    const active = SVG_FILES.filter((f) => !isWithdrawnAsset(f));
+    const violations = scanFiles(active);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('no banned marketing claims in the package metadata a user sees', () => {
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8'));
+    const text = [pkg.description, (pkg.keywords ?? []).join(' ')].join('\n');
+    const violations: string[] = [];
+    for (const { name, re } of BANNED_PATTERNS) {
+      if (re.test(text)) violations.push(`package.json [${name}]`);
+    }
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('the published llms copies match the authoritative files', () => {
+    // The GitHub Pages site serves docs/, while llms.txt and llms-full.txt are
+    // authored at the repository root. If the copies drift, the published
+    // documentation says something different from the source of truth.
+    expect(readFileSync(join(REPO_ROOT, 'docs', 'llms.txt'), 'utf-8')).toBe(
+      readFileSync(join(REPO_ROOT, 'llms.txt'), 'utf-8')
+    );
+    expect(readFileSync(join(REPO_ROOT, 'docs', 'llms-full.txt'), 'utf-8')).toBe(
+      readFileSync(join(REPO_ROOT, 'llms-full.txt'), 'utf-8')
+    );
+  });
+
+  it('every sitemap URL is backed by a file in the published directory', () => {
+    const sitemap = readFileSync(join(REPO_ROOT, 'sitemap.xml'), 'utf-8');
+    const locs = [...sitemap.matchAll(/<ns0:loc>([^<]+)<\/ns0:loc>/g)].map((m) => m[1]);
+    expect(locs.length).toBeGreaterThan(0);
+    const base = 'https://das-rebel.github.io/a3m-router';
+    const violations: string[] = [];
+    for (const loc of locs) {
+      if (!loc.startsWith(base)) continue; // external links are not page routes
+      const route = loc.slice(base.length) || '/';
+      const candidate = route === '/' ? 'docs/index.html' : join('docs', route);
+      if (!existsSync(join(REPO_ROOT, candidate))) {
+        violations.push(`${loc} -> ${candidate} does not exist`);
+      }
+    }
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('the claim scan covers every public surface', () => {
+    // Coverage is asserted, not assumed: a new public surface that nobody
+    // scans must fail this test rather than silently escape the gate.
+    const scanned = new Set(PUBLIC_SURFACE_FILES.map((f) => relative(REPO_ROOT, f)));
+    const required = [
+      'llms.txt',
+      'llms-full.txt',
+      'docs/llms.txt',
+      'docs/llms-full.txt',
+      'scripts/postinstall-nudge.js',
+      'sitemap.xml',
+      'examples/README.md',
+      'examples/huggingface_space/README.md',
+      'proxy/README.md',
+    ];
+    for (const rel of required) {
+      expect(scanned.has(rel), `${rel} must be scanned for banned claims`).toBe(true);
+    }
+    // Every example, demo and proxy file is scanned, not a hand-picked list.
+    for (const dir of ['examples', 'demo', 'proxy']) {
+      const all = collectFiles(join(REPO_ROOT, dir)).map((f) => relative(REPO_ROOT, f));
+      for (const rel of all) {
+        expect(scanned.has(rel), `${rel} must be scanned for banned claims`).toBe(true);
+      }
+    }
+    // And the marketing SVGs are covered, with only explicitly withdrawn
+    // assets exempt.
+    expect(SVG_FILES.length).toBeGreaterThan(0);
+  });
+
+  it('keeps withdrawn marketing assets clearly marked', () => {
+    // An asset that carries withdrawn figures must say so on its face.
+    for (const file of SVG_FILES) {
+      const text = readFileSync(file, 'utf-8');
+      const carriesWithdrawnClaim = BANNED_PATTERNS.some(({ re }) => re.test(text));
+      if (!carriesWithdrawnClaim) continue;
+      expect(
+        text.includes('data-withdrawn="true"'),
+        `${relative(REPO_ROOT, file)} carries a withdrawn claim and must be marked as withdrawn`
+      ).toBe(true);
+    }
   });
 });
 

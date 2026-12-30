@@ -2,7 +2,7 @@
 
 - Repository: `Das-rebel/a3m-router`
 - Branch: `implementation/router-memory-phase-0-1`
-- Architecture: `docs/ROUTER_MEMORY_ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN_V4.md`, `docs/decisions/ADR-001-experience-driven-router.md` (imported from PR #67, which is **not merged**)
+- Architecture: `docs/ROUTER_MEMORY_ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN_V4.md`, `docs/decisions/ADR-001-experience-driven-router.md` (imported from PR #67, which was **closed unmerged and superseded**)
 - Last validation executed: **2026-12-27 UTC**
 - Latest code commit validated: `79edb49ea9e65c9bc64a85c8c2573240b4ec95e6`
 - CI runs on that commit (all **success**):
@@ -29,7 +29,9 @@
   deterministic contract applies (JSON, tool-call structure, truncation).
 - **Offline gates verdict: `fail`** on the synthetic world; `canaryAllowed=false`,
   `activationAllowed=false`.
-- **Integrated implementation PR:** https://github.com/Das-rebel/a3m-router/pull/69 (draft, base `main`, head `implementation/router-memory-phase-0-1`). PR #67 remains unmerged and is superseded by this PR's documentation.
+- **Integrated implementation PR:** https://github.com/Das-rebel/a3m-router/pull/69 — **merged** into `main` on 2026-12-27. PR #67 and PR #68 were closed unmerged and are superseded by it.
+- **Follow-up PRs, all merged into `main`:** #70 (release 2.19.0), #71 (publish workflow on Node 22 with `workflow_dispatch`), #72 (multi-slice measurement programme and corrected gate semantics), #73 (near-duplicate retrieval identity fix), #74 (report realignment), #75 (heterogeneous pools), #76 (decision graph), #77 (confidence intervals for every reported lift), #78 (wording consistency).
+- **Open:** #79 (`fix/tournament-gate-evidence-contract`) — makes the rollout gate evidence-consistent with ADR-003; draft, not merged.
 
 ## 2. Task 1 — SQLite multi-process CI failure: root cause and fix
 
@@ -417,7 +419,7 @@ an incorrect MIT value.
   can fail under load and are not part of CI.
 - SQLite requires Node >= 22.5 for the durable default; older runtimes use the JSONL fallback.
 - PostgreSQL adapter for multi-instance deployments is not implemented.
-- PR #67 is unmerged and the implementation PR may be blocked by local `gh` token permissions.
+- PR #67 was closed unmerged (superseded); the integrated implementation landed as PR #69, merged into `main`.
 - Type check + lint: fixed in `a8e192a` (0 errors in `tsc --noEmit -p tsconfig.json`, 0
   ESLint errors); both are gated in CI.
 - Security fixes: cross-origin access is off by default and disallowed origins get HTTP 403
@@ -437,7 +439,7 @@ was opened through the user's logged-in GitHub session in Brave:
 
 - **PR #69:** https://github.com/Das-rebel/a3m-router/pull/69
 - Title: `Implement A3M V4 experience-driven router memory`
-- Base: `main`; head: `implementation/router-memory-phase-0-1`; state: OPEN, draft.
+- Base: `main`; head: `implementation/router-memory-phase-0-1`; state: MERGED (2026-12-27).
 - Contains both the architecture documentation direction from PR #67 and the runtime
   implementation. PR #67 was not merged and may be closed as superseded after review.
 

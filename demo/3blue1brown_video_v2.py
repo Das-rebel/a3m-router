@@ -216,7 +216,7 @@ def generate_frame_matplotlib(scene_num, frame_num, total_frames, output_path):
                 
     elif scene_num == 5:
         # Scene 5: 213x savings
-        ax.text(8, 7.2, '213× Cheaper', fontsize=64, color=accent3,
+        ax.text(8, 7.2, 'Shadow-evaluated memory', fontsize=64, color=accent3,
                 ha='center', va='center', fontweight='bold', alpha=progress)
         
         if progress > 0.2:

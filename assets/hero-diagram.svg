@@ -56,23 +56,23 @@
   <g transform="translate(80, 200)">
     <!-- Metric 1 -->
     <g transform="translate(0, 0)">
-      <text x="80" y="20" text-anchor="middle" fill="#10b981" font-family="system-ui,sans-serif" font-size="32" font-weight="700">100%</text>
-      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Routing Accuracy</text>
+      <text x="80" y="20" text-anchor="middle" fill="#10b981" font-family="system-ui,sans-serif" font-size="32" font-weight="700">n/a</text>
+      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Routing: legacy heuristic</text>
     </g>
     <!-- Metric 2 -->
     <g transform="translate(240, 0)">
-      <text x="80" y="20" text-anchor="middle" fill="#06b6d4" font-family="system-ui,sans-serif" font-size="32" font-weight="700">$0.33</text>
-      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Savings per Query</text>
+      <text x="80" y="20" text-anchor="middle" fill="#06b6d4" font-family="system-ui,sans-serif" font-size="32" font-weight="700">n/a</text>
+      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Cost: workload-dependent</text>
     </g>
     <!-- Metric 3 -->
     <g transform="translate(480, 0)">
-      <text x="80" y="20" text-anchor="middle" fill="#a78bfa" font-family="system-ui,sans-serif" font-size="32" font-weight="700">100%</text>
-      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Fault Pass Rate</text>
+      <text x="80" y="20" text-anchor="middle" fill="#a78bfa" font-family="system-ui,sans-serif" font-size="32" font-weight="700">n/a</text>
+      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Transport success</text>
     </g>
     <!-- Metric 4 -->
     <g transform="translate(720, 0)">
-      <text x="80" y="20" text-anchor="middle" fill="#f472b6" font-family="system-ui,sans-serif" font-size="32" font-weight="700">47+</text>
-      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Providers</text>
+      <text x="80" y="20" text-anchor="middle" fill="#f472b6" font-family="system-ui,sans-serif" font-size="32" font-weight="700">83</text>
+      <text x="80" y="45" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">configured</text>
     </g>
   </g>
   

@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320">
+  <g data-withdrawn="true">
+    <rect x="0" y="0" width="960" height="34" fill="#7f1d1d" opacity="0.92"/>
+    <text x="12" y="23" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="bold" fill="#ffffff">WITHDRAWN - historical marketing asset; the figures it showed were withdrawn and are not current claims</text>
+  </g>
+
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0a0e1a"/>

@@ -1,3 +1,5 @@
+<!-- WITHDRAWN — historical video material. The benchmark, cost-saving and ranking figures in this file were withdrawn on 2026-12-27 and are not current claims. -->
+
 # Frame-by-Frame Veo 3 Prompts for A3M Router Product Video
 # Copy each prompt into Gemini (Pro account) with Veo 3 enabled
 # Generate 8-12 second clips, then stitch with ffmpeg
@@ -65,7 +67,7 @@ Title at top: "Cost Per Query" in white text.
 Two vertical bar charts side by side:
 - Left bar: Tall RED bar labeled "GPT-4 (No A3M)" showing "$0.03" at the top
 - Right bar: Tiny GREEN bar labeled "A3M Router" showing "$0.0004" at the top
-Below the bars in large bold green (#3fb950) text: "213× cheaper"
+Below the bars in large bold green (#3fb950) text: "cost comparison (withdrawn figures)"
 The laptop is on a dark desk. Warm desk lamp.
 Photorealistic. 16:9. Clean, minimal, Apple-style presentation.
 ```
@@ -76,20 +78,20 @@ Photorealistic. 16:9. Clean, minimal, Apple-style presentation.
 {
   "shot": {
     "composition": "Medium shot of laptop screen, slight angle, 65mm lens, shallow depth of field",
-    "camera_motion": "Static for 2 seconds, then subtle tilt down to reveal the '213× cheaper' text, then hold",
+    "camera_motion": "Static for 2 seconds, then subtle tilt down to reveal the 'cost comparison (withdrawn figures)' text, then hold",
     "frame_rate": "24fps",
     "film_grain": "minimal"
   },
   "subject": {
-    "description": "A cost comparison chart on a dark screen. The red bar animates growing upward to full height with a rising red glow. Then the green bar grows to its tiny height with a satisfying green flash. The '213× cheaper' text fades in with a subtle scale animation.",
-    "motion": "Red bar rises first with ascending motion. Brief pause. Then green bar rises quickly with a satisfying pop. '213× cheaper' text scales from 0 to 100% with a subtle bounce. Numbers count up as each bar grows."
+    "description": "A cost comparison chart on a dark screen. The red bar animates growing upward to full height with a rising red glow. Then the green bar grows to its tiny height with a satisfying green flash. The 'cost comparison (withdrawn figures)' text fades in with a subtle scale animation.",
+    "motion": "Red bar rises first with ascending motion. Brief pause. Then green bar rises quickly with a satisfying pop. 'cost comparison (withdrawn figures)' text scales from 0 to 100% with a subtle bounce. Numbers count up as each bar grows."
   },
   "environment": {
     "ambient_lighting": "Cool monitor glow on dark desk. No warm lamp this time - pure data visualization focus.",
     "atmosphere": "Clean, data-driven, confident. Like a financial report reveal."
   },
   "audio": {
-    "type": "Subtle bass hit when red bar reaches top. Higher, satisfying chime when green bar arrives. Swoosh sound as '213×' text appears.",
+    "type": "Subtle bass hit when red bar reaches top. Higher, satisfying chime when green bar arrives. Swoosh sound as 'withdrawn' text appears.",
     "mood": "impactful, surprising, satisfying"
   }
 }
@@ -195,7 +197,7 @@ Dark room, desk lamp, MacBook. Photorealistic. 16:9.
 ```
 Generate a dark-themed (#0d1117) product card on a laptop screen.
 Center: "A3M Router" in large white bold text with a subtle blue (#58a6ff) glow.
-Below in smaller text: "Parallel LLM Router · 213× cheaper than GPT-5 · 40 providers"
+Below in smaller text: "A3M Router · self-hosted OpenAI-compatible gateway · 83 configured providers"
 Below that in a terminal-style box: "$ npm install adaptive-memory-multi-model-router"
 Bottom: GitHub logo and npm logo side by side.
 Very clean, minimal, dark. Apple-style presentation.
@@ -213,7 +215,7 @@ Photorealistic laptop on dark desk. 16:9.
     "film_grain": "very subtle"
   },
   "subject": {
-    "description": "A clean dark product card. The 'A3M Router' title fades in first with a subtle glow. Then the tagline 'Parallel LLM Router · 213× cheaper · 40 providers' appears below with a brief typewriter effect. Finally the npm install command types out character by character with a blinking cursor. GitHub and npm logos fade in at bottom.",
+    "description": "A clean dark product card. The 'A3M Router' title fades in first with a subtle glow. Then the tagline 'Parallel LLM Router · cost comparison (withdrawn figures) · 83 configured providers' appears below with a brief typewriter effect. Finally the npm install command types out character by character with a blinking cursor. GitHub and npm logos fade in at bottom.",
     "motion": "Title fades in with glow. Tagline types line by line. npm command types character by character. Cursor blinks at the end. Subtle continuous blue glow on the title."
   },
   "environment": {

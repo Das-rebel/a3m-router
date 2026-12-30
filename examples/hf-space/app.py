@@ -18,7 +18,7 @@ PROVIDERS = [
 ]
 
 BENCHMARK_DATA = [
-    ("A3M Router 🥇", 96.77%, 0.0768, True),
+    ("A3M Router", 0.6777, 0.0086, True),
     ("Sqwish 🥈", 75.27, 0.18, False),
     ("Azure (Microsoft) 🥉", 71.87, 0.22, False),
     ("GPT-5 (OpenAI)", 64.32, 10.02, False),
@@ -114,11 +114,11 @@ with gr.Blocks(
     """
 ) as demo:
     gr.Markdown("""
-    # 🔀 A3M Router — #1 LLM Routing Benchmark & No. 1 in Cost with Memory
+    # 🔀 A3M Router — OpenAI-compatible gateway with customer-owned execution memory
     
     **See how parallel LLM execution works in real-time.** Enter a query and watch 7 providers compete simultaneously.
     
-    ⭐ RouterArena #1 (96.77%) | 💰 No. 1 in Cost at $0.0768/1K | 🔓 Open-source (MIT) | 📦 19.5KB
+    🔓 Open-source (MIT) | 83 configured providers | 📦 19.5KB
     """)
     
     with gr.Tab("🚀 Try It"):
@@ -165,15 +165,15 @@ with gr.Blocks(
         
         | Rank | Router | Score | Cost/1K | Open Source? |
         |------|--------|:-----:|:-------:|:------------:|
-        | 🥇 | **A3M Router** | **96.77%** | **$0.0768** | ✅ |
+        | | **A3M Router** | **0.6777** | **$0.0086** | ✅ |
         | 🥈 | Sqwish | 75.27 | $0.18 | ❌ |
         | 🥉 | Azure (Microsoft) | 71.87 | $0.22 | ❌ |
         | 4 | GPT-5 (OpenAI) | 64.32 | $10.02 | ❌ |
         | 5 | RouteLLM (Berkeley) | 48.07 | $0.27 | ✅ |
         
-        **130× cheaper than GPT-5, 12 points higher.** Evaluated by RouterArena (arXiv:2510.00202) on 8,400 queries across 9 domains.
+        **No official score or leaderboard placement is claimed.** The table above is a withdrawn historical draft; the measured results are published in `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md`.
         
-        [Full Benchmark →](https://das-rebel.github.io/a3m-router/benchmark) | [RouterArena PR →](https://github.com/RouteWorks/RouterArena/pull/144)
+        [Measured results](https://github.com/Das-rebel/a3m-router/blob/main/docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md)
         """)
     
     with gr.Tab("💻 Code"):
@@ -231,9 +231,9 @@ with gr.Blocks(
     
     gr.Markdown("""
     ---
-    🔀 A3M Router — #1 LLM Routing Benchmark & No. 1 in Cost with Memory | [GitHub](https://github.com/Das-rebel/a3m-router) | [npm](https://www.npmjs.com/package/adaptive-memory-multi-model-router) | [Benchmark](https://das-rebel.github.io/a3m-router/benchmark)
+    🔀 A3M Router — OpenAI-compatible gateway with customer-owned execution memory | [GitHub](https://github.com/Das-rebel/a3m-router) | [npm](https://www.npmjs.com/package/adaptive-memory-multi-model-router) | [Benchmark](https://das-rebel.github.io/a3m-router/benchmark)
     
-    *This demo simulates parallel LLM execution. In production, A3M makes real API calls to 47+ providers.*
+    *This demo simulates parallel LLM execution. In production, A3M makes real API calls across 83 configured providers. The figures shown are measured on the LLMRouterBench outcome tables (offline outcome table, verified success rate and cost per verified success) and are not an official benchmark score.*
     """)
 
 if __name__ == "__main__":
