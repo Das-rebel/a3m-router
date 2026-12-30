@@ -17,7 +17,6 @@
 - The oracle gap compared the oracle's full-holdout rate against the memory policy's selected-only
   rate. Both sides are now measured on the same matched task set
   (`oracleGapOnMatchedTasks`), and the cost criterion uses same-task costs on both sides.
-
 ### Added (selection coverage and total policy impact)
 - `uniqueSelectedTasks`, `uniqueSelectedTasksWithVerifiedOutcome` and `selectionCoverage`: distinct
   decided tasks and their coverage of the complete holdout. Repeated trials of one task cannot
@@ -34,7 +33,6 @@
   above the threshold passing, a zero-selection policy not passing, a tiny selected subset not
   passing, repeated trials not inflating coverage, the full-workload legacy comparison, the
   matched-task oracle gap, and insufficient evidence for missing confidence or a small holdout.
-
 ### Measured (the gate is now stricter, and the pooled result does not replicate)
 - Under the corrected gate the five-slice pool returns **fail** (lift +0.0184, interval
   [-0.0103, 0.0460]) rather than passing on the point estimate, and `emorynlp/test` returns
@@ -43,6 +41,64 @@
   (about 1.3 expected by chance), but only **2 of 26 replicate with the same sign across seeds**.
   Recombining the same five slices is not evidence; the next confirmation needs an independent
   workload and a pre-registered primary composition.
+### Fixed (workload evaluation trust boundary, ADR-009 updated)
+- The workload evaluator no longer accepts caller-supplied `taskOutcome` labels.
+  `evaluateWorkload()` consumes evidence records only (`evidence: WorkloadEvidenceRecord[]`
+  or a `WorkloadEvidenceLedger`) and validates each one against its contract before use.
+  Invalid records are listed in `rejectedRecords` and cannot enter training episodes.
+- **Verifier receipts**: a verifier identity string is not evidence that a verifier ran.
+  New `src/evaluation/verifierReceipt.ts` and `src/evaluation/codingVerifier.ts`:
+  `runCodingVerifier()` actually executes the declared build, test, acceptance and
+  regression commands (argv, no shell), hashes named test artifacts (SHA-256), records
+  repository base/result commit SHA and environment identity, and signs the receipt with
+  HMAC-SHA256. `validateVerifierReceipt()` rejects forged, incomplete, mismatched and
+  modified receipts.
+- `WorkloadEvidenceRecord.receipt` is required for any verified outcome; the verification
+  carries `receiptId` and `receiptDigest`. `replayWorkloadRecord()` and
+  `auditWorkloadLedger()` now require the receipt secret and verify the receipt binding as
+  well as the criteria-to-outcome derivation.
+- Pre-registration: no default pre-registration. `createWorkloadPreregistration()` records a
+  real timestamp and a SHA-256 hash of the payload; missing, epoch-dated or hash-mismatched
+  pre-registration yields `insufficient_evidence`.
+- Session-aware cost: records carry `cacheReadTokens`, `cacheWriteTokens`, `cacheMisses`,
+  `coldCacheRebuilds`, `sessionId`, `modelChangedInSession`, `fallbackUsed`. A missing cost
+  is never treated as zero (`costMeasurementComplete: false`, cost gate = `insufficient_evidence`);
+  missing cache telemetry is reported as `null`.
+- Coding-only pilot: the evaluator rejects records whose contract profile is not `coding`.
+- Duplicate `(task, candidate)` records are ignored (`duplicateRecords`) so a task cannot
+  inflate sample counts.
+- Tests: `tests/evaluation/verifierReceipt.test.ts` (19 tests), updated
+  `tests/learning/workloadLedger.test.ts` and `tests/benchmark/workloadEvaluation.test.ts`
+  including the adversarial cases.
+
+### Added (verified workload evaluation track, ADR-009)
+- `src/evaluation/workloadContract.ts`: task outcome contract abstraction with two
+  profiles — `coding` (build, tests, independent acceptance, no regression;
+  verified property `build_and_tests_pass`) and `structured_tool` (tool selection,
+  argument schema validity, tool execution, postconditions; verified property
+  `tool_call_schema_and_postconditions`).
+  - Outcomes are derived from criteria: any required criterion failed -> `failure`;
+    all required passed -> `success`; otherwise `unverified` (missing is never a pass
+    and never a failure).
+  - Verifier identity and version are recorded and validated; a verification for a
+    different contract id, verifier id/version or verified property is rejected.
+  - An LLM judge is never ground truth by default (`allowLlmJudge: false`).
+- `src/learning/workloadLedger.ts`: `WorkloadEvidenceLedger` with per-attempt records
+  (provider, model, version + version source, transport, usability, task outcome,
+  verification, cost, retries, latency, time-to-success). Raw prompt/completion fields
+  are rejected by default; supports JSONL persistence, customer-controlled export and
+  deletion, `replayWorkloadRecord` and `auditWorkloadLedger`.
+- `src/benchmark/workloadEvaluation.ts`: `evaluateWorkload()` compares legacy A3M,
+  best fixed model, memory challenger (selected-only), memory-plus-fallback and oracle
+  on a locked seeded holdout with paired bootstrap intervals and pre-registered
+  thresholds (`WorkloadPreregistration`). Unverified outcomes are excluded from the
+  verified-success denominator; transport failures are never task failures.
+  `activationAllowed` is always false and a canary requires the production comparator.
+  `estimateWorkloadCost()` reports expected spend before any inference.
+- 58 new tests across `tests/evaluation/workloadContract.test.ts`,
+  `tests/learning/workloadLedger.test.ts` and
+  `tests/benchmark/workloadEvaluation.test.ts`.
+- `docs/WORKLOAD_EVALUATION.md` and `docs/decisions/ADR-009-verified-workload-evaluation.md`.
 
 ### Added (model-version provenance, ADR-008)
 - `src/identity/modelVersionProvenance.ts`: resolves a candidate's model version and

@@ -18,6 +18,8 @@ names the artifact that justifies it.
 | [ADR-005](ADR-005-objective-must-match-gate.md) | A router's selection objective must match the criterion it is judged by | Accepted | 2026-12-28 | informs ADR-001, informs ADR-003 |
 | [ADR-006](ADR-006-release-publishing-pipeline.md) | Publish from CI on Node 22 with a re-triggerable workflow | Accepted | 2026-12-28 | none (operational) |
 | [ADR-007](ADR-007-rollout-gate-contract.md) | The rollout gate requires an interval, a real selection, and the production comparator | Accepted | 2026-12-28 | informs ADR-001, ADR-002, ADR-003, ADR-005 |
+| [ADR-008](ADR-008-model-version-provenance.md) | Model-version provenance is explicit, classified and never inferred | Accepted | 2026-12-29 | informs ADR-001, ADR-004 |
+| [ADR-009](ADR-009-verified-workload-evaluation.md) | A verified workload evaluation is judged by an independent verifier, not by transport success | Accepted | 2026-12-29 | informs ADR-001, ADR-008 |
 
 ## Graph shape
 
@@ -58,6 +60,11 @@ measured; none are projected.
 | The production comparator (the legacy A3M selector) was never evaluated in the offline runs, so `legacy_a3m` was unavailable | `docs/LLMROUTERBENCH_ADAPTER.md` | ADR-003 |
 | Recombining the same five slices is not evidence: across 26 pool compositions and two seeds only 2 separated from zero with the same sign | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (composition sweep) | ADR-002 |
 | A policy that backed off on every holdout task could still present a score; repeated trials could inflate "tasks decided"; selected-only efficacy and full-workload impact were conflated | `src/benchmark/modelTournament.ts`, `test/modelTournament.test.ts` | ADR-007 |
+| None of the 19 locally inspected provider configurations declared `modelVersions`, so every gateway record used `@unknown`; immutable dated model identifiers were ignored and a mutable alias was indistinguishable from an unknown version | `src/identity/modelVersionProvenance.ts`, `tests/identity/modelVersionProvenance.test.ts` | ADR-008 |
+| There was no task-level outcome contract, no per-criterion result, no verifier provenance validation, and no audit/replay ledger for workload evidence | `src/evaluation/workloadContract.ts`, `src/learning/workloadLedger.ts`, `src/benchmark/workloadEvaluation.ts` | ADR-009 |
+| The evaluator accepted caller-supplied `taskOutcome` labels and turned them into training episodes with a synthesized verifier identity and reliability 1; a verifier id string was treated as proof a verifier ran | `src/evaluation/verifierReceipt.ts`, `src/evaluation/codingVerifier.ts`, `tests/evaluation/verifierReceipt.test.ts` | ADR-009 (updated) |
+| The default pre-registration was dated 1970-01-01 | `src/benchmark/workloadEvaluation.ts` | ADR-009 (updated) |
+| Cost was per-request only and a missing cost was silently treated as zero | `src/learning/workloadLedger.ts`, `src/benchmark/workloadEvaluation.ts` | ADR-009 (updated) |
 
 ## What the graph does not yet contain
 
