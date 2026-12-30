@@ -14,6 +14,13 @@ gates are satisfied.
 | 4. Memory policy | Evidence aggregation, uncertainty, fallback/backoff, decision explanation, derived capability projection | Held-out repeated evaluation safely matches or beats baselines |
 | 5. Controlled rollout | Low-risk randomized canary, propensity logging, monitoring, rollback | Pre-registered success, calibration, cost and safety gates pass |
 
+**Rollout gate contract (ADR-003, ADR-007):** the gate requires a paired confidence interval
+whose lower bound clears the threshold, a minimum number of distinct decided holdout tasks and a
+minimum holdout coverage, the memory policy measured on the tasks it decided (no fallback to a
+backoff-inflated rate), a separate full-workload comparison against the legacy A3M selector, the
+production comparator before a canary is permitted, and the historical-model baseline as a
+non-blocking diagnostic. Production routing remains legacy-authoritative.
+
 ## Immediate engineering order
 
 1. Repair CI so it runs both npx vitest run tests/ and the separate test/ suite.

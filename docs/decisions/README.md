@@ -17,6 +17,7 @@ names the artifact that justifies it.
 | [ADR-004](ADR-004-fingerprint-is-request-identity.md) | The request fingerprint is the request identity | Accepted | 2026-12-28 | informs ADR-001, informs ADR-002 |
 | [ADR-005](ADR-005-objective-must-match-gate.md) | A router's selection objective must match the criterion it is judged by | Accepted | 2026-12-28 | informs ADR-001, informs ADR-003 |
 | [ADR-006](ADR-006-release-publishing-pipeline.md) | Publish from CI on Node 22 with a re-triggerable workflow | Accepted | 2026-12-28 | none (operational) |
+| [ADR-007](ADR-007-rollout-gate-contract.md) | The rollout gate requires an interval, a real selection, and the production comparator | Accepted | 2026-12-28 | informs ADR-001, ADR-002, ADR-003, ADR-005 |
 
 ## Graph shape
 
@@ -51,11 +52,17 @@ measured; none are projected.
 | On a heterogeneous pool the challenger showed a small positive lift (0.6523 to 0.6777, +0.0184 at 0.86x the cost) and selected 7 distinct candidates instead of 1-2 | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (heterogeneous pool) | ADR-002 |
 | That lift is **not statistically established**: the five-slice interval crosses zero ([-0.0103, 0.0460]) and only one of four pool compositions separates from zero | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (uncertainty), `src/evaluation/bootstrap.ts` | ADR-002 |
 | The publish workflow ran on Node 20, where Vitest's reporter needs `Map.groupBy` (Node 21+), so the test gate aborted the publish | `.github/workflows/npm-publish.yml` | ADR-006 |
+| **The accepted decision and the implementation disagreed**: ADR-003 said the historical baseline was a reference, while the gate still made `lift_over_historical_model` blocking and counted its availability towards `insufficient_evidence` | `src/benchmark/modelTournament.ts`, ADR-003 | ADR-003 |
+| A positive point estimate could pass a superiority gate: the five-slice lift of +0.0184 has a 95% interval of [-0.0103, 0.0460] | `src/evaluation/bootstrap.ts`, `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` | ADR-003 |
+| The oracle gap compared the oracle's full-holdout rate against the memory policy's selected-only rate — different denominators | `src/benchmark/modelTournament.ts` | ADR-003 |
+| The production comparator (the legacy A3M selector) was never evaluated in the offline runs, so `legacy_a3m` was unavailable | `docs/LLMROUTERBENCH_ADAPTER.md` | ADR-003 |
+| Recombining the same five slices is not evidence: across 26 pool compositions and two seeds only 2 separated from zero with the same sign | `docs/LLMROUTERBENCH_MULTI_SLICE_RESULTS.md` (composition sweep) | ADR-002 |
+| A policy that backed off on every holdout task could still present a score; repeated trials could inflate "tasks decided"; selected-only efficacy and full-workload impact were conflated | `src/benchmark/modelTournament.ts`, `test/modelTournament.test.ts` | ADR-007 |
 
 ## What the graph does not yet contain
 
-- No decision authorises production routing on memory evidence. The measured margin is small and
-  comes from one corpus; the rollout gate still returns `fail` on
-  `lift_over_historical_model`. Legacy routing stays authoritative (ADR-001).
+- No decision authorises production routing on memory evidence. The rollout gate returns `fail`
+  on every measured corpus, and where one composition passes, the production comparator has still
+  not been evaluated, so no canary is permitted. Legacy routing stays authoritative (ADR-001).
 - No decision authorises an npm publish from a web-login session token; npm's policy requires a
   granular/automation token with 2FA bypass (ADR-006).

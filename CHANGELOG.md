@@ -2,6 +2,50 @@
 
 ## [Unreleased]
 
+### Fixed (the rollout gate contradicted ADR-003)
+- `lift_over_historical_model` was a **blocking** criterion and historical-baseline availability
+  counted towards `insufficient_evidence`, while ADR-003 states the historical baseline is a
+  reference, not a promotion target. It is now non-blocking (`blocking: false`), has no
+  threshold, and cannot make a run insufficient. `minLiftOverHistoricalModel` is removed from the
+  gate configuration.
+- `lift_over_global_baseline` was decided by a **point estimate**. It is now decided by the lower
+  bound of the seeded paired bootstrap interval: a positive point estimate whose interval crosses
+  the threshold no longer passes, and missing confidence evidence yields `insufficient_evidence`.
+- `memory_verified_success_rate` fell back to the backoff-inflated overall rate when the
+  selected-only rate was unavailable. The fallback is gone: a policy that decides nothing cannot
+  pass.
+- The oracle gap compared the oracle's full-holdout rate against the memory policy's selected-only
+  rate. Both sides are now measured on the same matched task set
+  (`oracleGapOnMatchedTasks`), and the cost criterion uses same-task costs on both sides.
+
+### Added (selection coverage and total policy impact)
+- `uniqueSelectedTasks`, `uniqueSelectedTasksWithVerifiedOutcome` and `selectionCoverage`: distinct
+  decided tasks and their coverage of the complete holdout. Repeated trials of one task cannot
+  inflate task coverage.
+- `gates.minSelectedTasks` (20) and `gates.minSelectedTaskCoverage` (0.5): structural floors for
+  the size of a rollout decision, documented as design choices rather than measured thresholds.
+  Falling below either yields `insufficient_evidence`.
+- `comparisonVsLegacyFullWorkload`: the memory policy **including its fallbacks** against the
+  legacy A3M selector over the same complete holdout, reported separately from the selected-only
+  efficacy diagnostic. `lift_vs_legacy_a3m_full_workload` blocks when a legacy selector was
+  supplied; a canary requires it to have been evaluated and to have passed.
+- 12 new regression tests covering: a missing historical baseline not blocking, the historical
+  baseline not failing a gate on its own, an interval crossing zero not passing, a lower bound
+  above the threshold passing, a zero-selection policy not passing, a tiny selected subset not
+  passing, repeated trials not inflating coverage, the full-workload legacy comparison, the
+  matched-task oracle gap, and insufficient evidence for missing confidence or a small holdout.
+
+### Measured (the gate is now stricter, and the pooled result does not replicate)
+- Under the corrected gate the five-slice pool returns **fail** (lift +0.0184, interval
+  [-0.0103, 0.0460]) rather than passing on the point estimate, and `emorynlp/test` returns
+  **insufficient_evidence** (0 of 279 tasks decided).
+- Sweeping all 26 pool compositions at two split seeds: 8 of 26 separate from zero at each seed
+  (about 1.3 expected by chance), but only **2 of 26 replicate with the same sign across seeds**.
+  Recombining the same five slices is not evidence; the next confirmation needs an independent
+  workload and a pre-registered primary composition.
+
+## [2.19.0] - 2026-12-27
+
 ### Added (LLMRouterBench multi-slice measurement programme)
 - `scripts/llmrouterbench_outcome_table.mjs`: extract the run timestamp from each benchmark result
   filename, and accept a comma-separated `--dataset` list so one streaming pass over the release
