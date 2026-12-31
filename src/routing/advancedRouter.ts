@@ -149,6 +149,8 @@ interface ModelProfile {
   /** Model version from configuration or an immutable model identifier; `unknown` otherwise. */
   modelVersion?: string;
   providerName: string;
+  /** Provider/model price is explicitly configured or sourced, not a missing-value zero. */
+  pricing_known: boolean;
   cost_per_1k_input: number;
   cost_per_1k_output: number;
   latency_ms: number;
@@ -172,6 +174,11 @@ function buildModelProfiles(): Record<string, ModelProfile> {
       const modelKey = model.includes('/') ? model : providerId + '/' + model;
       let costPerKInput = provider.costPerK ? provider.costPerK.input : 0;
       let costPerKOutput = provider.costPerK ? provider.costPerK.output : 0;
+      let pricingKnown = Boolean(
+        provider.costPerK &&
+        Number.isFinite(provider.costPerK.input) && provider.costPerK.input >= 0 &&
+        Number.isFinite(provider.costPerK.output) && provider.costPerK.output >= 0
+      );
 
       // OpenRouter: per-model cost overrides for paid models
       if (provider.name === 'OpenRouter') {
@@ -194,6 +201,7 @@ function buildModelProfiles(): Record<string, ModelProfile> {
           if (orKey.includes(pattern) || model.includes(pattern.split('/')[1] || pattern)) {
             costPerKInput = cost[0];
             costPerKOutput = cost[1];
+            pricingKnown = true;
             break;
           }
         }
@@ -204,9 +212,9 @@ function buildModelProfiles(): Record<string, ModelProfile> {
       if (provider.type === 'cli') {
         strengths.push('free', 'local');
       }
-      if (costPerKInput < 0.3 && provider.name !== 'OpenRouter') {
+      if (pricingKnown && costPerKInput < 0.3 && provider.name !== 'OpenRouter') {
         strengths.push('budget', 'fast');
-      } else if (costPerKInput > 2) {
+      } else if (pricingKnown && costPerKInput > 2) {
         strengths.push('premium', 'reasoning');
       }
       if (provider.name === 'Mistral' || provider.name === 'Groq' || provider.name === 'Cerebras') {
@@ -299,16 +307,16 @@ function buildModelProfiles(): Record<string, ModelProfile> {
         // Premium models (including premium free models like nemotron-3-super:free)
         // get high quality score — same as paid premium models
         quality_score = 0.92;
-      } else if (strengths.includes('fast') && costPerKInput > 0.3) {
+      } else if (pricingKnown && strengths.includes('fast') && costPerKInput > 0.3) {
         // Fast mid-tier models (Groq, Cerebras, etc.) get competitive quality
         quality_score = 0.89;
-      } else if (strengths.includes('fast') && costPerKInput === 0) {
+      } else if (pricingKnown && strengths.includes('fast') && costPerKInput === 0) {
         // Fast free models (Cloudflare, local models) get moderate quality
         quality_score = 0.78;
       } else if (strengths.includes('budget')) {
         // Budget models (small, cheap)
         quality_score = 0.75;
-      } else if (provider.name === 'OpenRouter' && costPerKInput === 0) {
+      } else if (provider.name === 'OpenRouter' && pricingKnown && costPerKInput === 0) {
         // OpenRouter free models that don't match premium patterns get boosted
         quality_score = 0.82;
       } else {
@@ -327,6 +335,7 @@ function buildModelProfiles(): Record<string, ModelProfile> {
               ? provider.modelVersions[model]
               : undefined,
         }).modelVersion,
+        pricing_known: pricingKnown,
         cost_per_1k_input: costPerKInput,
         cost_per_1k_output: costPerKOutput,
         latency_ms: provider.type === 'cli' ? 5000 : (provider.priority * 200 + 300),
@@ -753,7 +762,9 @@ function scoreModelFit(model: ModelProfile, features: QueryFeatures): number {
   // They should be selected for quality, not penalized for being "free"
   const isPremiumFree = model.strengths.includes('free') && 
     (model.strengths.includes('premium') || model.strengths.includes('reasoning'));
-  if (isPremiumFree) {
+  if (!model.pricing_known) {
+    tierFromModel = 'unknown'; // Missing price is not the free tier.
+  } else if (isPremiumFree) {
     tierFromModel = 'mid';  // Treat premium free models as mid-tier for scoring
   } else if (model.strengths.includes('free') || modelCost === 0) {
     tierFromModel = 'free';
@@ -890,8 +901,9 @@ function scoreModelFit(model: ModelProfile, features: QueryFeatures): number {
 }
 
 function costEfficiency(model: ModelProfile, features: QueryFeatures): number {
-  // Use log-scale cost score for better mid-range differentiation
-  // Lower cost → higher score (thanks to logScaleCostScore inverse mapping)
+  // Use log-scale cost score for better mid-range differentiation.
+  // Unknown price is neutral/no cost advantage, never treated as free.
+  if (!model.pricing_known) return 0;
   const avg_cost = (model.cost_per_1k_input + model.cost_per_1k_output) / 2;
   const cost_score = logScaleCostScore(avg_cost);
 
@@ -899,7 +911,8 @@ function costEfficiency(model: ModelProfile, features: QueryFeatures): number {
   // Mid queries weigh cost moderately (0.3) since quality matters more for system design
   // Complex queries weigh cost less (0.15) since quality matters more
   const weight = features.complexity < 0.5 ? 0.6 : features.complexity < 0.65 ? 0.3 : 0.15;
-  return cost_score * weight;
+  // Unknown pricing receives no cost advantage. It is not equivalent to zero-cost.
+  return model.pricing_known ? cost_score * weight : 0;
 }
 
 // ============================================================
@@ -954,7 +967,8 @@ export type CandidateExclusionReason =
   | 'safety_classifier_model'
   | 'missing_multimodal_capability'
   | 'ecosystem_circuit_open'
-  | 'over_budget';
+  | 'over_budget'
+  | 'unknown_pricing';
 
 export interface CandidateDiagnostic {
   model: string;
@@ -965,6 +979,7 @@ export interface CandidateDiagnostic {
   cost_score: number | null;
   final_score: number | null;
   diversity_penalty: number;
+  pricing_known?: boolean;
 }
 
 /** Additive decision diagnostics. Never contains keys, request content, or secrets. */
@@ -1055,6 +1070,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
       reasons.push('not_in_provider_catalog');
     } else {
       if (!isNotSafetyModel(name)) reasons.push('safety_classifier_model');
+      if (!profiles[name].pricing_known && budget_multiplier < 1) reasons.push('unknown_pricing');
       if (requireMultimodal && profiles[name].supports_multimodal !== true) {
         reasons.push('missing_multimodal_capability');
       }
@@ -1079,6 +1095,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   const budgetReference = candidateAvgCosts.length > 0 ? Math.max(...candidateAvgCosts) : 0;
   const budgetCap = budget_multiplier * budgetReference;
   const withinBudget = (name: string) =>
+    profiles[name].pricing_known &&
     (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
 
   const structurallyEligible = candidate_names.filter(n => !exclusion.has(n));
@@ -1107,6 +1124,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
         cost_score: null,
         final_score: null,
         diversity_penalty: 0,
+        pricing_known: profiles[name]?.pricing_known ?? false,
       };
     }
     return null;
@@ -1302,6 +1320,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
       cost_score: c.cost_score,
       final_score: c.total_score,
       diversity_penalty: c.diversity_penalty,
+      pricing_known: c.profile.pricing_known,
     });
   }
 
@@ -1445,28 +1464,86 @@ export function routeBatch(prompts: string[], options: {
   max_cost_per_prompt?: number;
 } = {}): RouteDecision[] {
   const decisions = prompts.map(p => routeQuery(p));
+  const profiles = getModelProfiles();
+
+  // Respect each prompt's filter-first eligibility and the explicit dollar cap.
+  // Unknown price cannot qualify for a hard per-prompt budget.
+  const candidateRows = decisions.map((decision, index) => {
+    const eligible = (decision.diagnostics?.candidates ?? [])
+      .filter((candidate) => candidate.eligible && candidate.pricing_known !== false)
+      .map((candidate) => ({
+        model: candidate.model,
+        score: candidate.final_score ?? Number.NEGATIVE_INFINITY,
+        profile: profiles[candidate.model],
+      }))
+      .filter((row) => row.profile?.pricing_known === true)
+      .map((row) => {
+        const inputTokens = countTokens(prompts[index], row.model);
+        const outputTokens = Math.max(1, Math.round(inputTokens * 1.5));
+        const estimatedCost =
+          (inputTokens * row.profile.cost_per_1k_input +
+            outputTokens * row.profile.cost_per_1k_output) / 1_000_000;
+        return { ...row, estimatedCost };
+      })
+      .filter((row) =>
+        options.max_cost_per_prompt === undefined ||
+        row.estimatedCost <= options.max_cost_per_prompt
+      )
+      .sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));
+    return eligible;
+  });
+
+  const applyCandidate = (decision: RouteDecision, model: string, ranked: typeof candidateRows[number]) => {
+    const chosen = ranked.find((row) => row.model === model);
+    if (!chosen) return;
+    decision.primary_model = chosen.model;
+    decision.estimated_cost = chosen.estimatedCost;
+    decision.estimated_latency_ms = chosen.profile.latency_ms;
+    decision.provider_type = chosen.profile.type;
+    decision.fallback_models = ranked
+      .filter((row) => row.model !== chosen.model)
+      .map((row) => row.model);
+    decision.reasoning = `Selected ${chosen.model} within the eligible batch candidate pool` +
+      (options.max_cost_per_prompt === undefined ? '' : ` under max_cost_per_prompt=${options.max_cost_per_prompt}`);
+  };
 
   if (options.same_model && decisions.length > 0) {
-    const primary_model = decisions[0].primary_model;
-    decisions.forEach(d => {
-      d.primary_model = primary_model;
-      d.fallback_models = decisions[0].fallback_models;
+    const common = candidateRows[0].filter((row) =>
+      candidateRows.every((rows) => rows.some((other) => other.model === row.model))
+    );
+    common.sort((a, b) => {
+      const scoreA = candidateRows.reduce((sum, rows) => sum + (rows.find((x) => x.model === a.model)?.score ?? 0), 0);
+      const scoreB = candidateRows.reduce((sum, rows) => sum + (rows.find((x) => x.model === b.model)?.score ?? 0), 0);
+      return scoreB - scoreA || a.model.localeCompare(b.model);
     });
+    if (common.length === 0) {
+      decisions.forEach((decision) => {
+        decision.primary_model = null;
+        decision.fallback_models = [];
+        decision.confidence = 0;
+        decision.reasoning = 'No single model is eligible and within the configured cost limit for every batch prompt.';
+      });
+      return decisions;
+    }
+    const chosenModel = common[0].model;
+    decisions.forEach((decision, index) => applyCandidate(decision, chosenModel, candidateRows[index]));
+    return decisions;
   }
 
-  if (options.max_cost_per_prompt !== undefined) {
-    const profiles = getModelProfiles();
-    decisions.forEach(d => {
-      if (d.estimated_cost > options.max_cost_per_prompt!) {
-        const cheap = Object.entries(profiles)
-          .find(([, p]) => p.cost_per_1k_input < 0.5);
-        if (cheap) {
-          d.primary_model = cheap[0];
-          d.reasoning = `Budget-limited routing to ${cheap[1].providerName || cheap[1].provider}`;
-        }
-      }
-    });
-  }
+  decisions.forEach((decision, index) => {
+    const ranked = candidateRows[index];
+    if (ranked.length === 0) {
+      decision.primary_model = null;
+      decision.fallback_models = [];
+      decision.confidence = 0;
+      decision.reasoning = options.max_cost_per_prompt === undefined
+        ? 'No eligible candidate has a known, configured price.'
+        : `No eligible candidate has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
+      return;
+    }
+    const current = ranked.find((row) => row.model === decision.primary_model);
+    applyCandidate(decision, current?.model ?? ranked[0].model, ranked);
+  });
 
   return decisions;
 }
