@@ -1,155 +1,60 @@
-# A3M Router + browser-use
+# A3M Router + Browser Use integration prototype
 
-**Cost-optimized browser automation with intelligent LLM routing.**
+<badge>Prototype</badge>
 
-browser-use (108K GitHub stars) is the leading open-source library for AI-powered browser automation. A3M Router integrates seamlessly to provide:
+This directory contains an A3M-maintained integration prototype for using A3M's multi-provider
+routing gateway in browser-automation workflows.
 
-- 💰 **70% cost reduction** vs using GPT-4o for everything
-- 🕵️ **Stealth mode** to minimize bot detection
-- ⚡ **Parallel ensemble** for reliable form filling
-- 🔄 **Automatic fallback** when providers fail
+**Upstream status:** this is not an officially supported Browser Use integration. The proposals
+to the official [Browser Use repository](https://github.com/browser-use/browser-use/pulls?q=is%3Apr+author%3ADas-rebel)
+(#5378, #5474 and #5587) were closed without merge. A related implementation PR
+[merged into the A3M-maintained fork](https://github.com/Das-rebel/browser-use/pull/1), which is
+not the same as upstream adoption.
 
-## Installation
+## Intended value
 
-```bash
-npm install adaptive-memory-multi-model-router
-```
+A3M can sit between a browser agent and its model providers. It gives the application one
+OpenAI-compatible endpoint and can apply the configured A3M route, retry and failover behaviour.
+The browser agent remains responsible for navigation, page interaction, tool execution and
+verifying the resulting page state.
 
-## Quick Start
+The integration prototype contains:
+- `getBrowserUseLLM()` — a browser-agent-facing LLM wrapper;
+- `createBrowserAutomationRouter()` — helper methods for browser tasks, extraction and form data;
+- optional configuration fields for candidate parallelism and browser-specific context.
 
-```typescript
-import { Agent } from 'browser-use';
-import { A3MRouter } from 'adaptive-memory-multi-model-router';
+These helpers are experimental. They are not a supported anti-bot, proxy-rotation or stealth
+system. Browser-agent success must be measured by the completed browser task and its postcondition,
+not by a successful LLM response.
 
-// Configure A3M for browser automation
-const router = new A3MRouter({
-  model: 'auto',
-  stealth: true,
-  parallelEnsemble: 3,
-  browserOptimized: true,
-  providers: ['openai', 'anthropic', 'google']
-});
+## Repository layout
 
-// Use with browser-use
-const agent = new Agent({
-  task: 'Fill out this job application form with the provided resume data',
-  llm: router.getBrowserLLM(), // Optimized LLM wrapper
-});
+- `index.ts` — prototype wrapper and helper functions.
+- `examples/form-filling.ts` — illustrative form-filling flow.
+- `package.json` — prototype package metadata.
 
-const result = await agent.run();
-```
+## Integration validation still required
 
-## Why A3M for browser-use?
+Before treating this as production-ready or resubmitting upstream, add and pass:
 
-| Feature | A3M + browser-use | browser-use alone |
-|---------|--------------------|--------------------|
-| Form filling cost | $0.002/task | $0.03/task |
-| Stealth mode | ✅ Built-in | ❌ |
-| Automatic fallback | ✅ | Manual |
-| Parallel ensemble | ✅ | ❌ |
-| Anti-detection | ✅ | ❌ |
+1. A compatibility test against a pinned, current Browser Use release and its actual LLM interface.
+2. End-to-end browser tests for a small deterministic task set, with an independent check of page state.
+3. Matched comparisons against the framework's fixed-model baseline and the cheapest eligible model.
+4. Full-trajectory accounting for model calls, retries, browser actions, elapsed time and billed cost.
+5. A clear security review for credentials, page content, tool permissions and any retained task data.
 
-## Browser-Optimized Routing
+Do not quote old cost-saving, model-selection or stealth figures from archived drafts as measured
+results. No independently measured Browser Use workload improvement is currently established by
+this prototype.
 
-A3M automatically routes browser tasks to the optimal provider:
+## General A3M gateway use
 
-| Task Type | Model Selected | Cost |
-|-----------|-----------------|------|
-| Simple form filling | gpt-4o-mini | $0.001 |
-| Data extraction | claude-sonnet | $0.008 |
-| Complex scraping | gpt-4o | $0.03 |
-| Anti-detection tasks | provider_rotation | $0.005 |
+The most stable integration boundary is A3M's OpenAI-compatible HTTP API. Run the self-hosted A3M
+gateway, configure the desired provider credentials and point a compatible browser-agent model
+client at the A3M base URL. Use `model="auto"` for the existing deterministic selector. Check
+the exact configuration shape supported by the pinned Browser Use release before wiring it in.
 
-## Stealth Mode
-
-Enable stealth mode to minimize bot detection:
-
-```typescript
-const router = new A3MRouter({
-  model: 'auto',
-  stealth: true, // Enable anti-detection
-  proxyRotation: true, // Rotate proxies automatically
-  humanizeTiming: true, // Human-like delays
-});
-```
-
-## Parallel Ensemble
-
-For critical tasks, run multiple providers and pick the best result:
-
-```typescript
-const router = new A3MRouter({
-  model: 'auto',
-  parallelEnsemble: 3, // Run 3, vote on result
-  ensembleThreshold: 0.8, // Require 80% agreement
-});
-```
-
-## Cost Comparison
-
-**Monthly cost for 1000 browser tasks/day:**
-
-| Solution | Monthly Cost | Annual Cost |
-|----------|--------------|-------------|
-| GPT-4o for everything | $9,000 | $108,000 |
-| LiteLLM | $3,000 | $36,000 |
-| **A3M + browser-use** | **$450** | **$5,400** |
-
-**Savings: 95% vs GPT-4o, 85% vs LiteLLM**
-
-## Example: Automated Job Applications
-
-```typescript
-import { A3MRouter } from 'adaptive-memory-multi-model-router';
-import { chromium } from 'playwright';
-
-async function applyToJobs(jobs: Job[]) {
-  const router = new A3MRouter({
-    model: 'auto',
-    stealth: true,
-    parallelEnsemble: 3,
-  });
-
-  for (const job of jobs) {
-    const browser = await chromium.launch({ headless: false });
-    const page = await browser.newPage();
-    
-    await page.goto(job.url);
-    
-    // A3M analyzes the form and fills it optimally
-    const formResult = await router.route({
-      task: `Fill this job application. Resume: ${resumeData.stringify()}`,
-      context: 'job_application',
-    });
-    
-    // ... fill form, submit, repeat
-    
-    await browser.close();
-    
-    console.log(`Applied to ${job.company} - Cost: $${formResult.cost}`);
-  }
-}
-```
-
-## Integration with Existing Code
-
-A3M is a drop-in replacement for browser-use's default LLM:
-
-```typescript
-// Before (expensive)
-const agent = new Agent({
-  task: 'Extract data from this page',
-  llm: new ChatOpenAI({ model: 'gpt-4o' }),
-});
-
-// After (A3M optimized)
-import { A3MRouter } from 'adaptive-memory-multi-model-router';
-const agent = new Agent({
-  task: 'Extract data from this page',
-  llm: new A3MRouter({ model: 'auto' }),
-});
-```
-
-## License
-
-MIT - Same as A3M Router
+See:
+- [A3M API reference](../../docs/API.md)
+- [A3M product vision](../../docs/PRODUCT_VISION.md)
+- [Ecosystem adoption history](../../docs/ECOSYSTEM_ADOPTION_HISTORY.md)
