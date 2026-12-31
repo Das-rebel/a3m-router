@@ -1,5 +1,13 @@
 # A3M Router Integration Progress
 
+> **Retrospective status correction (2026-12-31):** this file is an **2026-08-03 campaign snapshot**.
+> Here, "Completed" meant the integration proposal/code was prepared or submitted, not that an
+> independent upstream repository merged it. The official Browser Use PRs #5378/#5474/#5587 and
+> CrewAI PR #6794 were later closed without merge. Browser Use PR #1 and CrewAI PR #1 merged only
+> into the A3M-maintained forks. See [the current adoption ledger](../../docs/ECOSYSTEM_ADOPTION_HISTORY.md)
+> for verified merge status. Repositories marked "Pushed" below are A3M-owned prototypes, not
+> official framework adoption.
+
 ## Overview
 Tracking the top 20 integration opportunities for A3M Router.
 
