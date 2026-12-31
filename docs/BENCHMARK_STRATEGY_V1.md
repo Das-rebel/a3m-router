@@ -381,3 +381,121 @@ verification and explicit rollout approval.
 - BFCL V4: https://gorilla.cs.berkeley.edu/leaderboard
 - tau-bench 2.0: https://github.com/sierra-research/tau2-bench
 - SWE-bench Multilingual: https://www.swebench.com/multilingual
+
+## 10. Actual execution results (2026-12-31, PR #85 branch `feat/coding-model-audit-report`)
+
+Status labelling used below: **executed-offline** = no model inference; **selection-only** = RouterArena prediction validation only; **smoke test** = harness check only, not a score; **blocked** = not executed.
+
+### 10.1 Benchmarks and versions actually executed
+
+| Benchmark | Version / pinned input | Status |
+|---|---|---|
+| LLMRouterBench | official `bench-release.tar.gz` from `NPULH/LLMRouterBench` (40 models, 27 datasets, 27,203 tasks in the privacy-safe table) | **executed-offline** |
+| RouterArena (`sub_10`) | pinned RouterArena commit `00cb25a470165b846a24bf3f2112d22dfc5758ce`; `model_cost/model_profiles.yaml` sha256 `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c`; dataset `router_data_10.json` sha256 `96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40` | **selection-only** |
+| Terminal-Bench | `terminal-bench` 0.2.18 (Python 3.12 venv); dataset `terminal-bench-core==0.1.1` (80 tasks cached); Docker 29.8.2 (OrbStack) | **smoke test** (oracle agent) |
+| SWE-bench Pro V2 | not installed / not cached | **blocked** |
+
+### 10.2 Commands that really ran
+
+```bash
+# LLMRouterBench
+node scripts/llmrouterbench_outcome_table.mjs --tarball /tmp/llmrouterbench.tar.gz \
+  --out artifacts/benchmarks/llmrouterbench/outcomes.jsonl \
+  --tasks-out artifacts/benchmarks/llmrouterbench/tasks.jsonl \
+  --summary artifacts/benchmarks/llmrouterbench/coverage.json
+node scripts/run_llmrouterbench_benchmark.mjs \
+  --outcomes artifacts/benchmarks/llmrouterbench/outcomes.jsonl \
+  --tasks artifacts/benchmarks/llmrouterbench/tasks.jsonl \
+  --out artifacts/benchmarks/llmrouterbench-report.json \
+  --md artifacts/benchmarks/llmrouterbench-report.md \
+  --bootstrap-samples 10000 --min-complete-models 20 --min-tasks 50
+
+# RouterArena selection-only (isolated HOME=/tmp/a3m-bench-home, placeholder keys)
+npm run bench:routerarena:profiles -- --pretty --out artifacts/benchmarks/routerarena/a3m-profiles.json
+python3 benchmarks/routerarena/build_manifest.py \
+  --price-file artifacts/benchmarks/routerarena/model_profiles.yaml \
+  --mapping artifacts/benchmarks/routerarena/candidate-mapping.json \
+  --as-of 2026-12-31 \
+  --source https://github.com/RouteWorks/RouterArena/blob/00cb25a470165b846a24bf3f2112d22dfc5758ce/model_cost/model_profiles.yaml \
+  --out artifacts/benchmarks/routerarena/manifest.json
+npm run bench:routerarena:run-manifest -- \
+  --manifest artifacts/benchmarks/routerarena/manifest.json \
+  --out artifacts/benchmarks/routerarena/run-manifest.json --split sub_10 \
+  --dataset-hash 96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40 \
+  --source-commit 00cb25a470165b846a24bf3f2112d22dfc5758ce \
+  --benchmark-name RouterArena --seed 13 --repeats 1 --status completed
+# inside pinned worktree /tmp/ra-upstream-sub10 with the A3MRouter adapter registered:
+HOME=/tmp/a3m-bench-home python3 router_inference/generate_prediction_file.py a3m-router sub_10 --no-optimality
+HOME=/tmp/a3m-bench-home python3 router_inference/check_config_prediction_files.py a3m-router sub_10
+
+# Terminal-Bench harness smoke test (oracle agent, no model inference)
+/tmp/tb-venv/bin/tb datasets download -d terminal-bench-core==0.1.1
+/tmp/tb-venv/bin/tb run -d terminal-bench-core==0.1.1 --n-tasks 5 --agent oracle --output-path /tmp/tb-runs
+```
+
+### 10.3 Result files and SHA-256 hashes
+
+Artifacts live under the gitignored `artifacts/benchmarks/` directory (never commit raw prompts, completions, ground truth or licensed data).
+
+| File | SHA-256 |
+|---|---|
+| `llmrouterbench-report.json` | `5fe4ec42e6ab8d9d08302258c08bee025649df4a468a0d12632c2982de2cfe80` |
+| `llmrouterbench-report.md` | `7383242c6670464ea00d7adee08f86717578acbe5d997de984a5281bc775a6c7` |
+| `routerarena-selection-report.json` | `0be2ed03f26df69ad11aa7271b794006e046979414b2501829d859e806488e4f` |
+| `routerarena-selection-report.md` | `c09b5b0f44b05bf0b744dedcc64f3d5f1f475ea2a2a1d985ea0b7c0700627e84` |
+| `routerarena/manifest.json` | `b8efc72c3e269a9e60813568c8e7cd022c84265648b8cc2c34ca879d71427409` |
+| `routerarena/model_profiles.yaml` | `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c` |
+| `routerarena/router_data_10.json` | `96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40` |
+| `routerarena/a3m-router-sub_10-predictions.json` | `e32a5834ae976e3135aec94fbf9c813bb86ab971cd908862f33e462cc2efc697` |
+| `terminal-bench-report.json` | `d26c1a29a43be86ac0d4e8ba1ffef274a72df14fa000e7503b95b0990c1c13c4` |
+| `swe-bench-pro-v2-report.json` | `c134fede70fba01404d6b94cca8f25f97e9b80d7e515ad4ccdfb724c6092b9d0` |
+| `comparison-table.md` | `07c8e1a950f68b6a42a146a812eb0de90c67fec95a4dd5aee7dd73432e6a7f77` |
+
+### 10.4 Real outcome tables (LLMRouterBench)
+
+- Evaluated: 22 slices; skipped: 8; failed: 0.
+- Lifts available on 21 slices: mean -0.0736, median -0.0517, 4 better, 14 worse, 3 tied.
+- Best: korbench/test +0.0755; worst: gpqa/test -0.3125.
+- Skipped slices: arc-agi/v1, hle/subset_500, hle/test, mmlupro/test_3000, simpleqa/subset_500, simpleqa/test, swe-bench/verified, tau2/test (below 20 complete models or 50 tasks).
+
+| Dataset / split | Tasks | Complete models | Random expected | Cheapest eligible | Best fixed (train split) | Oracle (diagnostic) | A3M memory selected-only | A3M coverage | Lift vs best fixed | Gap to oracle |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| aime/hybrid | 60 | 38 | 0.4640 | 0.6667 | 0.8750 | 0.9667 | 0.5833 | 1.0000 | -0.2917 | 0.3833 |
+| arcc/test | 1172 | 20 | 0.8602 | 0.9382 | 0.9403 | 0.9744 | 0.9424 | 1.0000 | 0.0021 | 0.0320 |
+| arenahard/test | 750 | 35 | 0.3159 | 0.0171 | 0.8347 | 0.9880 | 0.7797 | 0.9867 | -0.0321 | 0.2083 |
+| arenahard_coding/test | 253 | 33 | 0.2757 | 0.0204 | 0.8052 | 0.9960 | 0.7260 | 0.9902 | -0.0517 | 0.2700 |
+| arenahard_creative_writing/test | 250 | 33 | 0.3829 | 0.0206 | 0.9195 | 1.0000 | 0.9438 | 1.0000 | 0.0256 | 0.0562 |
+| arenahard_math/test | 247 | 33 | 0.2280 | 0.0104 | 0.6623 | 0.9514 | 0.6757 | 0.9798 | 0.0000 | 0.2757 |
+| bbh/test | 1080 | 20 | 0.6090 | 0.8264 | 0.8843 | 0.9944 | 0.8241 | 1.0000 | -0.0602 | 0.1704 |
+| emorynlp/test | 697 | 20 | 0.3485 | 0.3441 | 0.3441 | 0.7590 | n/a | 0.0000 | n/a | n/a |
+| finqa/test | 1147 | 20 | 0.5963 | 0.6972 | 0.7473 | 0.8832 | 0.6731 | 0.7930 | -0.0934 | 0.2101 |
+| gpqa/test | 198 | 38 | 0.5258 | 0.4750 | 0.7875 | 1.0000 | 0.4750 | 1.0000 | -0.3125 | 0.5250 |
+| humaneval/test | 164 | 22 | 0.5721 | 0.6212 | 0.9242 | 0.9878 | 0.7879 | 1.0000 | -0.1364 | 0.1999 |
+| kandk/test | 700 | 20 | 0.3356 | 0.4786 | 0.7464 | 0.9957 | 0.6429 | 1.0000 | -0.1036 | 0.3529 |
+| korbench/test | 1250 | 20 | 0.3720 | 0.5360 | 0.5800 | 0.7792 | 0.7925 | 0.1060 | 0.0755 | -0.0133 |
+| livecodebench/test | 1055 | 38 | 0.4878 | 0.6066 | 0.8578 | 0.9213 | 0.7204 | 1.0000 | -0.1374 | 0.2009 |
+| livemathbench/test | 121 | 35 | 0.5277 | 0.7551 | 0.7755 | 0.8512 | 0.7551 | 1.0000 | -0.0204 | 0.0961 |
+| math500/test | 500 | 20 | 0.7010 | 0.9450 | 0.9150 | 0.9880 | 0.9450 | 1.0000 | 0.0300 | 0.0430 |
+| mathbench/test | 150 | 20 | 0.6357 | 0.9167 | 0.9167 | 1.0000 | 0.9167 | 1.0000 | 0.0000 | 0.0833 |
+| mbpp/test | 974 | 20 | 0.5222 | 0.6103 | 0.7436 | 0.9374 | 0.7429 | 0.9974 | 0.0000 | 0.1944 |
+| medqa/test | 1273 | 20 | 0.6123 | 0.7353 | 0.8333 | 0.9843 | 0.6696 | 0.8843 | -0.1752 | 0.3147 |
+| meld/test | 1232 | 20 | 0.4755 | 0.4726 | 0.5619 | 0.8799 | 0.5082 | 0.9939 | -0.0531 | 0.3717 |
+| mmlupro/test_1000 | 1001 | 36 | 0.6386 | 0.6758 | 0.8529 | 0.9690 | 0.6701 | 0.9676 | -0.1830 | 0.2989 |
+| winogrande/valid | 1267 | 20 | 0.6878 | 0.8028 | 0.8323 | 0.9968 | 0.8043 | 0.9980 | -0.0277 | 0.1925 |
+
+### 10.5 RouterArena selection-only
+
+- 21 A3M profile records inventoried (`artifacts/benchmarks/routerarena/a3m-profiles.json`).
+- Candidates (4): `openai/gpt-oss-120b`, `google/gemini-2.5-flash`, `MiniMax-M3`, `gpt-oss-20b`, with prices from the pinned `model_profiles.yaml`.
+- `sub_10` predictions: **809**; distribution `MiniMax-M3: 763`, `gpt-oss-20b: 26`, `google/gemini-2.5-flash: 20`, `openai/gpt-oss-120b: 0`; top model share **0.943**; effective number of models **1.10**.
+- `generate_prediction_file.py a3m-router sub_10 --no-optimality` exited 0; `check_config_prediction_files.py a3m-router sub_10` exited 0.
+- **Not an official score.** The adapter is legacy-stateless only.
+
+### 10.6 Terminal-Bench smoke test
+
+- 5 tasks requested; 4 produced trial results and all 4 resolved (tb reported accuracy 1.0); `eval-mteb` produced no result (17m Docker compose build in the log).
+- Oracle agent only — **not A3M routing, not a benchmark score**.
+
+### 10.7 Known limitations
+
+See `artifacts/benchmarks/benchmark-limitations.md` and `cost-estimate.md`. In short: the LLMRouterBench split reuses evaluation outcomes (exploratory); `legacy_a3m` is unavailable offline; RouterArena is legacy-stateless only; Terminal-Bench is a harness smoke test; SWE-bench Pro V2 is blocked; no paid inference was run; the local dogfood policy is not independent of the candidate code.

@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Added (benchmark programme and official-verifier attestation)
+- `src/evaluation/benchmarkAttestation.ts`: the signed attestation that a trusted
+  benchmark controller (outside the agent/candidate container) emits for an official
+  benchmark verifier result, plus validation and trajectory-level aggregation.
+  - Binds benchmark name and release, official task id, candidate identity,
+    `trajectoryId`, exact `attemptIds`, result commit/patch digest, official verifier
+    id/version/verified property, official result, agent/verifier timestamps,
+    request-level token and cost records, retries/fallback/model-switch info.
+  - Rejects forged, incomplete, mismatched and modified attestations; rejects raw
+    prompt/completion fields; counts one outcome per candidate-task trajectory;
+    treats missing cost as `null` (never zero).
+  - `requiredSharedTasksForNonInferiority()` provides a sample-size planning estimate
+    (documented as an approximation, not a power guarantee).
+- `src/benchmark/modelTournament.ts`: added the stateless `random_eligible` and
+  `cheapest_eligible` baseline policies, `selectedSelectionCounts`,
+  `comparisonVsRandomEligible` / `comparisonVsCheapestEligible`, and a
+  `bootstrapSamples` option.
+- `eval/run_llmrouterbench_eval.js`: `--split-seed` and `--bootstrap-samples` flags.
+- `scripts/run_llmrouterbench_benchmark.mjs`: offline LLMRouterBench scorecard over every
+  adequately covered slice, writing JSON + Markdown reports.
+- `docs/BENCHMARK_STRATEGY_V1.md` section 10 records the actual executed benchmarks,
+  commands, artifact SHA-256 hashes, real outcome tables and limitations.
+- `.gitignore`: ignores `artifacts/` (local benchmark artifacts are never committed).
+- 27 attestation tests in `tests/evaluation/benchmarkAttestation.test.ts`.
+
 ### Fixed (coding audit trust boundary and accounting, ADR-009 updated)
 - **Verifier policy**: new `src/evaluation/verifierPolicy.ts` — a versioned
   `VerifierPolicyManifest` fixing the verifier id/version, the exact approved argv

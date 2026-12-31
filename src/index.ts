@@ -484,6 +484,30 @@ export type {
 } from './evaluation/verifierPolicy';
 
 export {
+  BENCHMARK_ATTESTATION_SCHEMA_VERSION,
+  BENCHMARK_ATTESTATION_NAMES,
+  BENCHMARK_ATTESTATION_OUTCOMES,
+  benchmarkAttestationSigningPayload,
+  signBenchmarkAttestation,
+  verifyBenchmarkAttestationSignature,
+  benchmarkAttestationDigest,
+  summarizeBenchmarkCost,
+  validateBenchmarkAttestation,
+  summarizeBenchmarkAttestations,
+  requiredSharedTasksForNonInferiority,
+} from './evaluation/benchmarkAttestation';
+export type {
+  BenchmarkAttestationName,
+  BenchmarkAttestationOutcome,
+  BenchmarkRequestCostRecord,
+  BenchmarkVerifierAttestation,
+  UnsignedBenchmarkVerifierAttestation,
+  ValidateBenchmarkAttestationOptions,
+  BenchmarkAttestationCandidateSummary,
+  BenchmarkAttestationSummary,
+} from './evaluation/benchmarkAttestation';
+
+export {
   VERIFIER_RECEIPT_SCHEMA_VERSION,
   VERIFIER_COMMAND_KINDS,
   signVerifierReceipt,
