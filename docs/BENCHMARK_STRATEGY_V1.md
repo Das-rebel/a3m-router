@@ -75,7 +75,32 @@ Fairness checks before submission:
 
 Source: https://github.com/RouteWorks/RouterArena
 
-#### 2.2 LLMRouterBench — broad standardized router comparison
+#### 2.2 RouterEval — reproduce the accepted A3M query-neighbour baseline
+
+Repository: https://github.com/MilkThink-Lab/RouterEval
+
+A3M's [PR #4](https://github.com/MilkThink-Lab/RouterEval/pull/4) was merged on
+2026-06-03 and added a custom baseline that embeds queries, retrieves the top five nearest
+training queries and weights candidate-model scores by similarity. This is an accepted
+implementation contribution, not proof of a leaderboard rank.
+
+Reproduce this baseline inside A3M's common policy/evaluation interface before adding a new
+classifier:
+- train only on permitted training experiences/outcomes; never on locked holdout or benchmark
+  evaluation labels;
+- preserve exact provider/model/version identity and candidate-pool coverage;
+- compare top-k neighbour scoring with structured memory, lexical retrieval, best-fixed and
+  legacy heuristic on matched tasks;
+- report retrieval precision/relevance, effective sample size, calibration, inference/embedding
+  overhead, decision latency and cost per verified success;
+- use chronological/task-family holdouts so near-duplicate prompts and outcome leakage cannot
+  inflate results.
+
+This is the first learned-policy challenger because it reuses a concrete A3M-contributed method
+and directly tests whether semantic neighbours address the broad-retrieval problem recorded in
+[Memory Evaluation Diagnostics](MEMORY_EVALUATION_DIAGNOSTICS.md).
+
+#### 2.3 LLMRouterBench — broad standardized router comparison
 
 Repository: https://github.com/ynulihao/LLMRouterBench
 
@@ -109,7 +134,7 @@ Sources:
 - https://github.com/ynulihao/LLMRouterBench
 - https://github.com/ynulihao/LLMRouterBench/blob/main/README.md
 
-#### 2.3 AutoBench Router Benchmark — anti-fake-savings audit
+#### 2.4 AutoBench Router Benchmark — anti-fake-savings audit
 
 Reports: https://www.autobench.org/reports
 
@@ -139,7 +164,7 @@ These evaluate complete workflows, not just one completion. Keep the same agent 
 system prompt, tool schemas, context/window policy, turn/action budget, sandbox and verifier
 while changing only the routing policy.
 
-#### 2.4 Terminal-Bench 3.0 — terminal and engineering-agent work
+#### 2.5 Terminal-Bench 3.0 — terminal and engineering-agent work
 
 Official page: https://www.tbench.ai/news/terminal-bench-3-0
 
@@ -151,7 +176,7 @@ longer terminal work and non-coding tasks as well as source-code changes.
 Measure verified task pass rate, cost per solved task, elapsed time, tokens, tool/terminal
 actions, retries, and regression failures. Pin Terminal-Bench and Harbor versions.
 
-#### 2.5 SWE-Bench Pro V2 — long-horizon software engineering
+#### 2.6 SWE-Bench Pro V2 — long-horizon software engineering
 
 Leaderboard and protocol:
 https://labs.scale.com/leaderboard/swe_bench_pro_public_v2
@@ -170,7 +195,7 @@ For A3M, route every model invocation inside the same SWE agent/harness and comp
 fixed-model policies. Do not compare a router plus one agent scaffold to another vendor's
 full proprietary agent product.
 
-#### 2.6 BFCL V4 — function calling and tool use
+#### 2.7 BFCL V4 — function calling and tool use
 
 Leaderboard: https://gorilla.cs.berkeley.edu/leaderboard
 
@@ -188,7 +213,7 @@ For A3M, distinguish:
 
 A successful JSON parse is not a successful tool task.
 
-#### 2.7 tau-bench 2.0 — policy-following, multi-turn workflows
+#### 2.8 tau-bench 2.0 — policy-following, multi-turn workflows
 
 Repository: https://github.com/sierra-research/tau2-bench
 
