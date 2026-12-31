@@ -5,7 +5,7 @@ Runs without LiteLLM installed: it drives the logger the way LiteLLM's
 callbacks would, then writes evidence that A3M can audit:
 
     python examples/litellm/evidence_logger_example.py /tmp/a3m-evidence.jsonl
-    node dist/cli.js workload audit --file /tmp/a3m-evidence.jsonl --receipt-secret demo-verifier-secret
+    A3M_VERIFIER_RECEIPT_SECRET=... node dist/cli.js workload audit --file /tmp/a3m-evidence.jsonl
 
 With LiteLLM installed, wire it as a callback:
 

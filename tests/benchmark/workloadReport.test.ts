@@ -204,25 +204,34 @@ describe('buildWorkloadReport', () => {
   });
 
   it('excludes a trajectory with contradictory verification outcomes', () => {
-    const pass = trajectory('t1', 'coder', 1, { costUsd: 0.01 })[0];
-    const fail = trajectory('t1', 'coder', 1, { costUsd: 0.01, exitCodes: { test: 1 } })[0];
-    // Force the two records into the same trajectory with different outcomes.
-    const failSameTraj = {
-      ...fail,
-      trajectoryId: pass.trajectoryId,
+    // Both records are individually valid, but they belong to the same
+    // trajectory and carry different verified outcomes.
+    const pass = rec({
+      recordId: 't1-coder-r1',
+      taskId: 't1',
+      model: 'coder',
+      trajectoryId: 'traj:t1:coder',
+      trajectoryAttemptIds: ['t1-coder-r1'],
+      receiptId: 'receipt-pass',
+      exitCodes: {},
+    });
+    const fail = rec({
       recordId: 't1-coder-r2',
-      receipt: pass.receipt ? { ...fail.receipt!, trajectoryId: pass.trajectoryId! } : fail.receipt,
-    };
+      taskId: 't1',
+      model: 'coder',
+      trajectoryId: 'traj:t1:coder',
+      trajectoryAttemptIds: ['t1-coder-r2'],
+      receiptId: 'receipt-fail',
+      exitCodes: { test: 1 },
+    });
     const report = buildWorkloadReport({
-      evidence: [pass, failSameTraj as never],
+      evidence: [pass, fail],
       receiptSecret: TEST_SECRET,
     });
-    // the forged trajectory id change invalidates the receipt, so it is either
-    // excluded as a record or as a trajectory; in both cases it is never counted.
-    expect(report.byCandidate.every((c) => c.verifiedFailures === 0 || c.verifiedSuccesses <= 1)).toBe(true);
-    expect(
-      report.excludedRecords.length + report.excludedTrajectories.length
-    ).toBeGreaterThanOrEqual(1);
+    expect(report.excludedTrajectories).toHaveLength(1);
+    expect(report.excludedTrajectories[0].reasons.join(' ')).toContain('contradictory');
+    expect(report.byCandidate).toEqual([]);
+    expect(report.tasks).toEqual([]);
   });
 
   it('counts per-candidate verified success rate per trajectory', () => {

@@ -91,28 +91,34 @@ function printHelp(): void {
     --json          Machine-readable output
 
   Workload evidence commands:
-    a3m-router workload verify --task-id ID --provider P --model M --model-version V
-                                 --repo DIR --base-sha SHA
-                                 --build CMD --test CMD --acceptance CMD --regression CMD
-                                 [--result-sha SHA] [--artifact PATH ...]
-                                 [--out-dir DIR] [--receipt-secret S] [--json]
-                                              Run the trusted coding verifier for one task
-                                              and record a signed receipt + evidence
-    a3m-router workload audit --file PATH [--receipt-secret S] [--json]
+    a3m-router workload policy lock --file PATH [--json]
+                                              Lock a verifier policy manifest (adds
+                                              locked=true, lockedAt and its digest)
+    a3m-router workload policy validate --file PATH [--json]
+                                              Validate a locked verifier policy
+    a3m-router workload verify --policy PATH --task-id ID --provider P --model M
+                                 --model-version V --repo DIR --base-sha SHA
+                                 [--trajectory-id ID] [--attempt-id ID ...]
+                                 [--result-sha SHA] [--out-dir DIR] [--json]
+                                              Run the trusted coding verifier under the
+                                              locked policy for one trajectory and record
+                                              a signed receipt + evidence record
+    a3m-router workload audit --file PATH [--json]
                                               Validate and replay workload evidence
-    a3m-router workload report --file PATH [--receipt-secret S] [--json]
+    a3m-router workload report --file PATH [--preregistration FILE] [--json]
                                               AI coding model audit report (who completed
                                               what, cost per passing task, cost drivers,
                                               cheaper-model trade-off, recommendation)
-                                              Optional: --baseline <candidateId>
-                                              --min-shared-tasks N --max-cost-ratio X
-    a3m-router workload import --file PATH --dir PATH [--receipt-secret S] [--json]
+                                              Preregistration supplies the incumbent and
+                                              the primary challenger
+    a3m-router workload import --file PATH --dir PATH [--json]
                                               Validate and import workload evidence
                                               into <dir>/workload-evidence.jsonl
 
-  The verifier receipt secret can also be set with A3M_VERIFIER_RECEIPT_SECRET.
-  Without it, records with a verified outcome are rejected.
-  Commands are argv arrays separated by whitespace, or a JSON array of strings.
+  The verifier receipt secret is read from A3M_VERIFIER_RECEIPT_SECRET only (it
+  is never accepted as a command-line argument). Without it, records with a
+  verified outcome are rejected.
+  The approved verification commands come from the locked policy, not the CLI.
 
   Environment:
     A3M_PORT               Listen port (canonical; PORT is honored as a fallback)
