@@ -13,7 +13,7 @@
 
 import { getAvailableProviders } from "../providers/providerConfig";
 import { resolveModelVersionProvenance } from "../identity/modelVersionProvenance";
-import { estimateCost, countTokens } from "../utils/tokenUtils";
+import { countTokens } from "../utils/tokenUtils";
 import { logScaleCostScore } from "../utils/costUtils";
 import { quickselectTopK } from "../utils/sorting";
 import { globalEcosystemRouter } from "./ecosystemRouter";
