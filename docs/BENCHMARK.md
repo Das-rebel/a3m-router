@@ -126,7 +126,7 @@ A3M's upstream contribution record is broader than RouterArena:
 | Project | PR | Status | Meaning |
 |---|---|---|---|
 | RouterEval | [#4](https://github.com/MilkThink-Lab/RouterEval/pull/4) | Merged 2026-06-03 | Custom baseline router contribution; no rank implied. |
-| MMR-Bench | [#4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) | Merged 2026-06-28 | Multimodal routing baseline contribution; use benchmark-native metrics for results. |
+| MMR-Bench | [#4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) | Merged 2026-06-28 | The PR body reported 67% accuracy, 63.5% savings and 0.86 robustness; no independent run artifact was attached, so treat these as author-reported submission figures, not a verified benchmark result. |
 | Awesome LLM Robotics | [#117](https://github.com/GT-RIPL/Awesome-LLM-Robotics/pull/117) | Merged 2026-06-16 | Community listing, not a software integration. |
 | Awesome LLM Gateways | [#1](https://github.com/wauputr4/awesome-llm-gateways/pull/1) | Merged 2026-06-06 | Community listing, not a benchmark. |
 
