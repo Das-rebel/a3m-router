@@ -58,9 +58,8 @@ A3M should reason about both **which candidate** and **how to execute**. The sup
 
 The route-topology decision must obey the same hard constraints and budget ceilings as candidate selection. Parallelism is not automatically better and must never be enabled merely to maximise diversity or the number of model calls.
 
-### 3. Preserve the deterministic router and optional resilience mechanisms
+### 3. Preserve optional resilience and execution capabilities
 
-- Keep the current task-feature, complexity, provider-capability and price-aware heuristic as the fast deterministic baseline and safe fallback.
 - Preserve the feature-flagged `A3M_ECOSYSTEM_ROUTING=1` operational resilience mechanism as a separate optional provider-health layer. Its ALC transport derating must not be treated as task-quality evidence; its pheromone updates require independently verified task outcomes. The simulation report is not a claim of production lift.
 - Preserve the optional parallel executor/consensus strategy as a separate execution capability.
 
@@ -72,7 +71,7 @@ The route-topology decision must obey the same hard constraints and budget ceili
 - Preserve explicit candidate pool, pricing provenance, model-version identity, hard eligibility and request budgets.
 - Memory must earn influence through matched-task evaluation; it must not widen eligibility by guessing capabilities or pricing.
 
-### 4. Use a policy portfolio, not a new Jev-shaped judge
+### 5. Use a policy portfolio, not a new Jev-shaped judge
 
 Jev remains retired; `jev-auto` remains a deprecated compatibility alias only. Do not replace it with a single opaque LLM judge.
 
@@ -92,13 +91,13 @@ All challenger policies must receive the same request/task context, eligible can
 
 A small classifier may be tested only when deterministic signals are ambiguous and the expected value of information exceeds its latency/cost. Thompson/Bayesian policies are eligible only after authenticated, durable feedback updates the posterior. Monte Carlo, ecology and Shapley components remain optional techniques, never product identity.
 
-### 5. Make the learning signal the full task trajectory
+### 6. Make the learning signal the full task trajectory
 
 The unit of learning for agentic workflows is the completed task trajectory, not an isolated HTTP request. Preserve attempt-level detail for retries, tool calls, fallbacks, model changes and cache effects. Attribute task success to the candidate or strategy that actually completed the task under a verifiable contract.
 
 Keep verified task quality, transport, usability, cost, latency, policy/safety and verifier provenance separate. A verifier is authoritative only for what it actually checks. An LLM judge is not ground truth by default. Unknown and unverified stay distinct.
 
-### 6. Separate ecosystem adoption from performance proof
+### 7. Separate ecosystem adoption from performance proof
 
 Every public claim must identify its evidence class:
 
@@ -111,7 +110,7 @@ Every public claim must identify its evidence class:
 
 Use [Ecosystem Adoption History](../ECOSYSTEM_ADOPTION_HISTORY.md) as the status ledger. Do not describe Browser Use, CrewAI or AutoGPT as official upstream integrations without a future merge. Do not describe RouterEval/MMR-Bench merges as A3M wins. Do not claim a RouterArena rank unless the official leaderboard/evaluator establishes it.
 
-### 7. Evaluate breadth, not a cherry-picked single slice
+### 8. Evaluate breadth, not a cherry-picked single slice
 
 Evaluation must keep separate scorecards for:
 - routing decisions over a common candidate pool;
