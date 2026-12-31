@@ -27,7 +27,7 @@ pre-registered and the component metrics remain visible.
 A3M's external contribution history is not limited to RouterArena:
 
 - [RouterEval PR #4](https://github.com/MilkThink-Lab/RouterEval/pull/4) was merged on 2026-06-03 as a custom baseline router. Its query-neighbour implementation is a useful retrieval baseline to retain and compare. The merge is not a benchmark rank.
-- [MMR-Bench PR #4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) was merged on 2026-06-28 as a multimodal routing baseline contribution. Use MMR-Bench's native protocol/metrics; the merge itself does not prove A3M performance.
+- [MMR-Bench PR #4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) was merged on 2026-06-28 as a multimodal routing submission file. Its PR body reported 67% accuracy, 63.5% cost savings and 0.86 robustness, but no independent benchmark run artifact was attached; treat those figures as author-reported, not validated results.
 - [Awesome LLM Robotics PR #117](https://github.com/GT-RIPL/Awesome-LLM-Robotics/pull/117) and [Awesome LLM Gateways PR #1](https://github.com/wauputr4/awesome-llm-gateways/pull/1) are resource-list contributions, not benchmark results.
 
 See [Ecosystem Adoption History](ECOSYSTEM_ADOPTION_HISTORY.md) for the full status ledger. Do not count closed-unmerged Browser Use/CrewAI/AutoGPT proposals, or an open benchmark PR, as upstream adoption or a score.
