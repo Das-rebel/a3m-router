@@ -1091,9 +1091,9 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   // === BUDGET CAP (see BUDGET POLICY block above) ===
   // Reference only the declared candidate pool. Unoffered catalogue models
   // must not inflate the budget available to this request.
-  const candidateAvgCosts = candidateProfiles.map(
-    p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2
-  );
+  const candidateAvgCosts = candidateProfiles
+    .filter((p) => p.pricing_known)
+    .map(p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2);
   const budgetReference = candidateAvgCosts.length > 0 ? Math.max(...candidateAvgCosts) : 0;
   const budgetCap = budget_multiplier * budgetReference;
   const withinBudget = (name: string) =>
@@ -1153,7 +1153,8 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   // Adaptive cost tiers are computed only from eligible candidates. This
   // keeps model ranking invariant to unrelated models in the global catalogue.
   const eligibleProfiles = eligibleNames.map(name => profiles[name]);
-  const allCosts = eligibleProfiles
+  const pricedProfiles = eligibleProfiles.filter((profile) => profile.pricing_known);
+  const allCosts = pricedProfiles
     .map(p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2)
     .sort((a, b) => a - b);
   _costPercentiles = {
@@ -1166,7 +1167,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   // Instead of fixed complexity thresholds, analyze only the actual eligible pool.
 
   // Gather provider statistics for adaptive scoring
-  const allProfiles = eligibleProfiles;
+  const allProfiles = pricedProfiles;
   const freeModels = allProfiles.filter(p => (p.cost_per_1k_input + p.cost_per_1k_output) === 0);
   const paidModels = allProfiles.filter(p => (p.cost_per_1k_input + p.cost_per_1k_output) > 0);
 
@@ -1342,7 +1343,10 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   const estimated_output_tokens = Math.max(1, Math.round(estimated_input_tokens * 1.5));
   // Plain estimate — budget_multiplier shapes ELIGIBILITY (see BUDGET
   // POLICY); it is no longer multiplied into the reported cost.
-  const estimated_cost = estimateCost(estimated_input_tokens, estimated_output_tokens, primary.name);
+  const estimated_cost = primary.profile.pricing_known
+    ? (estimated_input_tokens * primary.profile.cost_per_1k_input +
+        estimated_output_tokens * primary.profile.cost_per_1k_output) / 1_000_000
+    : 0;
 
   return {
     primary_model: primary.name,
@@ -1553,6 +1557,7 @@ export function routeBatch(prompts: string[], options: {
         decision.primary_model = null;
         decision.fallback_models = [];
         decision.confidence = 0;
+        decision.estimated_cost_known = false;
         decision.reasoning =
           'No single model is eligible for every batch prompt' +
           (options.max_cost_per_prompt === undefined
@@ -1574,6 +1579,7 @@ export function routeBatch(prompts: string[], options: {
       decision.primary_model = null;
       decision.fallback_models = [];
       decision.confidence = 0;
+      decision.estimated_cost_known = false;
       decision.reasoning =
         `No eligible candidate has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
       return;
