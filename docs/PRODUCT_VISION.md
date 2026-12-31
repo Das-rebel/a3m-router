@@ -196,6 +196,7 @@ The implementation contains a real routing/gateway surface and optional executio
 | Provider availability, retries and failover | Implemented, with provider-specific coverage limitations |
 | Optional parallel execution and answer consensus | Implemented in the ensemble modules; not the default route and not proof of better outcomes by itself |
 | Shapley-style ensemble contribution analysis | Implemented as an optional ensemble component; its estimates are not an independently verified quality signal |
+| Ecosystem resilience (ALC + pheromone + EXP3) | Implemented behind `A3M_ECOSYSTEM_ROUTING=1`, disabled by default; transport health and verified task-quality signals remain separate |
 | Framework adapters | Multiple TypeScript/Python adapters are present in this repository; support must be assessed per framework/version |
 | Browser Use adapter | Prototype code is present in `integrations/browser-use`; official upstream Browser Use PRs were closed unmerged |
 | Durable privacy-conscious request/attempt memory | Implemented and wired into gateway instrumentation |
@@ -203,7 +204,7 @@ The implementation contains a real routing/gateway surface and optional executio
 | Signed, locked-policy coding verification | Implemented for the initial coding pilot |
 | Pluggable decision-policy registry | Exported and test-covered with a shared eligibility gate plus legacy, memory, cheapest and random policies; not yet the central request-time path |
 | Memory-driven challenger | Implemented in logging-only shadow mode; legacy decision is still returned |
-| Monte Carlo / Thompson / ecological policies | Experimental modules; not an authenticated, durable production learning loop |
+| Monte Carlo / Thompson / niche ecological memory | Experimental decision-policy challengers; no authenticated, durable production learning loop is wired to them |
 | Semantic vector retrieval | Not implemented |
 | General independent verification of free-form answers | Not implemented |
 | Proven improvement on representative real customer workloads | Not established |
