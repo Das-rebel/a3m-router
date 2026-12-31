@@ -174,7 +174,9 @@ function buildModelProfiles(): Record<string, ModelProfile> {
       const modelKey = model.includes('/') ? model : providerId + '/' + model;
       let costPerKInput = provider.costPerK ? provider.costPerK.input : 0;
       let costPerKOutput = provider.costPerK ? provider.costPerK.output : 0;
-      let pricingKnown = Boolean(
+      // OpenRouter has a provider-wide {0,0} placeholder for a mixed
+      // free/paid model pool. It is not valid pricing for each model.
+      let pricingKnown = provider.name !== 'OpenRouter' && Boolean(
         (provider.pricingSource || provider.costPerMillion) &&
         Number.isFinite(provider.costPerK?.input) && provider.costPerK.input >= 0 &&
         Number.isFinite(provider.costPerK?.output) && provider.costPerK.output >= 0
@@ -182,6 +184,13 @@ function buildModelProfiles(): Record<string, ModelProfile> {
 
       // OpenRouter: per-model cost overrides for paid models
       if (provider.name === 'OpenRouter') {
+        // OpenRouter's :free suffix is an explicit zero-price declaration.
+        // Otherwise require one of the pinned model-specific estimates below.
+        if (model.toLowerCase().includes(':free')) {
+          costPerKInput = 0;
+          costPerKOutput = 0;
+          pricingKnown = true;
+        }
         const orCosts: Record<string, [number, number]> = {
           'openai/gpt-4o': [2.5, 10],
           'anthropic/claude-3.5-sonnet': [3, 15],
