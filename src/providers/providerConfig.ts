@@ -2003,7 +2003,15 @@ export function loadConfig(configPath?: string): Record<string, ProviderDefiniti
       const config = JSON.parse(raw);
       if (config.providers) {
         for (const [id, provider] of Object.entries(config.providers)) {
-          const prov = provider as Partial<ProviderDefinition>;
+          const prov = { ...(provider as Partial<ProviderDefinition>) };
+          // Configured rates are estimates unless the operator supplies a source.
+          // An omitted price keeps the zero default explicitly unpriced.
+          const suppliedPrice = prov.costPerMillion ?? prov.costPerK;
+          if (suppliedPrice) {
+            prov.costPerK = suppliedPrice;
+            prov.costPerMillion = suppliedPrice;
+            prov.pricingSource = prov.pricingSource ?? 'user-configured estimate';
+          }
           if (_registeredProviders[id]) {
             _registeredProviders[id] = { ..._registeredProviders[id], ...prov };
           } else {
