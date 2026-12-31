@@ -45,11 +45,20 @@ domains, 44 categories and easy/medium/hard difficulty, with five router-critica
 accuracy, cost, optimality, robustness and latency. It offers an automated evaluation
 framework and a live leaderboard.
 
-**Historical A3M status correction:** A3M's old [PR #144](https://github.com/RouteWorks/RouterArena/pull/144)
-was closed without merging. Its submission description gave expected performance around 76%
-accuracy, not an accepted official score. Later A3M marketing drafts that labelled 0.9404 /
-96.77% as an official accuracy result are withdrawn. The current public RouterArena leaderboard
-checked on 2026-12-27 does not list A3M. Treat the new submission as a fresh benchmark run.
+**Historical A3M status correction:** PRs #113/#120/#144 were closed without merge. A later
+[PR #152](https://github.com/RouteWorks/RouterArena/pull/152) did receive a genuine automated
+full-track evaluation: 50.59% accuracy, Arena score 0.5234, about $0.0381/1K and robustness
+0.0000. Maintainers said its main predictions were genuine free-tier inference, but the robustness
+file was malformed and the submission was later closed as superseded/overlapping. This is a real
+measured run, not an accepted leaderboard entry.
+
+The 96.77% / 0.9404 result from [PR #189](https://github.com/RouteWorks/RouterArena/pull/189)
+was explicitly rejected for an integrity-policy violation: 8,015/8,400 responses were marked as
+ground-truth sync, with additional placeholder rows and fabricated token stubs. That result is
+invalid and must not be quoted. The current [PR #204](https://github.com/RouteWorks/RouterArena/pull/204)
+remains open but was last found incomplete: maintainers requested complete 8,400-row predictions,
+420 robustness predictions, router config and real response/token metadata. No accepted A3M
+leaderboard placement is established.
 
 Important compliance constraint: RouterArena explicitly labels its dataset evaluation-only.
 Do not train, fit, calibrate, tune or construct router data from its prompts, labels, templates
