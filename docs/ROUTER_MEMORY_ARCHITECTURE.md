@@ -2,20 +2,22 @@
 
 Status: **accepted target architecture; V4 implementation in progress**.
 This document defines the technical architecture for the product thesis in
-[Product Vision](PRODUCT_VISION.md). The production request path remains on the legacy
-heuristic until memory-driven selection passes representative evaluation and rollout gates.
-V3 decision, posterior, ecology, ledger and harness modules remain experimental foundations,
-not a finished adaptive router.
+[Product Vision](PRODUCT_VISION.md). A3M remains a router and execution layer: the legacy
+heuristic is the production incumbent, optional ensemble execution remains a separate
+capability, and memory-driven selection stays shadow-only until it passes representative
+evaluation and rollout gates. The pluggable policy interface is implemented and exported, but
+is not yet the central request-time route path.
 
 ## 1. Product thesis
 
-**A3M should learn what works for each customer's AI workload from observed, verifiable
-execution outcomes, then make routing decisions that are explainable and remain under that
-customer's control.**
+**A3M should route and execute AI work across providers and agent workflows, then learn from
+observed, verifiable outcomes so each customer's future routing becomes more successful and
+economical under that customer's control.**
 
-The product position is the **evidence layer for multi-model AI operations**. The gateway is
-the execution and distribution surface; the compounding product asset is the customer's
-version-aware, task-specific execution memory.
+The product position is the **self-hosted, adaptive multi-model router and execution layer for
+AI workflows**. The gateway, provider adapters, failover and optional ensemble are the adoption
+and execution surface; the compounding intelligence asset is the customer's version-aware,
+task-specific execution memory.
 
 The intended USP is customer-owned execution memory that connects task-specific success
 contracts to real provider/model attempts, verified outcomes and explainable routing. The
@@ -27,9 +29,10 @@ established market capabilities. They are not sufficient differentiation by them
 [Product Vision](PRODUCT_VISION.md) for the market boundary, target users, initial use-case
 wedges, product principles and proof requirements.
 
-A task-to-model table is not the source of truth. Any table or routing projection is a
-materialised, replaceable cache derived from memory. It must never become a manually curated
-policy that is independent of the underlying evidence.
+For the learned policy, a task-to-model table is not the source of truth. Any learned table or
+capability projection is a materialised, replaceable cache derived from evidence memory. The
+existing deterministic heuristic remains a separate incumbent and cold-start/fallback policy;
+it is not silently re-labelled as learned memory.
 
 ## 1.1 What must make the product different
 
@@ -76,6 +79,10 @@ The current activation status and remaining proof obligations are maintained in
     evidence, schema version and policy version.
 11. **Experimental intelligence never destabilises the gateway.** Memory and policy failures
     degrade to a safe existing route, with explicit diagnostics.
+12. **Candidate choice and execution topology are distinct.** Select a model and separately
+    decide whether the workflow should use a single call, sequential fallback, bounded parallel
+    ensemble or staged agent execution. Topology changes must be evaluated on full trajectory
+    cost and verified outcome.
 
 ## 3. Memory architecture
 
@@ -161,13 +168,17 @@ weighting and validate calibration.
 4. Aggregate scoped evidence for each eligible candidate.
 5. Estimate verified task success, transport reliability, response usability, cost and
    latency separately, including uncertainty and evidence freshness.
-6. Select a candidate using the active policy. If evidence is sparse or retrieval is weak,
-   back off to broader priors and a safe baseline rather than inventing certainty.
-7. Record why the candidate was selected, the alternatives considered and the evidence
-   references used.
-8. Execute with existing bounded retry/failover behaviour.
-9. Record each attempt separately; verify the result where an appropriate verifier exists.
-10. Append evidence and update derived indexes asynchronously or through a bounded,
+6. Apply the active candidate policy. If evidence is sparse or retrieval is weak, back off to
+   the deterministic incumbent rather than inventing certainty.
+7. Separately choose an execution topology: single call, bounded fallback, optional parallel
+   ensemble or an explicit agent stage. The topology policy must obey the same budgets and
+   capability constraints.
+8. Record why the candidate and topology were selected, the alternatives considered and the
+   evidence references used.
+9. Execute with bounded retry/failover or the selected ensemble/stage strategy.
+10. Record each provider/model attempt; verify the completed task where an appropriate
+    verifier exists.
+11. Append evidence and update derived indexes asynchronously or through a bounded,
     failure-isolated path.
 
 The request path must have bounded retrieval latency, bounded result counts and strict
@@ -206,6 +217,7 @@ violations and uncertainty. Do not optimise a benchmark score in isolation.
 | Monte Carlo / Thompson | Optional policy challengers after evidence plumbing and calibration |
 | Harness / task loop | Optional execution capability; not required for basic memory-driven routing |
 | Shadow decision | Replace empty process-local state with replayable memory-backed evaluation |
+| DecisionPolicyRegistry | Common, exported candidate-policy interface with shared eligibility gate; integrate into the central request path without changing the legacy default |
 
 Known V3 defects must be addressed before enabling learned routing:
 - canonical candidate identity mismatch between updater and selector;
@@ -233,7 +245,10 @@ distribution model before adoption.
 
 ## 8. Delivery sequence and gates
 
-### Phase 0 — Establish the truth
+### Phase 0 — Establish the truth and preserve the router surface
+- Keep the legacy route, provider discovery, failover and optional ensemble as explicit baselines.
+- Integrate the exported DecisionPolicyRegistry into the central request path with legacy as the only production policy.
+- Keep candidate selection and execution-topology selection as separate interfaces.
 - Fix CI coverage so V3 tests are actually executed.
 - Define canonical candidate identity and migrate all keys/events consistently.
 - Specify versioned request, attempt, evidence and task-signature schemas.
@@ -257,7 +272,8 @@ distribution model before adoption.
 - Generate rebuildable capability projections from memory.
 
 ### Phase 4 — Memory-driven policy evaluation
-- Compare legacy heuristic, global eligible baseline and memory-driven policy.
+- Compare legacy heuristic, best-fixed, cheapest, RouterEval-style neighbour retrieval and memory-driven policies.
+- Evaluate single-route and optional ensemble/stage topologies separately with full trajectory accounting.
 - Use repeated offline evaluations and locked holdouts.
 - Report verified success, cost per successful task, calibration and latency.
 - Keep the memory-driven policy in shadow until all gates pass.
@@ -267,8 +283,10 @@ distribution model before adoption.
 - Expand only after pre-registered non-inferiority/success and safety gates pass.
 - Preserve immediate rollback to legacy routing.
 
-Bandits, ecology, ensembles and multi-step harness behaviour are later challengers, not
-prerequisites. Each must beat the simpler memory-driven policy on held-out workload evidence.
+Thompson/bandit and ecological policies remain optional challengers. The parallel ensemble
+executor already exists as an optional execution capability; its incremental value must be
+measured separately from candidate selection. A full adaptive multi-step harness is not a
+prerequisite for the gateway's core routing path.
 
 ## 9. Definition of done
 
