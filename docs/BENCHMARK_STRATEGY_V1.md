@@ -441,12 +441,14 @@ Artifacts live under the gitignored `artifacts/benchmarks/` directory (never com
 |---|---|
 | `llmrouterbench-report.json` | `5fe4ec42e6ab8d9d08302258c08bee025649df4a468a0d12632c2982de2cfe80` |
 | `llmrouterbench-report.md` | `7383242c6670464ea00d7adee08f86717578acbe5d997de984a5281bc775a6c7` |
-| `routerarena-selection-report.json` | `0be2ed03f26df69ad11aa7271b794006e046979414b2501829d859e806488e4f` |
-| `routerarena-selection-report.md` | `c09b5b0f44b05bf0b744dedcc64f3d5f1f475ea2a2a1d985ea0b7c0700627e84` |
+| `routerarena-selection-report.json` | `e8bc581bcfd3811c765eed3e988a7ea4b630bb5ec7262fb58b1f8455b450481b` |
+| `routerarena-selection-report.md` | `3c8860f6447e3444d6983648742821e48b167693d0981153034be0d0072a6308` |
 | `routerarena/manifest.json` | `b8efc72c3e269a9e60813568c8e7cd022c84265648b8cc2c34ca879d71427409` |
 | `routerarena/model_profiles.yaml` | `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c` |
 | `routerarena/router_data_10.json` | `96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40` |
 | `routerarena/a3m-router-sub_10-predictions.json` | `e32a5834ae976e3135aec94fbf9c813bb86ab971cd908862f33e462cc2efc697` |
+| `routerarena/a3m-router-full-predictions.json` | `43f5c3ef131ecaec4378701cd514bfdaa402c9c416ae0dad0cbab80b3ffae597` |
+| `routerarena/a3m-router-robustness-predictions.json` | `36a26fa1944eb2412c82145b67a179000d0f50ae9992f317bfdf3bb0c48f976f` |
 | `terminal-bench-report.json` | `d26c1a29a43be86ac0d4e8ba1ffef274a72df14fa000e7503b95b0990c1c13c4` |
 | `swe-bench-pro-v2-report.json` | `c134fede70fba01404d6b94cca8f25f97e9b80d7e515ad4ccdfb724c6092b9d0` |
 | `comparison-table.md` | `07c8e1a950f68b6a42a146a812eb0de90c67fec95a4dd5aee7dd73432e6a7f77` |
@@ -483,13 +485,21 @@ Artifacts live under the gitignored `artifacts/benchmarks/` directory (never com
 | mmlupro/test_1000 | 1001 | 36 | 0.6386 | 0.6758 | 0.8529 | 0.9690 | 0.6701 | 0.9676 | -0.1830 | 0.2989 |
 | winogrande/valid | 1267 | 20 | 0.6878 | 0.8028 | 0.8323 | 0.9968 | 0.8043 | 0.9980 | -0.0277 | 0.1925 |
 
-### 10.5 RouterArena selection-only
+### 10.5 RouterArena selection-only (all three tracks)
 
 - 21 A3M profile records inventoried (`artifacts/benchmarks/routerarena/a3m-profiles.json`).
-- Candidates (4): `openai/gpt-oss-120b`, `google/gemini-2.5-flash`, `MiniMax-M3`, `gpt-oss-20b`, with prices from the pinned `model_profiles.yaml`.
-- `sub_10` predictions: **809**; distribution `MiniMax-M3: 763`, `gpt-oss-20b: 26`, `google/gemini-2.5-flash: 20`, `openai/gpt-oss-120b: 0`; top model share **0.943**; effective number of models **1.10**.
-- `generate_prediction_file.py a3m-router sub_10 --no-optimality` exited 0; `check_config_prediction_files.py a3m-router sub_10` exited 0.
-- **Not an official score.** The adapter is legacy-stateless only.
+- Pinned RouterArena commit `00cb25a470165b846a24bf3f2112d22dfc5758ce`; price file `model_cost/model_profiles.yaml` SHA-256 `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c`.
+- Candidates (4): `openai/gpt-oss-120b`, `google/gemini-2.5-flash`, `MiniMax-M3`, `gpt-oss-20b`.
+- Official selection-only checks passed for all three tracks (`generate_prediction_file.py --no-optimality` exit 0, `check_config_prediction_files.py` exit 0: ALL CHECKS PASSED):
+
+| Track | Predictions | Distinct models | Top model share | Effective number of models | Distribution |
+|---|---:|---:|---:|---:|---|
+| sub_10 | 809 | 3 | 0.943 | 1.293 | MiniMax-M3: 763, gpt-oss-20b: 26, google/gemini-2.5-flash: 20 |
+| full | 8400 | 3 | 0.952 | 1.254 | MiniMax-M3: 7995, google/gemini-2.5-flash: 209, gpt-oss-20b: 196 |
+| robustness | 420 | 3 | 0.933 | 1.323 | MiniMax-M3: 392, gpt-oss-20b: 22, google/gemini-2.5-flash: 6 |
+
+- **Not an official score.** The adapter is legacy-stateless only (it is not evidence about the memory challenger), RouterArena is evaluation-only (no training/tuning), and the official inference/scoring stage (paid model calls) was not run.
+- Prediction file SHA-256: sub_10 `e32a5834ae976e3135aec94fbf9c813bb86ab971cd908862f33e462cc2efc697`, full `43f5c3ef131ecaec4378701cd514bfdaa402c9c416ae0dad0cbab80b3ffae597`, robustness `36a26fa1944eb2412c82145b67a179000d0f50ae9992f317bfdf3bb0c48f976f`.
 
 ### 10.6 Terminal-Bench smoke test
 
