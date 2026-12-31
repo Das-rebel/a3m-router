@@ -21,6 +21,11 @@ import {
   resetDiversityState,
 } from '../../src/routing/advancedRouter';
 import { globalEcosystemRouter } from '../../src/routing/ecosystemRouter';
+import {
+  InMemoryMemoryChallengerShadowSink,
+  setMemoryChallengerShadowSink,
+  resetMemoryChallengerShadowSinkForTests,
+} from '../../src/routing/memoryChallengerShadow';
 
 const SIMPLE_QUERY = 'hi there';
 // Architecture/system-design prompt: complexity lands firmly > 0.65 (domain
@@ -486,5 +491,64 @@ describe('P1-A: diversity penalty boundaries', () => {
     expect(d.diagnostics!.candidates.find(c => c.model === 'premium/m')!.eligible).toBe(false);
     expect(d.primary_model).toBe('cheap/m');
     expect(d.diagnostics!.candidates.filter(c => c.eligible).map(c => c.model)).toEqual(['cheap/m']);
+  });
+});
+
+
+describe('memory shadow candidate-pool parity', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    resetMemoryChallengerShadowSinkForTests();
+    registerCheapPremium();
+    registerProvider('safemod', {
+      id: 'safemod',
+      name: 'SafeMod',
+      baseUrl: 'https://safemod.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['content-safety-guard'],
+      costPerK: { input: 0, output: 0 },
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 1,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+  });
+
+  afterEach(() => {
+    resetMemoryChallengerShadowSinkForTests();
+    delete process.env.A3M_DECISION_ENGINE;
+  });
+
+  it('passes only legacy-eligible models to the memory challenger', () => {
+    const previousMode = process.env.A3M_DECISION_ENGINE;
+    process.env.A3M_DECISION_ENGINE = 'memory';
+    const sink = new InMemoryMemoryChallengerShadowSink();
+    setMemoryChallengerShadowSink(sink);
+
+    try {
+      const decision = routeQuery(SIMPLE_QUERY, [
+        'cheap/m',
+        'premium/m',
+        'safemod/content-safety-guard',
+      ], 0.05);
+
+      expect(decision.primary_model).toBe('cheap/m');
+      const [record] = sink.all();
+      expect(record).toBeDefined();
+      // Premium is over budget and SafeMod is a safety classifier. Neither
+      // may enter the challenger pool after the legacy selector excludes it.
+      expect(record.excludedCandidateIds.some((id) => id.startsWith('cheap/m@'))).toBe(true);
+      expect(record.eligibleCandidateIds.some((id) => id.startsWith('premium/m@'))).toBe(false);
+      expect(record.excludedCandidateIds.some((id) => id.startsWith('premium/m@'))).toBe(false);
+      expect(record.eligibleCandidateIds.some((id) => id.includes('safemod'))).toBe(false);
+      expect(record.excludedCandidateIds.some((id) => id.includes('safemod'))).toBe(false);
+      expect(record.excludedCandidateIds).toHaveLength(1);
+    } finally {
+      if (previousMode === undefined) delete process.env.A3M_DECISION_ENGINE;
+      else process.env.A3M_DECISION_ENGINE = previousMode;
+    }
   });
 });
