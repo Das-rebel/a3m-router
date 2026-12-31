@@ -22,6 +22,7 @@ names the artifact that justifies it.
 | [ADR-009](ADR-009-verified-workload-evaluation.md) | A verified workload evaluation is judged by an independent verifier, not by transport success | Accepted | 2026-12-29 | informs ADR-001, ADR-008 |
 | [ADR-010](ADR-010-litellm-evidence-layer.md) | A3M can record execution evidence alongside LiteLLM as an optional evidence layer | Accepted | 2026-12-29 | informs ADR-001, ADR-009 |
 | [ADR-011](ADR-011-evidence-first-routing-decision-model.md) | Use an evidence-first, pluggable routing decision model; do not reintroduce Jev | Accepted (architecture; rollout gated) | 2026-12-31 | refines ADR-001, informs ADR-002, ADR-003, ADR-005, ADR-008, ADR-009 |
+| [ADR-012](ADR-012-preserve-router-execution-product.md) | Preserve A3M's routing and execution product; memory is its compounding intelligence layer | Accepted (strategic architecture; rollout gated) | 2026-12-31 | refines ADR-001 and ADR-011; informs ADR-002, ADR-005, ADR-009, ADR-010 |
 
 ## Graph shape
 
@@ -44,6 +45,9 @@ names the artifact that justifies it.
                             |
                pluggable policies, hard gates, session-aware
                economics; Jev remains a deprecated alias only
+                            |
+               ADR-012 preserves gateway, routing, fallback,
+               ensemble and framework-adapter surfaces
                             |
                production remains legacy until independent
                matched-task evidence passes the rollout gate
@@ -84,6 +88,10 @@ measured; none are projected.
 | There was no common decision-policy interface: the legacy heuristic, Monte Carlo shadow policy and memory challenger used different inputs and constraints | `src/routing/decisionPolicy.ts`, `tests/routing/decisionPolicy.test.ts` | ADR-011 |
 | There was no report turning audited workload evidence into the six audit answers (completion per task, acceptance/regression, cost per passing task, cost drivers, cheaper-model trade-off, recommendation) | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 |
 | The production `auto` route still depends on hand-tuned feature/tier/strength rules; JEV is already removed and `jev-auto` is only a compatibility alias | `src/routing/advancedRouter.ts`, `README.md` | ADR-011 |
+| A3M has accepted upstream baseline contributions in RouterEval and MMR-Bench, and accepted community resource listings; these are adoption/integration outcomes, not independent ranking claims | `docs/ECOSYSTEM_ADOPTION_HISTORY.md`, RouterEval #4, MMR-Bench #4, Awesome LLM Robotics #117 | ADR-012 |
+| Browser Use, CrewAI and AutoGPT upstream integration proposals were closed without merge; fork-level integrations and A3M-owned adapters must not be called upstream adoption | `docs/ECOSYSTEM_ADOPTION_HISTORY.md`, upstream PR records | ADR-012 |
+| The local 200-query tier benchmark stores 67 as a percentage, not a count; its confusion matrix contains 134/200 exact and 192/200 within-one-tier classifications | `benchmark-results.json`, `docs/BENCHMARK.md` | ADR-012 |
+| The router product must preserve deterministic tier routing, failover and optional parallel execution; memory is the customer-specific intelligence layer, not a replacement for the gateway | `src/ensemble/parallelExecutor.ts`, `integrations/browser-use/`, `docs/PRODUCT_VISION.md` | ADR-012 |
 | The Monte Carlo shadow posterior is process-local and no verified outcome update path was found in the routing flow; it must not be described as adaptive learning until evidence ingestion and persistence are wired | `src/routing/shadowDecision.ts`, `src/decision/posteriorStore.ts` | ADR-011 |
 | Memory and Monte Carlo shadow routes must not rank candidates that legacy eligibility removed; memory shadow also previously asserted tool and streaming support without evidence | `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 (implemented on PR #85 branch) |
 | Runtime provider registration previously defaulted an omitted price to `{0,0}`, making unknown pricing indistinguishable from free; the batch route could select the first low-input-price catalogue entry without respecting per-prompt eligibility | `src/providers/providerConfig.ts`, `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 (implemented on PR #85 branch) |
