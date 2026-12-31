@@ -175,9 +175,9 @@ function buildModelProfiles(): Record<string, ModelProfile> {
       let costPerKInput = provider.costPerK ? provider.costPerK.input : 0;
       let costPerKOutput = provider.costPerK ? provider.costPerK.output : 0;
       let pricingKnown = Boolean(
-        provider.costPerK &&
-        Number.isFinite(provider.costPerK.input) && provider.costPerK.input >= 0 &&
-        Number.isFinite(provider.costPerK.output) && provider.costPerK.output >= 0
+        (provider.pricingSource || provider.costPerMillion) &&
+        Number.isFinite(provider.costPerK?.input) && provider.costPerK.input >= 0 &&
+        Number.isFinite(provider.costPerK?.output) && provider.costPerK.output >= 0
       );
 
       // OpenRouter: per-model cost overrides for paid models
