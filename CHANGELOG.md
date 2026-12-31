@@ -18,6 +18,7 @@
   with a configured price estimate.
 - Added routing regression tests for shadow candidate-pool parity, unknown pricing, batch limits
   and same-model pool intersection. CI validation for the latest branch head is pending.
+- Deprecated unverified quality-rating updates in `updateModelProfile()`; the compatibility helper retains latency EWMA only. Routing quality priors must come from audited workload evidence, not unauthenticated caller ratings.
 
 ### Added (benchmark attestation CLI and completed RouterArena tracks)
 - `a3m-router benchmark report --file PATH [--json]` validates and aggregates official
