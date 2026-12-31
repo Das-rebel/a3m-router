@@ -17,6 +17,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { registerProvider, deregisterProvider } from '../../src/providers/providerConfig';
 import {
   routeQuery,
+  routeBatch,
   invalidateProfileCache,
   resetDiversityState,
 } from '../../src/routing/advancedRouter';
@@ -72,7 +73,7 @@ function registerCheapPremium(): void {
 }
 
 afterEach(() => {
-  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier']) {
+  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier', 'unknownprice']) {
     deregisterProvider(id);
   }
   invalidateProfileCache();
@@ -519,7 +520,6 @@ describe('memory shadow candidate-pool parity', () => {
 
   afterEach(() => {
     resetMemoryChallengerShadowSinkForTests();
-    delete process.env.A3M_DECISION_ENGINE;
   });
 
   it('passes only legacy-eligible models to the memory challenger', () => {
@@ -550,5 +550,64 @@ describe('memory shadow candidate-pool parity', () => {
       if (previousMode === undefined) delete process.env.A3M_DECISION_ENGINE;
       else process.env.A3M_DECISION_ENGINE = previousMode;
     }
+  });
+});
+
+
+describe('batch routing eligibility and price enforcement', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    registerCheapPremium();
+    registerProvider('unknownprice', {
+      id: 'unknownprice',
+      name: 'UnknownPriceCo',
+      baseUrl: 'https://unknown.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      // Omitted price is defaulted internally to {0,0}; that is not a free-price declaration.
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 5,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+  });
+
+  it('enforces the batch cap only over eligible candidates with known prices', () => {
+    const [decision] = routeBatch([SIMPLE_QUERY], {
+      available_models: ['cheap/m', 'premium/m', 'unknownprice/m', 'safemod/content-safety-guard'],
+      max_cost_per_prompt: 0.00001,
+    });
+    expect(decision.primary_model).toBe('cheap/m');
+    expect(decision.estimated_cost_known).toBe(true);
+    expect(decision.estimated_cost).toBeLessThanOrEqual(0.00001);
+    expect(decision.fallback_models).not.toContain('safemod/content-safety-guard');
+    expect(decision.fallback_models).not.toContain('unknownprice/m');
+  });
+
+  it('fails closed when no eligible candidate has a known price under the cap', () => {
+    const [decision] = routeBatch([SIMPLE_QUERY], {
+      available_models: ['unknownprice/m'],
+      max_cost_per_prompt: 0.00001,
+    });
+    expect(decision.primary_model).toBeNull();
+    expect(decision.confidence).toBe(0);
+    expect(decision.reasoning).toContain('known-price estimate');
+    expect(decision.estimated_cost_known).toBe(false);
+  });
+
+  it('same_model chooses from the intersection of per-prompt eligible pools', () => {
+    const decisions = routeBatch([SIMPLE_QUERY, COMPLEX_QUERY], {
+      available_models: ['cheap/m', 'premium/m'],
+      same_model: true,
+    });
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0].primary_model).not.toBeNull();
+    expect(decisions[1].primary_model).toBe(decisions[0].primary_model);
+    expect(decisions.every((d) => d.fallback_models.includes(
+      decisions[0].primary_model === 'cheap/m' ? 'premium/m' : 'cheap/m'
+    ))).toBe(true);
   });
 });
