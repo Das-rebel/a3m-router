@@ -106,8 +106,10 @@ challengers separately. The registry is therefore an available policy port, not 
 request-time dispatch path. The first wiring step should keep `legacy_heuristic` as the only
 non-shadow policy and prove decision parity before adding any new production behaviour.
 
+First learned challenger: **RouterEval-style query-neighbour retrieval** over permitted customer/benchmark training experiences. The upstream A3M contribution already supplies a concrete top-k cosine-neighbour baseline; reproduce it under the current common-candidate, version-aware and locked-holdout contracts before implementing a new opaque judge.
+
 Future policies to compare through the same interface:
-- RouterEval-style query-neighbour retrieval over permitted training experiences;
+- RouterEval-style query-neighbour retrieval over permitted training experiences (first priority);
 - a RouteLLM-style pairwise scorer;
 - a RouterDC-style multi-candidate scorer;
 - a memory-backed task/workflow policy;
