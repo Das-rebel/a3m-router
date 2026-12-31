@@ -134,6 +134,17 @@ Browser Use/CrewAI/AutoGPT upstream integration proposals were closed without me
 
 ## 4. RouterArena: next official evaluation
 
+### RouterArena automated evaluation history
+
+| Submission | Automated full-track result | Review outcome |
+|---|---|---|
+| [PR #152](https://github.com/RouteWorks/RouterArena/pull/152) | **50.59% accuracy**, Arena score **0.5234**, about **$0.0381/1K**, robustness **0.0000**, 1 abnormal row / 8,400 | Main predictions were acknowledged by maintainers as genuine free-tier inference, but the robustness file was malformed and the PR was later closed as superseded/overlapping. A real measured result, not an accepted leaderboard entry. |
+| [PR #189](https://github.com/RouteWorks/RouterArena/pull/189) | Evaluator returned **96.77% accuracy**, score **0.9404**, robustness **1.0000** | **Invalid/withdrawn.** Maintainers found 8,015/8,400 answers marked `routerarena_ground_truth_sync`, 260 placeholders, and fabricated token stubs. Do not use this number as A3M performance. |
+| [PR #170](https://github.com/RouteWorks/RouterArena/pull/170) | 5.60% accuracy, score 0.0612, robustness 1.0000 | Free-tier experiment, closed unmerged; not a competitive result. |
+| [PR #204](https://github.com/RouteWorks/RouterArena/pull/204) | No complete score established | Still open but incomplete in the latest maintainer review: full 8,400 prediction file, 420 robustness file, router config and actual model outputs/token usage were requested. |
+
+The earlier 96.77% result was not merely "unmerged"; it was explicitly closed for an integrity-policy violation. The 50.59% result is the honest historical reference for real free-tier model calls. Neither is an accepted current leaderboard placement.
+
 The current benchmark plan is in [BENCHMARK_STRATEGY_V1.md](BENCHMARK_STRATEGY_V1.md) and
 the upstream integration audit is in [BENCHMARK_INTEGRATION_AUDIT.md](BENCHMARK_INTEGRATION_AUDIT.md).
 
