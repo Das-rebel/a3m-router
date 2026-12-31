@@ -1005,6 +1005,8 @@ export interface RouteDecision {
   confidence: number;
   reasoning: string;
   estimated_cost: number;
+  /** False means no trustworthy price is configured; numeric zero is not proof of free service. */
+  estimated_cost_known?: boolean;
   estimated_latency_ms: number;
   features?: QueryFeatures;
   provider_type?: string;
@@ -1143,7 +1145,8 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
       confidence: 0,
       reasoning: "No providers available - configure API keys in ~/.config/a3m-router/providers.json",
       estimated_cost: 0,
-      estimated_latency_ms: 0,
+      estimated_cost_known: false,
+      estimated_latency_ms: 0;
     };
   }
 
@@ -1347,6 +1350,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
     confidence,
     reasoning: `Selected ${primary.profile.providerName || primary.profile.provider}/${primary.name} for ${reasons.join(", ") || "general query"}`,
     estimated_cost,
+    estimated_cost_known: primary.profile.pricing_known,
     estimated_latency_ms: primary.profile.latency_ms,
     features,
     provider_type: primary.profile.type,
@@ -1463,48 +1467,68 @@ export function routeBatch(prompts: string[], options: {
   same_model?: boolean;
   max_cost_per_prompt?: number;
 } = {}): RouteDecision[] {
-  const decisions = prompts.map(p => routeQuery(p));
-  const profiles = getModelProfiles();
+  const decisions = prompts.map((p) => routeQuery(p));
+  // With neither constraint requested, preserve the established independent
+  // per-prompt choices. Do not silently rewrite routes based on catalogue order.
+  if (!options.same_model && options.max_cost_per_prompt === undefined) return decisions;
 
-  // Respect each prompt's filter-first eligibility and the explicit dollar cap.
-  // Unknown price cannot qualify for a hard per-prompt budget.
-  const candidateRows = decisions.map((decision, index) => {
-    const eligible = (decision.diagnostics?.candidates ?? [])
-      .filter((candidate) => candidate.eligible && candidate.pricing_known !== false)
-      .map((candidate) => ({
-        model: candidate.model,
-        score: candidate.final_score ?? Number.NEGATIVE_INFINITY,
-        profile: profiles[candidate.model],
-      }))
-      .filter((row) => row.profile?.pricing_known === true)
-      .map((row) => {
-        const inputTokens = countTokens(prompts[index], row.model);
-        const outputTokens = Math.max(1, Math.round(inputTokens * 1.5));
-        const estimatedCost =
-          (inputTokens * row.profile.cost_per_1k_input +
-            outputTokens * row.profile.cost_per_1k_output) / 1_000_000;
-        return { ...row, estimatedCost };
+  const profiles = getModelProfiles();
+  type BatchCandidate = {
+    model: string;
+    score: number;
+    profile: ModelProfile;
+    estimatedCost: number | null;
+  };
+
+  const candidateRows: BatchCandidate[][] = decisions.map((decision, index) => {
+    return (decision.diagnostics?.candidates ?? [])
+      .filter((candidate) => candidate.eligible)
+      .map((candidate) => {
+        const profile = profiles[candidate.model];
+        if (!profile) return null;
+        let estimatedCost: number | null = null;
+        if (profile.pricing_known) {
+          const inputTokens = countTokens(prompts[index], candidate.model);
+          const outputTokens = Math.max(1, Math.round(inputTokens * 1.5));
+          estimatedCost =
+            (inputTokens * profile.cost_per_1k_input +
+              outputTokens * profile.cost_per_1k_output) / 1_000_000;
+        }
+        return {
+          model: candidate.model,
+          score: candidate.final_score ?? Number.NEGATIVE_INFINITY,
+          profile,
+          estimatedCost,
+        };
       })
+      .filter((row): row is BatchCandidate => row !== null)
       .filter((row) =>
         options.max_cost_per_prompt === undefined ||
-        row.estimatedCost <= options.max_cost_per_prompt
+        (row.estimatedCost !== null && row.estimatedCost <= options.max_cost_per_prompt)
       )
       .sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));
-    return eligible;
   });
 
-  const applyCandidate = (decision: RouteDecision, model: string, ranked: typeof candidateRows[number]) => {
+  const applyCandidate = (
+    decision: RouteDecision,
+    model: string,
+    ranked: BatchCandidate[]
+  ): void => {
     const chosen = ranked.find((row) => row.model === model);
     if (!chosen) return;
     decision.primary_model = chosen.model;
-    decision.estimated_cost = chosen.estimatedCost;
+    decision.estimated_cost_known = chosen.estimatedCost !== null;
+    if (chosen.estimatedCost !== null) decision.estimated_cost = chosen.estimatedCost;
     decision.estimated_latency_ms = chosen.profile.latency_ms;
     decision.provider_type = chosen.profile.type;
     decision.fallback_models = ranked
       .filter((row) => row.model !== chosen.model)
       .map((row) => row.model);
-    decision.reasoning = `Selected ${chosen.model} within the eligible batch candidate pool` +
-      (options.max_cost_per_prompt === undefined ? '' : ` under max_cost_per_prompt=${options.max_cost_per_prompt}`);
+    decision.reasoning =
+      `Selected ${chosen.model} from the request's eligible candidate pool` +
+      (options.max_cost_per_prompt === undefined
+        ? chosen.estimatedCost === null ? '; price is unknown' : ''
+        : ` under max_cost_per_prompt=${options.max_cost_per_prompt} USD`);
   };
 
   if (options.same_model && decisions.length > 0) {
@@ -1512,8 +1536,14 @@ export function routeBatch(prompts: string[], options: {
       candidateRows.every((rows) => rows.some((other) => other.model === row.model))
     );
     common.sort((a, b) => {
-      const scoreA = candidateRows.reduce((sum, rows) => sum + (rows.find((x) => x.model === a.model)?.score ?? 0), 0);
-      const scoreB = candidateRows.reduce((sum, rows) => sum + (rows.find((x) => x.model === b.model)?.score ?? 0), 0);
+      const scoreA = candidateRows.reduce(
+        (sum, rows) => sum + (rows.find((x) => x.model === a.model)?.score ?? 0),
+        0
+      );
+      const scoreB = candidateRows.reduce(
+        (sum, rows) => sum + (rows.find((x) => x.model === b.model)?.score ?? 0),
+        0
+      );
       return scoreB - scoreA || a.model.localeCompare(b.model);
     });
     if (common.length === 0) {
@@ -1521,12 +1551,18 @@ export function routeBatch(prompts: string[], options: {
         decision.primary_model = null;
         decision.fallback_models = [];
         decision.confidence = 0;
-        decision.reasoning = 'No single model is eligible and within the configured cost limit for every batch prompt.';
+        decision.reasoning =
+          'No single model is eligible for every batch prompt' +
+          (options.max_cost_per_prompt === undefined
+            ? '.'
+            : ` and has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`);
       });
       return decisions;
     }
     const chosenModel = common[0].model;
-    decisions.forEach((decision, index) => applyCandidate(decision, chosenModel, candidateRows[index]));
+    decisions.forEach((decision, index) =>
+      applyCandidate(decision, chosenModel, candidateRows[index])
+    );
     return decisions;
   }
 
@@ -1536,9 +1572,8 @@ export function routeBatch(prompts: string[], options: {
       decision.primary_model = null;
       decision.fallback_models = [];
       decision.confidence = 0;
-      decision.reasoning = options.max_cost_per_prompt === undefined
-        ? 'No eligible candidate has a known, configured price.'
-        : `No eligible candidate has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
+      decision.reasoning =
+        `No eligible candidate has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
       return;
     }
     const current = ranked.find((row) => row.model === decision.primary_model);
