@@ -15,6 +15,7 @@ A3M's historical product is not only a classifier. It includes:
 - provider retry, health-aware failover and cost controls;
 - optional parallel multi-model execution and answer consensus;
 - Shapley-style ensemble contribution analysis;
+- optional, feature-flagged ecosystem resilience (ALC soft derating, verified-quality pheromone reinforcement and EXP3 anti-starvation);
 - framework and agent integration code, including a Browser Use prototype;
 - a growing execution-memory and independent-verification foundation.
 
@@ -57,7 +58,13 @@ A3M should reason about both **which candidate** and **how to execute**. The sup
 
 The route-topology decision must obey the same hard constraints and budget ceilings as candidate selection. Parallelism is not automatically better and must never be enabled merely to maximise diversity or the number of model calls.
 
-### 3. Preserve the deterministic router as the production incumbent
+### 3. Preserve the deterministic router and optional resilience mechanisms
+
+- Keep the current task-feature, complexity, provider-capability and price-aware heuristic as the fast deterministic baseline and safe fallback.
+- Preserve the feature-flagged `A3M_ECOSYSTEM_ROUTING=1` operational resilience mechanism as a separate optional provider-health layer. Its ALC transport derating must not be treated as task-quality evidence; its pheromone updates require independently verified task outcomes. The simulation report is not a claim of production lift.
+- Preserve the optional parallel executor/consensus strategy as a separate execution capability.
+
+### 4. Preserve the deterministic router as the production incumbent
 
 - Keep the current task-feature, complexity, provider-capability and price-aware heuristic as the fast deterministic baseline and safe fallback.
 - Do not discard historical task/tier classification or the cost-aware gateway path while building memory.
