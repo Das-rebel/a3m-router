@@ -1593,7 +1593,7 @@ export function routeBatch(prompts: string[], options: {
       decision.confidence = 0;
       decision.estimated_cost_known = false;
       decision.reasoning =
-        `No eligible candidate has a configured price estimate within estimated max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
+        `No eligible candidate has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
       return;
     }
     const current = ranked.find((row) => row.model === decision.primary_model);
