@@ -47,7 +47,8 @@ framework and a live leaderboard.
 
 **Historical A3M status correction:** PRs #113/#120/#144 were closed without merge. A later
 [PR #152](https://github.com/RouteWorks/RouterArena/pull/152) did receive a genuine automated
-full-track evaluation: 50.59% accuracy, Arena score 0.5234, about $0.0381/1K and robustness
+full-track evaluation (historical; not an accepted leaderboard entry): 50.59% accuracy, Arena
+score 0.5234, about $0.0381/1K and robustness
 0.0000. Maintainers said its main predictions were genuine free-tier inference, but the robustness
 file was malformed and the submission was later closed as superseded/overlapping. This is a real
 measured run, not an accepted leaderboard entry.
