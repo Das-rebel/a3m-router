@@ -1354,7 +1354,9 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
   const engineMode = decisionEngineMode();
   if (engineMode === 'shadow') {
     const profiles = getModelProfiles();
-    const ids = available_models ?? Object.keys(profiles);
+    const ids = (decision.diagnostics?.candidates ?? [])
+      .filter((candidate) => candidate.eligible)
+      .map((candidate) => candidate.model);
     const candidates: ShadowCandidateInput[] = ids
       .filter((id) => profiles[id])
       .map((id) => ({
@@ -1383,7 +1385,9 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
     // legacy decision is still returned unchanged. Never throws into routing.
     try {
       const profiles = getModelProfiles();
-      const ids = available_models ?? Object.keys(profiles);
+      const ids = (decision.diagnostics?.candidates ?? [])
+      .filter((candidate) => candidate.eligible)
+      .map((candidate) => candidate.model);
       const candidates: MemoryChallengerCandidate[] = [];
       const byLegacyId = new Map<string, MemoryChallengerCandidate>();
       for (const id of ids) {
@@ -1398,9 +1402,9 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
           modelVersion,
           available: true,
           maxContextTokens: p.context_window,
-          supportsTools: true,
+          // Tool/streaming support stays unknown until the provider catalogue
+          // explicitly declares it; never fabricate capability metadata.
           supportsMultimodal: p.supports_multimodal,
-          supportsStreaming: true,
           costPer1kInputUsd: p.cost_per_1k_input,
           costPer1kOutputUsd: p.cost_per_1k_output,
           latencyMsHint: p.latency_ms,
