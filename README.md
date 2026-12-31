@@ -142,6 +142,22 @@ Request ─▸ Authentication (A3M_API_KEY) ─▸ Body-size + schema validation
 unifies routing, circuit breaking and budget caps, but it is **not** reachable through the HTTP
 gateway yet.
 
+### Decision-model roadmap
+
+There is **no active Jev decision model** in A3M. `jev-auto` is compatibility only. The current
+production `auto` policy remains the heuristic selector; the memory challenger and Monte Carlo
+policy are experimental shadow paths and cannot change the production decision.
+
+The next decision architecture is an evidence-first, pluggable policy stack: hard eligibility and
+budget gates, task/workflow context, version-aware verified-outcome estimates, then a replaceable
+decision policy. Candidate policies will be tested against best-fixed and legacy routing, including
+RouteLLM-style pairwise routing, RouterDC-style multi-candidate ranking and session/stage-aware
+agent routing. No new classifier is selected as production default until a clean matched-task
+evaluation proves it improves verified completion and full-workflow economics.
+
+See [ADR-011: Evidence-First Routing Decision Model](docs/decisions/ADR-011-evidence-first-routing-decision-model.md)
+for the decision, external baselines, implementation consequences and rollout gates.
+
 ---
 
 ## 🌐 HTTP API
