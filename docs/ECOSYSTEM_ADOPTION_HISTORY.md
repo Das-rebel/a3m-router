@@ -38,6 +38,20 @@ separate from the newer customer-specific episodic memory challenger. The simula
 in `docs/design/ECOSYSTEM_ROUTING.md` are simulation results; they are not external benchmark
 scores or a production traffic lift.
 
+## A3M-owned companion repositories
+
+The archived [integration inventory](../archive/ENTERPRISE_INTEGRATIONS.md) and
+[campaign tracker](../archive/campaign/INTEGRATION_PROGRESS.md) recorded 19 companion
+integration repositories as pushed/created on 2026-08-03. This was an A3M-owned prototype
+inventory, not a list of accepted upstream integrations or customer deployments.
+
+A current public-repository check confirmed that
+[n8n-nodes-a3m-router](https://github.com/Das-rebel/n8n-nodes-a3m-router) remains publicly
+retrievable (last pushed 2026-08-03). Several other historical repository names in the archive
+were not retrievable through the public repository endpoint at this review. Their current
+visibility, maintenance and availability are therefore **not established** here. Do not count
+the archival "19" as 19 currently public or adopted integrations.
+
 ## Framework integrations: distinguish repository code from upstream adoption
 
 A3M contains integration code in this repository, including `integrations/browser-use/`, LangChain/Vercel AI SDK integrations, MCP browser adapters and Python adapters. A3M's own PRs #37, #39 and #40 added framework adapters and AgentKit support to the A3M repository. These are real implementation assets, but they are not equivalent to having each upstream framework adopt A3M.
