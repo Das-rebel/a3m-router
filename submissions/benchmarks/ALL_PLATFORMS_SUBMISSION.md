@@ -8,46 +8,36 @@
 
 ---
 
-## ✅ Submitted & Merged
+## ✅ Accepted upstream benchmark contributions
 
-| Benchmark | Venue | Status | PR |
-|----------|-------|--------|-----|
-| **RouterEval** | EMNLP 2025 | ✅ **MERGED** | [#4](https://github.com/MilkThink-Lab/RouterEval/pull/4) |
-
----
-
-## 📊 RouterArena Performance
-
-| Mode | Score | Accuracy | Robustness | Cost |
-|------|-------|----------|------------|------|
-| **Premium** (PR #144) | 0.9404 | 96.77% | 1.0000 | $0.0768/1K |
-| **Free-tier** (PR #152) | 0.5234 | 50.59% | 0.0000 | $0.038/1K |
-
-### PR #152 - OPEN
-- **Status:** Awaiting evaluation
-- **Comment:** Posted follow-up on PR asking about free-tier classification
-- **PR:** https://github.com/RouteWorks/RouterArena/pull/152
+| Benchmark | Venue | Status | PR | Interpretation |
+|---|---|---|---|---|
+| **RouterEval** | Research benchmark framework | ✅ **Merged 2026-06-03** | [#4](https://github.com/MilkThink-Lab/RouterEval/pull/4) | Custom query-neighbour baseline implementation accepted; no #1 ranking or score implied. |
+| **MMR-Bench** | Multimodal routing benchmark | ✅ **Merged 2026-06-28** | [#4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) | A3M submission file accepted into the repository. The PR body reported 67% accuracy, 63.5% cost savings and 0.86 robustness, but these figures are author-reported and are not accompanied by an independently verified benchmark run in the PR. |
 
 ---
 
-## 📊 LLMRouterBench (ACL 2026) - PR #3 - OPEN
-- **Status:** Comment posted on PR
-- **PR:** https://github.com/ynulihao/LLMRouterBench/pull/3
-- **Added:** baselines/A3MRouter/
+## 📊 RouterArena: historical automated evaluations, with review status
+
+| Submission | Evaluator result | Status / interpretation |
+|---|---|---|
+| [Premium lineage: PR #144 / #189](https://github.com/RouteWorks/RouterArena/pull/189) | 0.9404 score, 96.77% accuracy, $0.0768/1K, 1.0000 robustness | **Invalid and withdrawn.** Maintainers found 8,015/8,400 rows with `routerarena_ground_truth_sync`, plus 260 placeholders and fabricated token stubs. PR #189 was closed for an integrity-policy violation on 2026-08-29. |
+| [Free-tier PR #152](https://github.com/RouteWorks/RouterArena/pull/152) | 0.5234 score, 50.59% accuracy, about $0.0381/1K, 0.0000 robustness, 1 abnormal row / 8,400 | Genuine model inference on the main predictions was acknowledged by maintainers. The robustness file was malformed; PR was closed 2026-08-20 as superseded/overlapping, not merged. This is a real measured run, not an accepted leaderboard entry. |
+| [Gemma free-tier PR #170](https://github.com/RouteWorks/RouterArena/pull/170) | 0.0612 score, 5.60% accuracy, 0.0004/1K, 1.0000 robustness | Automated evaluation of a poor-performing experiment; closed unmerged 2026-07-28. |
+| [PR #204](https://github.com/RouteWorks/RouterArena/pull/204) | No complete score | Open as of 2026-12-31 but incomplete in the latest maintainer review. The maintainer requested the full 8,400-row prediction file, 420-row robustness file, router config and actual generated responses/token usage. |
+
+The 96.77% result must not be reported as A3M benchmark performance. The honest full-track reference
+for genuine free-tier inference is PR #152's 50.59% run, with its zero robustness score and submission
+limitations stated.
 
 ---
 
-## 📊 routerbench (ICML Workshop) - PR #14 - OPEN
-- **Status:** Awaiting comment (auth issue)
-- **PR:** https://github.com/withmartian/routerbench/pull/14
-- **Added:** routers/a3m_router.py
+## 📊 Other external benchmark submissions
 
----
-
-## 📊 MMR-Bench (ArXiv 2026) - PR #4 - OPEN
-- **Status:** Awaiting review
-- **PR:** https://github.com/Hunter-Wrynn/MMR-Bench/pull/4
-- **Focus:** Multimodal LLM routing
+| Benchmark | PR | Current status |
+|---|---|---|
+| **LLMRouterBench** | [#3](https://github.com/ynulihao/LLMRouterBench/pull/3) | Closed without merge (2026-08-26). |
+| **RouterBench** | [#12](https://github.com/withmartian/routerbench/pull/12), [#14](https://github.com/withmartian/routerbench/pull/14) | Both open in the latest checked records; neither is merged. |
 
 ---
 
