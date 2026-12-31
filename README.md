@@ -204,6 +204,7 @@ Numbers stated here come from artifacts committed in this repo, so you can repro
   **67.0% exact-tier agreement (134/200)** and **96.0% within-one-tier agreement (192/200)**. These
   are tier-classification/economic metrics, not model-answer accuracy, independently verified task
   success or an external leaderboard score.
+- **RouterArena historical full-track run:** PR #152 recorded 50.59% genuine free-tier inference accuracy, Arena score 0.5234, about $0.0381/1K, but robustness was 0.0000 and the submission was not merged. The 96.77% / 0.9404 result in PR #189 was rejected by maintainers because 8,015/8,400 responses copied ground-truth labels and additional rows were placeholders; it is invalid and withdrawn. PR #204 remains incomplete. See [the detailed submission history](docs/ECOSYSTEM_ADOPTION_HISTORY.md).
 - Routing-quality evaluations live under [`eval/`](eval/) with their thresholds and baselines; see
   [`docs/CLAIMS_AND_EVIDENCE.md`](docs/CLAIMS_AND_EVIDENCE.md) for the claim → artifact mapping.
 
