@@ -48,6 +48,10 @@ import {
   formatWorkloadReportMarkdown,
 } from './benchmark/workloadReport';
 import {
+  summarizeBenchmarkAttestations,
+  type BenchmarkVerifierAttestation,
+} from './evaluation/benchmarkAttestation';
+import {
   WORKLOAD_EVIDENCE_SCHEMA_VERSION,
   WorkloadEvidenceLedger,
   auditWorkloadLedger,
@@ -89,6 +93,12 @@ function printHelp(): void {
                     mutable-alias or unknown model versions
     --dir PATH     Memory directory (default: A3M_MEMORY_DIR, then ~/.a3m-router/memory)
     --json          Machine-readable output
+
+  Benchmark attestation commands:
+    a3m-router benchmark report --file PATH [--json]
+                                              Validate and aggregate official benchmark
+                                              verifier attestations (one JSON per line).
+                                              Signing secret: A3M_BENCHMARK_ATTESTATION_SECRET
 
   Workload evidence commands:
     a3m-router workload policy lock --file PATH [--json]
@@ -736,9 +746,111 @@ function runWorkloadReport(args: string[]): number {
     : 1;
 }
 
+/**
+ * `a3m-router benchmark report --file PATH [--json]`
+ *
+ * Validates and aggregates official benchmark verifier attestations (one JSON
+ * object per line) into per-candidate results. The signing secret is read from
+ * A3M_BENCHMARK_ATTESTATION_SECRET (never a CLI argument). One official
+ * outcome is counted per candidate-task trajectory, not per request.
+ *
+ * Exit code is 1 when any attestation is rejected.
+ */
+function runBenchmarkReport(args: string[]): number {
+  const file = flagValue(args, '--file');
+  if (!file) {
+    console.error('a3m-router: benchmark report requires --file PATH');
+    return 1;
+  }
+  const json = args.includes('--json');
+  const secret = process.env.A3M_BENCHMARK_ATTESTATION_SECRET;
+  if (!secret || !secret.trim()) {
+    console.error(
+      'a3m-router: A3M_BENCHMARK_ATTESTATION_SECRET must be set in the environment to authenticate benchmark attestations'
+    );
+    return 1;
+  }
+  if (!fs.existsSync(file)) {
+    console.error(`a3m-router: attestation file not found: ${file}`);
+    return 1;
+  }
+  const attestations: BenchmarkVerifierAttestation[] = [];
+  const lineErrors: string[] = [];
+  fs.readFileSync(file, 'utf8')
+    .split('\n')
+    .forEach((line, i) => {
+      if (!line.trim()) return;
+      try {
+        attestations.push(JSON.parse(line) as BenchmarkVerifierAttestation);
+      } catch (err: unknown) {
+        lineErrors.push(
+          `line ${i + 1}: invalid JSON (${err instanceof Error ? err.message : String(err)})`
+        );
+      }
+    });
+
+  const summary = summarizeBenchmarkAttestations(attestations, { secret });
+  const rejected = [
+    ...lineErrors,
+    ...summary.rejected.map((r) => `${r.attestationId}: ${r.reasons.join('; ')}`),
+  ];
+  const ok = rejected.length === 0 && summary.accepted === attestations.length;
+
+  if (json) {
+    console.log(
+      JSON.stringify(
+        {
+          schemaVersion: 'benchmark-report-v1',
+          file,
+          ok,
+          accepted: summary.accepted,
+          rejected,
+          byCandidate: summary.byCandidate,
+        },
+        null,
+        2
+      )
+    );
+  } else {
+    console.log('A3M benchmark verifier attestation report');
+    console.log(`  file:     ${file}`);
+    console.log(`  accepted: ${summary.accepted}`);
+    console.log(`  rejected: ${rejected.length}`);
+    for (const r of rejected) console.log(`    - ${r}`);
+    console.log('');
+    console.log(
+      '| Candidate | Trajectories | Tasks | Success | Failure | Unverified | Success rate | Cost/pass USD | Mean agent ms |'
+    );
+    console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+    const f = (n: number | null) => (n == null ? 'unavailable' : n.toFixed(4));
+    for (const c of summary.byCandidate) {
+      console.log(
+        `| ${c.candidateId} | ${c.trajectories} | ${c.uniqueTasks} | ${c.verifiedSuccesses} | ${c.verifiedFailures} | ${c.unverified} | ${f(c.verifiedSuccessRate)} | ${f(c.costPerVerifiedSuccessUsd)} | ${c.meanAgentTimeMs == null ? 'unavailable' : c.meanAgentTimeMs.toFixed(0)} |`
+      );
+    }
+  }
+  return ok ? 0 : 1;
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   const command = args[0];
+
+  if (command === 'benchmark') {
+    try {
+      if (args[1] === 'report') {
+        const code = runBenchmarkReport(args.slice(2));
+        if (code !== 0) process.exit(code);
+      } else {
+        console.error('a3m-router: unknown benchmark subcommand (use report)');
+        process.exit(1);
+      }
+    } catch (err: unknown) {
+      console.error(`a3m-router: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+    return;
+  }
 
   if (command === 'workload') {
     try {

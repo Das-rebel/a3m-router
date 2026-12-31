@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added (benchmark attestation CLI and completed RouterArena tracks)
+- `a3m-router benchmark report --file PATH [--json]` validates and aggregates official
+  benchmark verifier attestations (one JSON per line), using
+  `A3M_BENCHMARK_ATTESTATION_SECRET` from the environment only. Counts one outcome per
+  candidate-task trajectory and exits 1 when any attestation is rejected.
+- RouterArena selection-only runs completed for all three tracks (`sub_10`, `full`,
+  `robustness`): 809 / 8400 / 420 predictions, top-model share 0.943 / 0.952 / 0.933,
+  effective number of models 1.293 / 1.254 / 1.323. All three passed the official
+  selection-only checks. Not an official score; the adapter is legacy-stateless only.
+- `docs/BENCHMARK_STRATEGY_V1.md` §10.5 updated; `comparison-table.md` and the
+  RouterArena selection report regenerated; 5 CLI tests in
+  `tests/tools/benchmarkCli.test.ts`.
+
 ### Added (benchmark programme and official-verifier attestation)
 - `src/evaluation/benchmarkAttestation.ts`: the signed attestation that a trusted
   benchmark controller (outside the agent/candidate container) emits for an official

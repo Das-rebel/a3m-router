@@ -451,7 +451,7 @@ Artifacts live under the gitignored `artifacts/benchmarks/` directory (never com
 | `routerarena/a3m-router-robustness-predictions.json` | `36a26fa1944eb2412c82145b67a179000d0f50ae9992f317bfdf3bb0c48f976f` |
 | `terminal-bench-report.json` | `d26c1a29a43be86ac0d4e8ba1ffef274a72df14fa000e7503b95b0990c1c13c4` |
 | `swe-bench-pro-v2-report.json` | `c134fede70fba01404d6b94cca8f25f97e9b80d7e515ad4ccdfb724c6092b9d0` |
-| `comparison-table.md` | `07c8e1a950f68b6a42a146a812eb0de90c67fec95a4dd5aee7dd73432e6a7f77` |
+| `comparison-table.md` | `50ac7ea9704b1230464ae340f44812d89da492ee1c6548e98df901ff0e1dea1e` |
 
 ### 10.4 Real outcome tables (LLMRouterBench)
 
