@@ -2094,12 +2094,16 @@ export function registerProvider(id: string, config: Partial<ProviderDefinition>
     ...config,
   } as ProviderDefinition;
   // A default {0,0} placeholder is not evidence that a provider is free.
-  // Mark a runtime price only when the caller explicitly supplied one.
+  // Keep the documented USD-per-million alias in sync when callers supply
+  // either name, and mark a runtime estimate only when a price was explicit.
+  if (config.costPerMillion && !config.costPerK) {
+    registered.costPerK = config.costPerMillion;
+  }
+  if (config.costPerK && !config.costPerMillion) {
+    registered.costPerMillion = config.costPerK;
+  }
   if (!registered.pricingSource && (config.costPerK || config.costPerMillion)) {
     registered.pricingSource = 'runtime-configured estimate';
-  }
-  if (!registered.costPerMillion && (config.costPerMillion || config.costPerK)) {
-    registered.costPerMillion = config.costPerMillion ?? config.costPerK;
   }
   _registeredProviders[id] = registered;
   return registered;
