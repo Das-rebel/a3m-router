@@ -148,7 +148,12 @@ The earlier 96.77% result was not merely "unmerged"; it was explicitly closed fo
 The current benchmark plan is in [BENCHMARK_STRATEGY_V1.md](BENCHMARK_STRATEGY_V1.md) and
 the upstream integration audit is in [BENCHMARK_INTEGRATION_AUDIT.md](BENCHMARK_INTEGRATION_AUDIT.md).
 
-The first step is to create and validate official RouterArena `sub_10` route predictions
-without model inference. A full result requires the official inference and scoring stages.
-No paid inference should start until the candidate pool, dated prices, expected API-call count
-and spend estimate are reviewed and explicitly approved.
+The **decision-only adapter stage is complete**: the legacy-stateless A3M adapter generated
+and schema-validated `sub_10` (809), `full` (8,400) and `robustness` (420) prediction files in a
+local RouterArena worktree. This involved no model inference and produced no official score.
+
+The remaining stage is a complete, integrity-compliant submission with real model-generated
+responses, real token usage, a pinned candidate/pricing manifest and the correct 420-row
+robustness file. PR #204 is still incomplete in the latest maintainer review. No paid inference
+should start until the candidate pool, dated prices, expected API-call count and spend estimate
+are reviewed and explicitly approved.
