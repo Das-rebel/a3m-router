@@ -47,7 +47,7 @@ router-selection quality from end-to-end agent-work quality and operational reli
 
 | Priority | Benchmark | Purpose | Planned integration |
 |---|---|---|---|
-| P0 | [RouterArena](https://github.com/RouteWorks/RouterArena) | External router comparison across accuracy, cost, optimality, robustness and latency | Add A3M adapter; run full and robustness tracks; obey evaluation-only/no-tuning rules |
+| P0 | [RouterArena](https://github.com/RouteWorks/RouterArena) | External router comparison across accuracy, cost, optimality, robustness and latency | **Decision-only adapter implemented and schema-validated locally** (sub_10/full/robustness); remaining work is a complete real-inference submission with correct token/pricing provenance and robustness file. Obey evaluation-only/no-tuning rules. |
 | P0 | [LLMRouterBench](https://github.com/ynulihao/LLMRouterBench) | Broad standardized performance and performance-cost routing comparison, multiple datasets/model pools/baselines | Add adapter; report in-domain and out-of-domain splits against common model pools |
 | P0 | [AutoBench Router Benchmark](https://www.autobench.org/reports) | Independent cost-aware sanity audit on long, open-ended prompts and billed prices | Reproduce protocol/data where access permits; compare against best fixed model with paired resampling |
 | P1 | [RouterEval](https://github.com/MilkThink-Lab/RouterEval) | Reproduce A3M's merged query-neighbour baseline as a modern, common-pool router challenger | Implement/port the top-k embedding neighbour scorer using permitted training episodes only; evaluate on the same locked holdout and model/version manifest as legacy and memory policies |
