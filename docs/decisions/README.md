@@ -21,6 +21,7 @@ names the artifact that justifies it.
 | [ADR-008](ADR-008-model-version-provenance.md) | Model-version provenance is explicit, classified and never inferred | Accepted | 2026-12-29 | informs ADR-001, ADR-004 |
 | [ADR-009](ADR-009-verified-workload-evaluation.md) | A verified workload evaluation is judged by an independent verifier, not by transport success | Accepted | 2026-12-29 | informs ADR-001, ADR-008 |
 | [ADR-010](ADR-010-litellm-evidence-layer.md) | A3M can record execution evidence alongside LiteLLM as an optional evidence layer | Accepted | 2026-12-29 | informs ADR-001, ADR-009 |
+| [ADR-011](ADR-011-evidence-first-routing-decision-model.md) | Use an evidence-first, pluggable routing decision model; do not reintroduce Jev | Accepted (architecture; rollout gated) | 2026-12-31 | refines ADR-001, informs ADR-002, ADR-003, ADR-005, ADR-008, ADR-009 |
 
 ## Graph shape
 
@@ -39,9 +40,13 @@ names the artifact that justifies it.
                             |
                         ADR-010  optional LiteLLM evidence layer
                             |
-                   measured outcome (2026-12-28)
-        memory routing shows a small, not-yet-significant lift
-            on a heterogeneous pool, shadow-only
+                        ADR-011  evidence-first decision model
+                            |
+               pluggable policies, hard gates, session-aware
+               economics; Jev remains a deprecated alias only
+                            |
+               production remains legacy until independent
+               matched-task evidence passes the rollout gate
 ```
 
 ## Findings ledger
@@ -77,6 +82,12 @@ measured; none are projected.
 | The recommendation could infer an incumbent and compare several alternatives without correction; the 1970 placeholder pre-registration and caller-supplied confidence were accepted | `src/benchmark/workloadReport.ts`, `src/evaluation/workloadContract.ts` | ADR-009 (updated) |
 | There was no report turning audited workload evidence into the six audit answers | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 |
 | There was no report turning audited workload evidence into the six audit answers (completion per task, acceptance/regression, cost per passing task, cost drivers, cheaper-model trade-off, recommendation) | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 |
+| The production `auto` route still depends on hand-tuned feature/tier/strength rules; JEV is already removed and `jev-auto` is only a compatibility alias | `src/routing/advancedRouter.ts`, `README.md` | ADR-011 |
+| The Monte Carlo shadow posterior is process-local and no verified outcome update path was found in the routing flow; it must not be described as adaptive learning until evidence ingestion and persistence are wired | `src/routing/shadowDecision.ts`, `src/decision/posteriorStore.ts` | ADR-011 |
+| Memory and Monte Carlo shadow routes must not rank candidates that legacy eligibility removed; memory shadow also previously asserted tool and streaming support without evidence | `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 (implemented on PR #85 branch) |
+| Runtime provider registration previously defaulted an omitted price to `{0,0}`, making unknown pricing indistinguishable from free; the batch route could select the first low-input-price catalogue entry without respecting per-prompt eligibility | `src/providers/providerConfig.ts`, `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 (implemented on PR #85 branch) |
+| RouterArena selection-only used MiniMax-M3 for 93.3–95.2% of predictions; this is a legacy-stateless selection distribution, not an official score or a memory-policy result | `docs/BENCHMARK_STRATEGY_V1.md` §10.5 | ADR-011 |
+| LLMRouterBench offline sweep showed -7.36 pp mean selected-only lift against a training-split best-fixed comparator across 21 comparable slices; all-split reuse makes it exploratory rather than an independent generalisation test | `docs/BENCHMARK_STRATEGY_V1.md` §10.4 | ADR-011
 
 ## What the graph does not yet contain
 
@@ -85,3 +96,4 @@ measured; none are projected.
   not been evaluated, so no canary is permitted. Legacy routing stays authoritative (ADR-001).
 - No decision authorises an npm publish from a web-login session token; npm's policy requires a
   granular/automation token with 2FA bypass (ADR-006).
+- No decision authorises a replacement classifier/router or production activation. ADR-011 accepts the architecture and policy-comparison programme, not an implementation winner. Legacy remains authoritative until a pre-registered matched-task evaluation passes.
