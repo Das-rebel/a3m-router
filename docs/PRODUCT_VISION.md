@@ -201,7 +201,8 @@ The implementation contains a real routing/gateway surface and optional executio
 | Durable privacy-conscious request/attempt memory | Implemented and wired into gateway instrumentation |
 | Canonical provider/model/version identity and evidence provenance | Implemented; many live catalogue entries may still have unknown version metadata |
 | Signed, locked-policy coding verification | Implemented for the initial coding pilot |
-| Pluggable decision-policy registry | Exported and test-covered with a shared eligibility gate plus legacy, memory, cheapest and random policies; not yet the central request-time path |\n| Memory-driven challenger | Implemented in logging-only shadow mode; legacy decision is still returned |
+| Pluggable decision-policy registry | Exported and test-covered with a shared eligibility gate plus legacy, memory, cheapest and random policies; not yet the central request-time path |
+| Memory-driven challenger | Implemented in logging-only shadow mode; legacy decision is still returned |
 | Monte Carlo / Thompson / ecological policies | Experimental modules; not an authenticated, durable production learning loop |
 | Semantic vector retrieval | Not implemented |
 | General independent verification of free-form answers | Not implemented |
