@@ -2079,7 +2079,7 @@ export function getAvailableProviders(): Record<string, ProviderDefinition> {
 // ============================================================
 
 export function registerProvider(id: string, config: Partial<ProviderDefinition>): ProviderDefinition {
-  _registeredProviders[id] = {
+  const registered = {
     id,
     name: config.name || id,
     baseUrl: config.baseUrl || '',
@@ -2093,7 +2093,14 @@ export function registerProvider(id: string, config: Partial<ProviderDefinition>
     models: [],
     ...config,
   } as ProviderDefinition;
-  return _registeredProviders[id];
+  // A default {0,0} placeholder is not evidence that a provider is free.
+  // Mark a runtime price only when the caller explicitly supplied one.
+  if (!registered.pricingSource && (config.costPerK || config.costPerMillion)) {
+    registered.pricingSource = 'runtime-configured estimate';
+  }
+  if (!registered.costPerMillion) registered.costPerMillion = registered.costPerK;
+  _registeredProviders[id] = registered;
+  return registered;
 }
 
 export function deregisterProvider(id: string): void {
