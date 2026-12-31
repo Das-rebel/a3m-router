@@ -1,6 +1,6 @@
-# A3M Router — Self-Hosted, Evidence-Driven AI Gateway
+# A3M Router — Adaptive Multi-Model Router for AI Workflows
 
-> A self-hosted, OpenAI-compatible gateway building toward the **evidence layer for multi-model AI operations**. A3M is designed to learn which provider and exact model versions complete your tasks, using customer-controlled execution memory and verifiable outcomes. Production selection remains heuristic; memory-driven routing is currently shadow-only.
+> A self-hosted, OpenAI-compatible multi-model router and execution layer for applications and AI agents. A3M provides task-aware model selection, provider failover and optional parallel ensemble execution. Its compounding intelligence layer is customer-owned, version-aware execution memory. Production `auto` routing remains deterministic; memory-driven selection is currently shadow-only.
 > MIT licensed.
 
 [![npm version](https://img.shields.io/npm/v/adaptive-memory-multi-model-router)](https://www.npmjs.com/package/adaptive-memory-multi-model-router)
@@ -9,17 +9,15 @@
 
 ---
 
-## 🎯 Why A3M: evidence from your workload
+## 🎯 Why A3M: route now, learn over time
 
-**Stop guessing which model is best. Learn what works for your workload.**
+**Connect once. Route across providers. Learn from completed work.**
 
-A3M's long-term aim is to become the **evidence layer for multi-model AI operations**: a self-hosted system that connects task-specific success criteria to real provider/model attempts, verified outcomes and explainable routing decisions.
+A3M is the router and execution surface: a stable gateway for multi-model applications and agents, with deterministic task-aware routing, cost/capability constraints, provider failover and optional parallel ensemble execution. The product's intended differentiator is **customer-owned, version-aware execution memory** that learns which exact provider/model versions complete each customer's tasks.
 
-The intended differentiator is not another routing formula. It is **customer-owned, version-aware execution memory**: a durable record of which provider and exact model version completed which kind of work, under which constraints, at what cost, and with what evidence. Customers should be able to inspect, export and delete that memory.
+The routing and integration surface creates immediate utility. Verified experience memory is designed to make future decisions better for that workload. Neither replaces the other. See [Product Vision](docs/PRODUCT_VISION.md) and [Ecosystem Adoption History](docs/ECOSYSTEM_ADOPTION_HISTORY.md).
 
-Provider breadth, price/latency routing, semantic classification and adaptive algorithms are useful capabilities, but they are not our moat. The product thesis and competitive boundaries are documented in [Product Vision](docs/PRODUCT_VISION.md).
-
-**Status today:** the gateway records privacy-safe request/attempt memory and includes a memory challenger, but the challenger is logging-only. The legacy heuristic remains the production selector. A3M has not yet demonstrated a memory-driven lift on representative real customer workloads.
+**Status today:** the legacy heuristic remains the production selector. Gateway memory and the memory challenger are implemented, but the challenger is logging-only. Parallel ensemble is an optional execution capability, not the default route. A3M has not yet demonstrated a memory-driven lift on representative real customer workloads.
 
 ## ⚡ What it does
 
