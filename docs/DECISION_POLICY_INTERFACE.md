@@ -115,6 +115,28 @@ Future policies to compare through the same interface:
 - a memory-backed task/workflow policy;
 - a session/stage-aware candidate policy.
 
+## Learning from authenticated outcomes
+
+`src/learning/authenticatedOutcomeLearning.ts` bridges signed workload evidence into the
+posterior learning the Monte Carlo policy uses:
+
+- `learningEventsFromWorkloadEvidence(records, { receiptSecret, decisionPolicyVersion? })`
+  validates each `WorkloadEvidenceRecord` against its contract and verifier receipt, skips
+  `unverified` outcomes, and emits deterministic `verification_completed` `LearningEvent`s
+  (`eventId = authenticated:<recordId>:verification`). Verifier id/version come from the signed
+  receipt; reliability is 1 because the receipt was authenticated. No prompt or completion content
+  is stored.
+- `applyAuthenticatedOutcomeLearning(projection, records, options)` applies those events to a
+  `LearningProjection`. It is idempotent: re-applying the same evidence reports `duplicates` and
+  changes no posterior.
+- `exportLearningProjectionState(projection)` / `restoreLearningProjectionState(projection, state)`
+  snapshot and restore the posterior state
+  (`PosteriorStore.exportState()` / `PosteriorStore.importState()`), with `importState` rejecting
+  an unknown schema version and copying values so callers cannot mutate the store.
+
+Forged receipts, invalid records, unknown contracts and unverified outcomes never update a
+posterior.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.

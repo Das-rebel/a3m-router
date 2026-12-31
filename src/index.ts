@@ -494,6 +494,20 @@ export type {
 } from './benchmark/workloadReport';
 
 export {
+  AUTHENTICATED_OUTCOME_SCHEMA_VERSION,
+  learningEventsFromWorkloadEvidence,
+  applyAuthenticatedOutcomeLearning,
+  exportLearningProjectionState,
+  restoreLearningProjectionState,
+} from './learning/authenticatedOutcomeLearning';
+export type {
+  AuthenticatedOutcomeLearningOptions,
+  RejectedEvidence,
+  AuthenticatedLearningExtraction,
+  AuthenticatedLearningApplication,
+} from './learning/authenticatedOutcomeLearning';
+
+export {
   VERIFIER_POLICY_SCHEMA_VERSION,
   computeVerifierPolicyDigest,
   createVerifierPolicyManifest,

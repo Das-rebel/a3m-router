@@ -18,6 +18,21 @@
 - Added ADR-012, the ecosystem adoption ledger and updated product, architecture and benchmark
   strategy documentation. No production routing policy was activated.
 
+### Added (durable posterior learning from authenticated outcomes, ADR-011)
+- `src/learning/authenticatedOutcomeLearning.ts`:
+  - `learningEventsFromWorkloadEvidence()` turns signed workload evidence records into
+    deterministic `verification_completed` LearningEvents (validated receipts only,
+    `unverified` skipped, verifier id/version from the receipt, no prompt/completion
+    content).
+  - `applyAuthenticatedOutcomeLearning()` applies them to a `LearningProjection`;
+    deterministic and idempotent (re-applying reports duplicates and changes no posterior).
+  - `exportLearningProjectionState()` / `restoreLearningProjectionState()` snapshot and
+    restore posterior state.
+- `PosteriorStore.importState()` added (validates schema version, deep-copies values);
+  `PosteriorStore.exportState()` now returns copies so callers cannot mutate the store
+  through a snapshot.
+- `docs/DECISION_POLICY_INTERFACE.md` documents the bridge; 16 tests in
+  `tests/learning/authenticatedOutcomeLearning.test.ts`.
 
 ### Added (pluggable evidence-first decision-policy interface, ADR-011)
 - `src/routing/decisionPolicy.ts`: common `DecisionInput` / `DecisionOutput` /
