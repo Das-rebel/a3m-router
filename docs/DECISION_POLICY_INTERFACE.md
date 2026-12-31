@@ -1,0 +1,100 @@
+# Decision-policy interface (ADR-011)
+
+`src/routing/decisionPolicy.ts` is the pluggable, evidence-first decision layer. Every routing
+policy — the production legacy heuristic, the memory challenger and future learned policies
+(RouteLLM-style pairwise, RouterDC-style multi-candidate, a coding-agent stage controller) —
+receives the **same** `DecisionInput` and is evaluated against the **same** eligibility gate.
+
+## Contracts
+
+### `DecisionInput`
+
+| Field | Meaning |
+|---|---|
+| `requestId` | Request identifier (used by deterministic baselines) |
+| `prompt` | The user prompt (never persisted by the policy layer) |
+| `candidates` | `DecisionCandidate[]`: canonical `candidateId`, provider/model/version, availability, capabilities (`supportsTools`, `supportsStreaming`, `supportsMultimodal`), `contextWindow`, `pricingKnown`, `costPerMillionUsd` |
+| `constraints` | `allowedCandidates`, `requireTools`, `requireStreaming`, `requireMultimodal`, `minContextTokens`, `estimatedPromptTokens`, `estimatedCompletionTokens`, `maxCostPerRequestUsd` |
+| `taskSignature` | The ADR-008 task signature, for evidence retrieval |
+| `episodes` | Historical episodes from the durable memory |
+| `session` | `sessionId`, coding-agent `stage` (`plan`/`act`/`observe`/`repair`/`verify`/`unknown`), `previousCandidateId`, `cachedContextTokens` |
+| `nowMs`, `budgetMultiplier` | Clock and legacy budget multiplier |
+
+### Shared eligibility gate: `evaluateDecisionEligibility(input)`
+
+Applied identically for every policy:
+
+- the explicit candidate pool (`allowedCandidates`) when supplied;
+- availability (`available === true`);
+- required capabilities: a missing or **unknown** capability is ineligible (unknown stays
+  unknown — never assumed `true`);
+- `minContextTokens`: an unknown context window is ineligible;
+- cost estimate from known per-million prices:
+  `(promptTokens × input + completionTokens × output) / 1_000_000`;
+- `maxCostPerRequestUsd`: a candidate with **unknown price** is ineligible
+  (`price_unknown_for_budget`), and a candidate over the ceiling is ineligible (`over_budget`).
+  An unknown price is never treated as free.
+
+Each candidate gets `{ candidateId, eligible, reasons[], estimatedCostUsd }`.
+
+### `DecisionOutput`
+
+`schemaVersion`, `policyId`, `policyVersion`, `policyConfigHash`, `selectedCandidateId`,
+`selectedModel`, `rankedCandidateIds`, `reasonCodes`, `reasoning`, `estimatedCostUsd`,
+`estimatedCostKnown`, `estimatedSuccessProbability` (null until calibrated evidence exists),
+`evidenceIds`, `shadowOnly`, `fellBackToLegacy`, `eligibility`, `latencyMs`.
+
+### `DecisionPolicy` and `DecisionPolicyRegistry`
+
+```ts
+export interface DecisionPolicy {
+  readonly id: string;
+  readonly version: string;
+  readonly shadowOnly: boolean;
+  readonly description: string;
+  readonly configHash: string;
+  decide(input: DecisionInput, context: DecisionContext): DecisionOutput;
+}
+```
+
+`DecisionPolicyRegistry`:
+
+- `register(policy)` — rejects duplicate ids;
+- `list()` — descriptors (`id`, `version`, `shadowOnly`, `description`, `configHash`);
+- `evaluateEligibility(input)` — the shared gate;
+- `decide(policyId, input)` — runs the policy through the shared gate. **Safety invariant:** a
+  policy may only select a candidate marked eligible by the gate; if a policy violates it, the
+  selection is cleared and `eligibility_gate_rejected_selection` is added to `reasonCodes`.
+
+## Built-in policies
+
+| Policy id | Shadow-only | Behaviour |
+|---|---|---|
+| `legacy_heuristic` | **no** (production default) | Wraps `routeQueryLegacy(prompt, eligibleModels, budgetMultiplier)` and maps its `primary_model` / `fallback_models` onto eligible candidate ids. Never selects an ineligible model. |
+| `memory_challenger` | yes | Wraps `selectWithMemoryChallenger(...)` over eligible candidates and the supplied episodes. No task signature or no episodes → backs off (`fellBackToLegacy: true`). A reported success probability is only the quality lower bound when one exists; otherwise `null`. |
+| `cheapest_eligible` | yes | Lowest known estimated request cost among eligible candidates. If no eligible candidate has a known price estimate, returns no selection (`no_known_price_estimate`) — it never treats an unknown price as free. |
+| `random_eligible` | yes | Deterministic seeded pick (hash of seed + requestId + prompt) among eligible candidates. |
+
+`createDefaultDecisionPolicyRegistry(options)` registers all four. Pass an injected
+`legacySelector` for tests, or call `createLegacyHeuristicPolicy()` directly.
+
+## Adding a learned policy (RouteLLM, RouterDC, stage-aware, …)
+
+Implement `DecisionPolicy`:
+
+1. give it a stable `id`, `version` and a deterministic `configHash` via
+   `decisionPolicyConfigHash(config)`;
+2. read only `context.eligibleCandidates` / `context.eligibleCandidateIds` — never the raw
+   candidate list;
+3. return a `DecisionOutput` with `selectedCandidateId` either null or an eligible id,
+   and always with `reasonCodes` and `reasoning`;
+4. leave `estimatedSuccessProbability` null unless it is produced by calibrated evidence;
+5. register it on the registry, and evaluate it through the same `DecisionInput` as every
+   other policy.
+
+## Relationship to production
+
+- `legacy_heuristic` is the only non-shadow policy and is the production default.
+- `memory_challenger` and the stateless baselines remain shadow-only; nothing in this module
+  activates memory routing or changes production routing defaults.
+- The module does not persist prompts or completions.

@@ -1039,7 +1039,7 @@ interface ScoringCandidate {
   total_score: number;
 }
 
-function routeQueryLegacy(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
+export function routeQueryLegacy(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
   // Use cached profiles instead of rebuilding on every routeQuery call.
   const profiles = getModelProfiles();
 

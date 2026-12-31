@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Added (pluggable evidence-first decision-policy interface, ADR-011)
+- `src/routing/decisionPolicy.ts`: common `DecisionInput` / `DecisionOutput` /
+  `DecisionPolicy` contracts, a shared eligibility gate (`evaluateDecisionEligibility`),
+  a `DecisionPolicyRegistry`, and built-in policies:
+  - `legacy_heuristic` (production default, non-shadow) wrapping `routeQueryLegacy`
+    (now exported);
+  - `memory_challenger` (shadow-only) wrapping `selectWithMemoryChallenger`;
+  - `cheapest_eligible` and `random_eligible` (shadow-only stateless baselines).
+- Shared gate enforces: explicit candidate pool, availability, required capabilities
+  (unknown capability is ineligible), minimum context window, known-price cost estimate,
+  per-request budget ceiling (unknown price never satisfies a budget).
+- Every decision reports policy id/version/config hash, selected candidate, ranked
+  candidates, reason codes, reasoning, estimated cost (null when unknown), evidence ids,
+  shadow-only flag, fell-back-to-legacy flag, eligibility table and latency.
+- The registry enforces the safety invariant: a policy can never select a candidate the
+  shared gate marked ineligible (cleared with `eligibility_gate_rejected_selection`).
+- `docs/DECISION_POLICY_INTERFACE.md` documents the contracts and how to add RouteLLM,
+  RouterDC or a stage-aware policy.
+- 22 tests in `tests/routing/decisionPolicy.test.ts`.
+
+### Fixed (batch fail-closed reasoning wording)
+- `src/routing/advancedRouter.ts`: the batch cost-ceiling fail-closed reasoning now says
+  "known-price estimate", matching the tested wording (this was the only failing test on
+  the branch head).
+
 ### Added / Changed (ADR-011 evidence-first routing architecture)
 - Added `docs/decisions/ADR-011-evidence-first-routing-decision-model.md`: confirms that Jev is
   not an active A3M decision head (`jev-auto` remains a deprecated compatibility alias), and

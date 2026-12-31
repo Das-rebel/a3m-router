@@ -6,6 +6,7 @@
 // ============================================================
 export {
   routeQuery,
+  routeQueryLegacy,
   routeBatch,
   recommendForTask,
   extractQueryFeatures,
@@ -13,6 +14,31 @@ export {
   updateModelProfile,
   getProviderHealth,
 } from './routing/advancedRouter';
+
+export {
+  DECISION_POLICY_SCHEMA_VERSION,
+  decisionPolicyConfigHash,
+  evaluateDecisionEligibility,
+  createLegacyHeuristicPolicy,
+  createMemoryChallengerPolicy,
+  createCheapestEligiblePolicy,
+  createRandomEligiblePolicy,
+  createDefaultDecisionPolicyRegistry,
+  DecisionPolicyRegistry,
+} from './routing/decisionPolicy';
+export type {
+  DecisionCandidate,
+  DecisionConstraints,
+  DecisionSessionContext,
+  DecisionInput,
+  DecisionEligibility,
+  DecisionContext,
+  DecisionOutput,
+  DecisionPolicy,
+  DecisionPolicyDescriptor,
+  LegacyHeuristicPolicyOptions,
+  MemoryChallengerPolicyOptions,
+} from './routing/decisionPolicy';
 
 // ============================================================
 // ROUTING
