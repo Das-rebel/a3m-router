@@ -10,7 +10,7 @@
 
 A3M previously exposed `jev-auto` as a model-selection mode. That decision head has already been removed. In the current gateway, `jev-auto` is a deprecated compatibility alias for `auto`; it follows the same legacy heuristic path. There is no active Jev inference or decision model in the production routing path.
 
-The production `auto` route is still a handcrafted heuristic in `src/routing/advancedRouter.ts`. It combines keyword/regex task features, manually assigned model strengths and quality scores, price tiers, complexity weights and a diversity adjustment. The V4 memory challenger is shadow-only. The separate Monte Carlo shadow policy samples a process-local posterior, but this route has no complete durable, authenticated feedback-update path for that posterior. Neither experimental policy currently has evidence to replace the production selector.
+The production `auto` route is still a handcrafted heuristic in `src/routing/advancedRouter.ts`. The legacy `updateModelProfile()` helper also previously allowed unverified caller ratings to change a model's quality prior; that quality update is now deprecated and disabled. It combines keyword/regex task features, manually assigned model strengths and quality scores, price tiers, complexity weights and a diversity adjustment. The V4 memory challenger is shadow-only. The separate Monte Carlo shadow policy samples a process-local posterior, but this route has no complete durable, authenticated feedback-update path for that posterior. Neither experimental policy currently has evidence to replace the production selector.
 
 Recent benchmark evidence does not justify a promotion:
 
@@ -37,7 +37,7 @@ The routing decision is a pipeline with separately testable layers. No single cl
 1. **Eligibility and policy gate**
    - Filter unavailable providers, credential failures, safety/policy restrictions, required modality, tool/streaming support, context window, provider restrictions and caller budget before any ranking.
    - A candidate outside the caller's explicit pool is never selectable.
-   - Unknown price is not zero and cannot satisfy a hard dollar ceiling.
+   - Unknown price is not zero and cannot satisfy an explicit estimated-cost ceiling. Configured estimates are not a guarantee of the provider's final billed amount.
    - Capability values remain unknown until explicitly declared or observed. Never manufacture `supportsTools` or `supportsStreaming`.
 2. **Task and workflow context**
    - Start with deterministic, privacy-minimising features and structured request metadata.
@@ -123,7 +123,7 @@ The following routing corrections are included on this branch:
 - Cost-aware legacy scoring does not award an unknown-priced candidate the free-tier advantage.
 - `routeBatch` accepts an optional explicit candidate pool, uses only the per-prompt eligible candidates, intersects eligible candidates for `same_model`, and fails closed when no known-priced eligible candidate meets an explicit `max_cost_per_prompt`.
 
-These changes improve correctness and fail-safe behaviour. They do **not** demonstrate that a learned router is better. CI and routing tests must pass before the branch is considered ready.
+The batch ceiling is calculated from configured USD-per-million estimates and approximate token counts; it is not a provider-side billing guarantee. These changes improve correctness and fail-safe behaviour. They do **not** demonstrate that a learned router is better. CI and routing tests must pass before the branch is considered ready.
 
 ## Rollout gates
 
