@@ -92,6 +92,27 @@ Implement `DecisionPolicy`:
 5. register it on the registry, and evaluate it through the same `DecisionInput` as every
    other policy.
 
+## Integration boundary and next extension
+
+The interface covers **candidate selection**. It does not yet choose the execution topology or
+invoke the selected candidate. In particular, it does not decide whether to perform a single
+call, a sequential fallback, a bounded parallel ensemble or a staged agent workflow. That is a
+separate execution-plan contract under ADR-012; do not overload a candidate scorer with
+parallel-execution semantics.
+
+The registry is exported from `src/index.ts` and has unit coverage, but the current
+`routeQuery()` request path still calls `routeQueryLegacy()` directly and records shadow
+challengers separately. The registry is therefore an available policy port, not yet the central
+request-time dispatch path. The first wiring step should keep `legacy_heuristic` as the only
+non-shadow policy and prove decision parity before adding any new production behaviour.
+
+Future policies to compare through the same interface:
+- RouterEval-style query-neighbour retrieval over permitted training experiences;
+- a RouteLLM-style pairwise scorer;
+- a RouterDC-style multi-candidate scorer;
+- a memory-backed task/workflow policy;
+- a session/stage-aware candidate policy.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.
