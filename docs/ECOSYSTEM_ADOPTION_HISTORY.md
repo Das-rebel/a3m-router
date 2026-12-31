@@ -20,6 +20,24 @@ A closed pull request is not necessarily a merged pull request. A merged baselin
 | [Awesome LLM Robotics PR #117](https://github.com/GT-RIPL/Awesome-LLM-Robotics/pull/117) | Added A3M to an LLM robotics/agent applications resource list | **Merged 2026-06-16** | Independent community/resource-list inclusion in a relevant agent ecosystem. | It is a curated listing, not a software integration or benchmark. |
 | [Awesome LLM Gateways PR #1](https://github.com/wauputr4/awesome-llm-gateways/pull/1) | Added A3M to a curated LLM gateway list | **Merged 2026-06-06** | Independent directory inclusion in the gateway category. | It is not a benchmark result or a recommendation by every framework in the directory. |
 
+## Merged implementation milestones in the A3M repository
+
+These are accepted changes in A3M's own repository. They are implementation milestones, not
+independent upstream framework adoption:
+
+| A3M PR | Merge date | Scope | Meaning |
+|---|---|---|---|
+| [#35](https://github.com/Das-rebel/a3m-router/pull/35) | 2026-07-30 | Biology-inspired routing improvements (EXP3 + MVT + ODT) | Added optional ecosystem/resilience and diversity mechanisms to A3M itself. |
+| [#37](https://github.com/Das-rebel/a3m-router/pull/37) | 2026-08-07 | Eight framework adapters, CI/CD, demo and Docker | Expanded A3M-owned integration surface. |
+| [#39](https://github.com/Das-rebel/a3m-router/pull/39) | 2026-08-07 | Python adapters for LangChain, LlamaIndex, Qdrant and Weaviate | Added A3M-owned Python integration code. |
+| [#40](https://github.com/Das-rebel/a3m-router/pull/40) | 2026-08-07 | AgentKit adapter package | Added A3M-owned agent-framework adapter code. |
+
+The ecosystem-routing implementation is feature-flagged with
+`A3M_ECOSYSTEM_ROUTING=1` and disabled by default. Its ALC + pheromone + EXP3 mechanism is
+separate from the newer customer-specific episodic memory challenger. The simulation figures
+in `docs/design/ECOSYSTEM_ROUTING.md` are simulation results; they are not external benchmark
+scores or a production traffic lift.
+
 ## Framework integrations: distinguish repository code from upstream adoption
 
 A3M contains integration code in this repository, including `integrations/browser-use/`, LangChain/Vercel AI SDK integrations, MCP browser adapters and Python adapters. A3M's own PRs #37, #39 and #40 added framework adapters and AgentKit support to the A3M repository. These are real implementation assets, but they are not equivalent to having each upstream framework adopt A3M.
