@@ -197,7 +197,7 @@ routed model is a local one (Ollama, LM Studio, vLLM).
 
 ## 📊 Measured results
 
-Numbers stated here come from artifacts committed in this repo, so you can reproduce or contest them:
+Each figure below states its provenance: local committed artifacts are reproducible from this repository; external evaluator results link to their original submission threads and retain the review outcome.
 
 - **62.9% modeled cost savings vs always routing to premium-tier models** — local 200-query tier-routing
   artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26, 2026-06-03). That run recorded
