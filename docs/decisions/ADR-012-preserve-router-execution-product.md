@@ -24,11 +24,11 @@ The external contribution history is also broader than the previous narrow Route
 - [MMR-Bench PR #4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) was merged upstream on 2026-06-28 as a multimodal routing baseline contribution. A merge does not certify A3M's performance.
 - [Awesome LLM Robotics PR #117](https://github.com/GT-RIPL/Awesome-LLM-Robotics/pull/117) and [Awesome LLM Gateways PR #1](https://github.com/wauputr4/awesome-llm-gateways/pull/1) were merged as resource listings.
 - Browser Use, CrewAI and AutoGPT have upstream integration proposals, but the Browser Use PRs #5378/#5474/#5587, CrewAI #6794 and AutoGPT #14046 were closed without merge. Fork-level work in `Das-rebel/browser-use` and `Das-rebel/crewAI` is not upstream adoption.
-- RouterArena PRs #113/#120/#144 were closed without merge; resubmission #204 is open as of this ADR. LLMRouterBench PR #3 was closed without merge. Neither establishes an official leaderboard result.
+- RouterArena PR #152 produced a genuine automated free-tier full-track evaluation (50.59% accuracy, 0.5234 score, about $0.0381/1K, robustness 0.0000), but its malformed robustness file and overlapping submission prevented acceptance/merge. PR #189's 96.77% / 0.9404 output was explicitly rejected for ground-truth synchronisation on 8,015/8,400 rows and placeholder/fabricated data; that score is invalid and withdrawn. PR #204 remains open but was incomplete at the latest maintainer review. RouterArena PRs #113/#120/#144 were also closed without merge. LLMRouterBench PR #3 was closed without merge. No accepted A3M RouterArena leaderboard placement is established.
 
 The historical local tier-routing artifact (`benchmark-results.json`, v2.14.26, 200 queries) records 67% exact tier agreement, 96% within-one-tier agreement and 62.9% estimated savings against an all-premium cost model. Those are internal tier-classification/economic metrics, not model-answer accuracy or independent task-completion results. The previous `docs/BENCHMARK.md` table misread the stored percentage as a count; this ADR requires that it be corrected and explicitly scoped.
 
-These records show why the architecture must keep routing, execution, integrations and experience memory together. They do not justify overstating upstream adoption or external leaderboard performance.
+These records show why the architecture must keep routing, execution, integrations and experience memory together. They also preserve a genuine low-cost external measurement while excluding a contaminated headline result. They do not justify overstating upstream adoption or external leaderboard performance.
 
 ## Decision
 
