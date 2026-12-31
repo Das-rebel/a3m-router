@@ -55,8 +55,11 @@ names the artifact that justifies it.
 
 ## Findings ledger
 
-The findings that produced these decisions, and the artifact that backs each one. All numbers are
-measured; none are projected.
+The findings that produced these decisions, and the artifact that backs each one. Each row
+identifies its evidence class: reproducible internal measurement, independent automated
+benchmark evaluation, submitter-reported claim, simulation, or repository adoption status.
+These classes are not interchangeable; an author-reported number or simulation is not treated
+as independently verified benchmark performance.
 
 | Finding | Evidence artifact | Decision |
 |---|---|---|
