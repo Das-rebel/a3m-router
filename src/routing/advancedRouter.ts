@@ -1146,7 +1146,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
       reasoning: "No providers available - configure API keys in ~/.config/a3m-router/providers.json",
       estimated_cost: 0,
       estimated_cost_known: false,
-      estimated_latency_ms: 0;
+      estimated_latency_ms: 0,
     };
   }
 
@@ -1466,8 +1466,10 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
 export function routeBatch(prompts: string[], options: {
   same_model?: boolean;
   max_cost_per_prompt?: number;
+  /** Optional explicit candidate pool shared by all batch prompts. */
+  available_models?: string[];
 } = {}): RouteDecision[] {
-  const decisions = prompts.map((p) => routeQuery(p));
+  const decisions = prompts.map((p) => routeQuery(p, options.available_models));
   // With neither constraint requested, preserve the established independent
   // per-prompt choices. Do not silently rewrite routes based on catalogue order.
   if (!options.same_model && options.max_cost_per_prompt === undefined) return decisions;
