@@ -1,6 +1,6 @@
 # A3M Router + Browser Use integration prototype
 
-<badge>Prototype</badge>
+**Status: prototype.**
 
 This directory contains an A3M-maintained integration prototype for using A3M's multi-provider
 routing gateway in browser-automation workflows.
