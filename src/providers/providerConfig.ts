@@ -2098,7 +2098,9 @@ export function registerProvider(id: string, config: Partial<ProviderDefinition>
   if (!registered.pricingSource && (config.costPerK || config.costPerMillion)) {
     registered.pricingSource = 'runtime-configured estimate';
   }
-  if (!registered.costPerMillion) registered.costPerMillion = registered.costPerK;
+  if (!registered.costPerMillion && (config.costPerMillion || config.costPerK)) {
+    registered.costPerMillion = config.costPerMillion ?? config.costPerK;
+  }
   _registeredProviders[id] = registered;
   return registered;
 }
