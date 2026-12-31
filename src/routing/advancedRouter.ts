@@ -149,7 +149,7 @@ interface ModelProfile {
   /** Model version from configuration or an immutable model identifier; `unknown` otherwise. */
   modelVersion?: string;
   providerName: string;
-  /** Provider/model price is explicitly configured or sourced, not a missing-value zero. */
+  /** A configured price estimate exists; this does not prove the provider's current billed rate. */
   pricing_known: boolean;
   cost_per_1k_input: number;
   cost_per_1k_output: number;
@@ -1014,7 +1014,7 @@ export interface RouteDecision {
   confidence: number;
   reasoning: string;
   estimated_cost: number;
-  /** False means no trustworthy price is configured; numeric zero is not proof of free service. */
+  /** False means no configured estimate is available; true does not guarantee current billed rates. */
   estimated_cost_known?: boolean;
   estimated_latency_ms: number;
   features?: QueryFeatures;
@@ -1593,7 +1593,7 @@ export function routeBatch(prompts: string[], options: {
       decision.confidence = 0;
       decision.estimated_cost_known = false;
       decision.reasoning =
-        `No eligible candidate has a known-price estimate within max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
+        `No eligible candidate has a configured price estimate within estimated max_cost_per_prompt=${options.max_cost_per_prompt} USD.`;
       return;
     }
     const current = ranked.find((row) => row.model === decision.primary_model);
