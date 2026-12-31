@@ -73,7 +73,7 @@ function registerCheapPremium(): void {
 }
 
 afterEach(() => {
-  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier', 'unknownprice']) {
+  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier', 'unknownprice', 'declaredfree', 'ortest']) {
     deregisterProvider(id);
   }
   invalidateProfileCache();
@@ -609,5 +609,74 @@ describe('batch routing eligibility and price enforcement', () => {
     expect(decisions.every((d) => d.fallback_models.includes(
       decisions[0].primary_model === 'cheap/m' ? 'premium/m' : 'cheap/m'
     ))).toBe(true);
+  });
+});
+
+
+describe('price provenance is not inferred from zero defaults', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    registerProvider('unknownprice', {
+      id: 'unknownprice',
+      name: 'UnknownPriceCo',
+      baseUrl: 'https://unknown.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 5,
+      maxTokens: 8192,
+    });
+    registerProvider('declaredfree', {
+      id: 'declaredfree',
+      name: 'DeclaredFreeCo',
+      baseUrl: 'https://free.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      costPerK: { input: 0, output: 0 },
+      tier: 'free',
+      format: 'openai',
+      type: 'api',
+      priority: 6,
+      maxTokens: 8192,
+    });
+    registerProvider('ortest', {
+      id: 'ortest',
+      name: 'OpenRouter',
+      baseUrl: 'https://openrouter.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['paid-unknown', 'free-model:free'],
+      costPerK: { input: 0, output: 0 },
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 7,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+  });
+
+  it('keeps an omitted runtime price unknown instead of treating its zero default as free', () => {
+    const d = routeQuery(SIMPLE_QUERY, ['unknownprice/m']);
+    const candidate = d.diagnostics!.candidates.find((c) => c.model === 'unknownprice/m');
+    expect(candidate?.eligible).toBe(true);
+    expect(candidate?.pricing_known).toBe(false);
+    expect(d.estimated_cost_known).toBe(false);
+  });
+
+  it('distinguishes explicitly free runtime pricing from OpenRouter mixed-pool placeholders', () => {
+    const free = routeQuery(SIMPLE_QUERY, ['declaredfree/m']);
+    expect(free.diagnostics!.candidates.find((c) => c.model === 'declaredfree/m')?.pricing_known).toBe(true);
+
+    const openRouter = routeQuery(SIMPLE_QUERY, [
+      'ortest/paid-unknown',
+      'ortest/free-model:free',
+    ]);
+    expect(openRouter.diagnostics!.candidates.find((c) => c.model === 'ortest/paid-unknown')?.pricing_known).toBe(false);
+    expect(openRouter.diagnostics!.candidates.find((c) => c.model === 'ortest/free-model:free')?.pricing_known).toBe(true);
   });
 });
