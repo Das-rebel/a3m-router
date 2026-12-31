@@ -63,8 +63,8 @@
 
 | PR | Repo | Stars | Status |
 |----|------|-------|--------|
-| [#5378](https://github.com/browser-use/browser-use/pull/5378) | browser-use | 108k | Open |
-| [#6794](https://github.com/crewAIInc/crewAI/pull/6794) | CrewAI | 57k | Open |
+| [#5378](https://github.com/browser-use/browser-use/pull/5378) | browser-use | 108k | Open in 2026-08-03 snapshot; later closed unmerged upstream |
+| [#6794](https://github.com/crewAIInc/crewAI/pull/6794) | CrewAI | 57k | Open in 2026-08-03 snapshot; later closed unmerged upstream |
 
 ---
 
@@ -84,9 +84,8 @@
 
 ## Next Steps
 
-### Immediate
-1. Get browser-use PR merged (108k stars)
-2. Get crewAI PR merged (57k stars)
+### Immediate (historical 2026-08-03 plan; superseded)
+1. Browser Use and CrewAI upstream proposals were later closed without merge. Related A3M-maintained fork PRs did merge; see the current adoption ledger.
 
 ### Short-term
 3. n8n community node verification
