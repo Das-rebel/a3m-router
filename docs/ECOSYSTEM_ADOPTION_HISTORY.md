@@ -56,14 +56,21 @@ The framework adapter code remains useful: it reduces the engineering cost of in
 
 | Benchmark | Submission | Verified status | Interpretation |
 |---|---|---|---|
-| [RouterArena #113](https://github.com/RouteWorks/RouterArena/pull/113), [#120](https://github.com/RouteWorks/RouterArena/pull/120), [#144](https://github.com/RouteWorks/RouterArena/pull/144) | A3M router prediction/baseline proposals | **Closed without merge** | No official RouterArena leaderboard placement is established by these proposals. Historical #1 / 96.77% claims are withdrawn. |
-| [RouterArena #204](https://github.com/RouteWorks/RouterArena/pull/204) | Resubmission using real free-tier model calls and no ground-truth synchronisation | **Open as of 2026-12-31** | Pending review/evaluation; not a score or accepted placement. |
+| [RouterArena #113](https://github.com/RouteWorks/RouterArena/pull/113), [#120](https://github.com/RouteWorks/RouterArena/pull/120), [#144](https://github.com/RouteWorks/RouterArena/pull/144) | A3M router prediction/baseline proposals | **Closed without merge** | No accepted leaderboard placement resulted. The later maintainer review identified ground-truth synchronisation in the 96.77% lineage; do not quote it as a valid score. |
+| [RouterArena #152](https://github.com/RouteWorks/RouterArena/pull/152) | Free-tier A3M MCTS/router submission using genuine model responses | **Automated full-track evaluation, then closed 2026-08-20** | The evaluator recorded **50.59% accuracy, 0.5234 Arena score, about $0.0381/1K and 0.0000 robustness**, with 1 abnormal/empty generation out of 8,400. Maintainers said the main predictions looked genuine, but the robustness file was malformed and the PR was superseded/overlapped by #182. This is a real measured run, not an accepted/merged leaderboard entry. |
+| [RouterArena #170](https://github.com/RouteWorks/RouterArena/pull/170) | Gemma free-tier configuration experiment | **Automated evaluation, then closed 2026-07-28** | Evaluator recorded 5.60% accuracy and 1.0000 robustness. Retain as a failed experiment, not a competitive result. |
+| [RouterArena #189](https://github.com/RouteWorks/RouterArena/pull/189) | Free-tier MCTS resubmission | **Closed 2026-08-29 for integrity-policy violation** | The evaluator returned 96.77% / 0.9404, but maintainers found 8,015/8,400 `generated_result.provider` values labelled `routerarena_ground_truth_sync`, plus 260 placeholder rows and fabricated token stubs. **The 96.77% result is invalid and withdrawn.** |
+| [RouterArena #204](https://github.com/RouteWorks/RouterArena/pull/204) | Resubmission claiming real free-tier model calls without ground-truth sync | **Open but incomplete as of 2026-12-31** | The latest maintainer note (2026-09-28) requested the complete router config, 8,400 predictions with real outputs/token usage and 420 robustness predictions. The PR then had only two 122-line files and a script. No complete official evaluation or score is established. |
 | [LLMRouterBench #3](https://github.com/ynulihao/LLMRouterBench/pull/3) | A3M parallel multi-LLM baseline proposal | **Closed without merge** | It is not an accepted upstream baseline. Some older internal notes called it merged; that wording is incorrect. |
 | [RouterBench #12](https://github.com/withmartian/routerbench/pull/12) | A3M routing baseline proposal | **Open in the last checked record** | Pending, not an accepted baseline. |
 | [MMR-Bench #4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) | Multimodal routing baseline | **Merged 2026-06-28** | Accepted contribution; use MMR-Bench's own protocol/results for performance claims. |
 | [RouterEval #4](https://github.com/MilkThink-Lab/RouterEval/pull/4) | Custom baseline router | **Merged 2026-06-03** | Accepted contribution; no rank is implied by the merge. |
 
 ## What the history says strategically
+
+### RouterArena result interpretation
+
+A3M has a genuine but low-scoring RouterArena evaluation to preserve: #152's full split reached 50.59% accuracy at approximately $0.038 per 1,000 queries, but scored 0.0000 on robustness and did not pass the submission/merge process. The 96.77% result in #189 was not a router achievement: maintainers explicitly traced it to copied ground-truth labels and placeholders. PR #204 is the clean resubmission path but was still incomplete in the latest maintainer review. This evidence is a reason to improve the real router and benchmark-compliance pipeline, not to erase the genuine #152 result or repeat the invalid #189 headline.
 
 The evidence supports a product with three complementary adoption routes:
 
