@@ -1622,14 +1622,23 @@ export function recommendForTask(task: string) {
 // ONLINE LEARNING - Update model profiles from feedback
 // ============================================================
 
-export function updateModelProfile(model_name: string, actual_latency_ms: number, actual_cost: number, quality_rating: number): void {
+/**
+ * @deprecated Unverified request ratings must not change model capability estimates.
+ * Use the workload evidence ledger and authenticated verifier outcomes for task-quality
+ * learning. This compatibility helper only maintains a descriptive latency estimate.
+ */
+export function updateModelProfile(
+  model_name: string,
+  actual_latency_ms: number,
+  _actual_cost: number,
+  _quality_rating: number
+): void {
   const profiles = getModelProfiles();
   const profile = profiles[model_name];
-  if (!profile) return;
+  if (!profile || !Number.isFinite(actual_latency_ms) || actual_latency_ms < 0) return;
 
-  const alpha = 0.2; // Learning rate
+  const alpha = 0.2; // Latency EWMA only; unverified quality and request cost are not priors.
   profile.latency_ms = profile.latency_ms * (1 - alpha) + actual_latency_ms * alpha;
-  profile.quality_score = profile.quality_score * (1 - alpha) + quality_rating * alpha;
 }
 
 // ============================================================
