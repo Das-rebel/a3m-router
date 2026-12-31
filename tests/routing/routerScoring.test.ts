@@ -18,6 +18,7 @@ import { registerProvider, deregisterProvider } from '../../src/providers/provid
 import {
   routeQuery,
   routeBatch,
+  updateModelProfile,
   invalidateProfileCache,
   resetDiversityState,
 } from '../../src/routing/advancedRouter';
@@ -678,5 +679,25 @@ describe('price provenance is not inferred from zero defaults', () => {
     ]);
     expect(openRouter.diagnostics!.candidates.find((c) => c.model === 'ortest/paid-unknown')?.pricing_known).toBe(false);
     expect(openRouter.diagnostics!.candidates.find((c) => c.model === 'ortest/free-model:free')?.pricing_known).toBe(true);
+  });
+});
+
+
+describe('unverified feedback cannot change routing quality priors', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    registerCheapPremium();
+    invalidateProfileCache();
+  });
+
+  it('keeps the quality estimate unchanged when a caller supplies an unverified rating', () => {
+    const before = routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']);
+    const beforeQuality = before.diagnostics!.candidates.find((c) => c.model === 'premium/m')!.quality_score;
+
+    updateModelProfile('premium/m', 100, 999, 1);
+
+    const after = routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']);
+    const afterQuality = after.diagnostics!.candidates.find((c) => c.model === 'premium/m')!.quality_score;
+    expect(afterQuality).toBe(beforeQuality);
   });
 });
