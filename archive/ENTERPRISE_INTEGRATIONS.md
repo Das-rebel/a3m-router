@@ -1,5 +1,12 @@
 # A3M Router Enterprise Integrations
 
+> **Retrospective status correction (2026-12-31):** this is an archival inventory of A3M-owned
+> prototype repositories pushed on 2026-08-03. "Pushed" does not mean accepted by the named
+> platform, installed by customers, or commercially deployed. The use-case cost/savings table
+> below contains scenario estimates without committed billed-usage evidence; do not treat it as
+> measured customer savings. See [the current adoption ledger](../docs/ECOSYSTEM_ADOPTION_HISTORY.md)
+> for independently merged submissions and verified PR states.
+
 ## Summary (2026-08-03)
 
 **19 integration repositories created**
