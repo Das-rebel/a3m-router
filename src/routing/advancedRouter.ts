@@ -1101,8 +1101,11 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
     (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
 
   const structurallyEligible = candidate_names.filter(n => !exclusion.has(n));
-  const budgetEligible = structurallyEligible.filter(withinBudget);
-  const budgetWaived = structurallyEligible.length > 0 && budgetEligible.length === 0;
+  const budgetEnforced = budget_multiplier < 1;
+  const budgetEligible = budgetEnforced
+    ? structurallyEligible.filter(withinBudget)
+    : structurallyEligible;
+  const budgetWaived = budgetEnforced && structurallyEligible.length > 0 && budgetEligible.length === 0;
   const eligibleNames = budgetWaived ? structurallyEligible : budgetEligible;
   if (!budgetWaived) {
     const eligibleSet = new Set(budgetEligible);
@@ -1285,7 +1288,7 @@ function routeQueryLegacy(prompt: string, available_models?: string[], budget_mu
   if (diagnosticsCandidates.length > 0) constraints.push('ineligible candidates filtered before scoring');
   if (requireMultimodal) constraints.push('multimodal capability required');
   if (globalEcosystemRouter.cfg.enabled) constraints.push('ecosystem availability filter');
-  constraints.push(budgetWaived ? 'budget cap waived (no candidate fit)' : 'budget cap');
+  constraints.push(!budgetEnforced ? 'no relative budget cap' : budgetWaived ? 'budget cap waived (no candidate fit)' : 'budget cap');
   if (nProviders > 1 && candidates.some(c => c.diversity_penalty > 0)) constraints.push('diversity penalty');
   if (globalEcosystemRouter.cfg.enabled) constraints.push('ecosystem rescore');
   if (qualityFloorApplied) constraints.push('adaptive quality floor');
