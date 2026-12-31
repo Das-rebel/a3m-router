@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Changed (router/execution product alignment, ADR-012)
+- Reaffirmed A3M as a self-hosted multi-model router and execution layer; customer-owned
+  verified execution memory is the compounding intelligence layer, not a passive-only product.
+- Recorded accepted upstream baseline contributions in RouterEval (#4) and MMR-Bench (#4),
+  plus community resource listings, separately from leaderboard/performance claims.
+- Corrected the historical 200-query tier-routing scorecard: 67.0% exact tier agreement
+  (134/200), 96.0% within one tier (192/200), and 62.9% modeled savings. These are local
+  routing-tier metrics, not answer accuracy or independent task success.
+- Clarified that Browser Use/CrewAI/AutoGPT proposals were not merged upstream; A3M-owned
+  adapters and fork-level prototypes remain distinct from official framework adoption.
+- Clarified that the decision-policy registry is exported and test-covered but is not yet
+  the central `routeQuery()` request path; candidate selection and execution topology remain
+  separate integration seams.
+- Added ADR-012, the ecosystem adoption ledger and updated product, architecture and benchmark
+  strategy documentation. No production routing policy was activated.
+
+
 ### Added (pluggable evidence-first decision-policy interface, ADR-011)
 - `src/routing/decisionPolicy.ts`: common `DecisionInput` / `DecisionOutput` /
   `DecisionPolicy` contracts, a shared eligibility gate (`evaluateDecisionEligibility`),
