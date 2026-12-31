@@ -33,6 +33,9 @@ The routing and integration surface creates immediate utility. Verified experien
 - **Health-aware failover** — a provider that fails is retried only for transient errors, then the
   fallback chain moves to the next eligible provider. The provider that actually served the request
   is reported back in the response.
+- **Optional ecosystem resilience** — set `A3M_ECOSYSTEM_ROUTING=1` to enable the ALC soft-derating,
+  verified-quality pheromone rescore and EXP3 anti-starvation floor. It is off by default and its
+  published resilience numbers are simulation results, not measured production lift.
 - **Authenticated by default for non-local deployments** — every route except `GET /health` requires
   `Authorization: Bearer $A3M_API_KEY` when a key is set, and the server refuses to start on a
   non-loopback bind without one.
@@ -196,10 +199,11 @@ routed model is a local one (Ollama, LM Studio, vLLM).
 
 Numbers stated here come from artifacts committed in this repo, so you can reproduce or contest them:
 
-- **62.9% cost savings vs always routing to premium-tier models** — 200-query routing benchmark,
-  artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26, 2026-06-03). The same run
-  measured 33.5% exact-tier routing accuracy and 48% adjacent-tier accuracy, i.e. the router sometimes
-  picks a neighbouring tier.
+- **62.9% modeled cost savings vs always routing to premium-tier models** — local 200-query tier-routing
+  artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26, 2026-06-03). That run recorded
+  **67.0% exact-tier agreement (134/200)** and **96.0% within-one-tier agreement (192/200)**. These
+  are tier-classification/economic metrics, not model-answer accuracy, independently verified task
+  success or an external leaderboard score.
 - Routing-quality evaluations live under [`eval/`](eval/) with their thresholds and baselines; see
   [`docs/CLAIMS_AND_EVIDENCE.md`](docs/CLAIMS_AND_EVIDENCE.md) for the claim → artifact mapping.
 
