@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added / Changed (ADR-011 evidence-first routing architecture)
+- Added `docs/decisions/ADR-011-evidence-first-routing-decision-model.md`: confirms that Jev is
+  not an active A3M decision head (`jev-auto` remains a deprecated compatibility alias), and
+  defines a pluggable evidence-first routing stack. No replacement decision model is promoted.
+- The `auto` production route remains legacy-authoritative. Memory and Monte Carlo policies
+  remain shadow-only pending independent, powered, matched-task evidence.
+- Shadow and memory challengers now receive only candidates that passed the legacy selector's
+  eligibility diagnostics; unsupported tool/streaming capability is no longer asserted.
+- Provider price provenance is explicit: a default `{0,0}` placeholder is not treated as proof
+  of free service. Unknown price receives no free-tier advantage and cannot satisfy an explicit
+  batch cost ceiling. Built-in and user-configured prices remain estimates unless verified.
+- `routeBatch` now supports an explicit shared candidate pool, intersects per-prompt eligibility
+  for `same_model`, and fails closed when an explicit price ceiling has no eligible candidate
+  with a configured price estimate.
+- Added routing regression tests for shadow candidate-pool parity, unknown pricing, batch limits
+  and same-model pool intersection. CI validation for the latest branch head is pending.
+
 ### Added (benchmark attestation CLI and completed RouterArena tracks)
 - `a3m-router benchmark report --file PATH [--json]` validates and aggregates official
   benchmark verifier attestations (one JSON per line), using
