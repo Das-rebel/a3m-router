@@ -55,8 +55,10 @@ The current activation status and remaining proof obligations are maintained in
 
 ## 2. Architectural principles
 
-1. **Memory is authoritative; policy is derived.** Episodes and evidence are the durable
-   source of learning. Fast capability projections may be rebuilt from them.
+1. **Evidence memory is authoritative for learning; routing policies are replaceable.**
+   Episodes and verified evidence are the durable source of learned experience. Fast capability
+   projections may be rebuilt from them. The deterministic legacy route remains the incumbent
+   and safe cold-start policy until a memory policy proves incremental value.
 2. **A request and a provider attempt are different entities.** Retries and fallbacks create
    separate attempt records linked to one logical request.
 3. **Evidence is typed and scoped.** HTTP success, syntactic validity, deterministic
