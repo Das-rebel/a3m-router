@@ -1180,10 +1180,6 @@ export function routeQueryLegacy(prompt: string, available_models?: string[], bu
   const candidate_names = available_models
     ? [...new Set(available_models)]
     : Object.keys(profiles);
-  const candidateProfiles = candidate_names
-    .map(name => profiles[name])
-    .filter((profile): profile is ModelProfile => profile !== undefined);
-
   // === FILTER FIRST — eligibility is decided BEFORE any scoring ===
   // See computeLegacyEligibility(): the authoritative gate is a pure function
   // shared with the decision-policy registry.
@@ -1544,7 +1540,6 @@ function buildDecisionInput(
   // The authoritative eligibility gate, shared with the production router.
   const features = extractQueryFeatures(prompt);
   let eligibleNames: string[] = names;
-  let exclusion: Map<string, CandidateExclusionReason[]> = new Map();
   try {
     const result = computeLegacyEligibility({
       candidateNames: names,
@@ -1553,7 +1548,6 @@ function buildDecisionInput(
       budgetMultiplier: budget_multiplier,
     });
     eligibleNames = result.eligibleNames;
-    exclusion = result.exclusion;
   } catch {
     // If the gate cannot be computed, fall back to "all available" rather
     // than silently excluding everything.

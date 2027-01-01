@@ -2,6 +2,83 @@
 
 ## [Unreleased]
 
+### Added (typed evidence, trajectory-level learning, execution identity, verifier sandbox)
+
+- **ADR-013 — typed evidence and trajectory-level learning.**
+  - `src/learning/eventLedger.ts`: `EVIDENCE_TYPES` gains `'schema'` and
+    `'tool_execution'`; new `NON_QUALITY_EVIDENCE_TYPES` and
+    `isQualityBearingEvidenceType()`. Transport, usability, schema and
+    tool-execution evidence can no longer update the task-quality posterior.
+  - `src/learning/posteriorUpdater.ts`: the `verification_completed` branch
+    refuses non-quality evidence types.
+  - `src/evaluation/gatewayVerifiers.ts`: contract verifiers tag their
+    verification with `evidenceType: 'schema'`, so response-contract validity
+    is never read as task completion.
+  - `src/learning/durableMemory.ts`: the persisted evidence type comes from the
+    verification when present.
+  - `src/learning/authenticatedOutcomeLearning.ts`: authenticated workload
+    evidence is grouped by trajectory (`taskId` + `trajectoryId`) and produces
+    exactly ONE quality observation per verified trajectory; trajectories that
+    mix candidates or contradict themselves are rejected.
+  - `AuthenticatedOutcomeLearningOptions.verifierReliability`: measurement
+    reliability is now separate from receipt authenticity and is configurable
+    (default 1 for the deterministic coding contract).
+  - `src/learning/executionIdentity.ts`: `taskRunId` / `strategyRunId` /
+    `decisionId` identity, `summarizeStrategyRun()` and `strategyAttribution()`.
+    A multi-model strategy is credited per candidate trajectory, never to the
+    final verifier alone, and a provider call is never counted as a completed
+    task.
+  - `src/learning/eventLedger.ts`: `LearningEvent` gains `taskRunId`,
+    `strategyRunId` and `decisionId`.
+  - `src/benchmark/groupedHoldoutSplit.ts`: grouped and chronological holdout
+    splits that never separate a source/family/trajectory group and, in
+    chronological mode, take the holdout as the newest time suffix. Wired into
+    the decision-policy tournament (`splitMode: 'grouped' | 'chronological_grouped'`).
+- **ADR-014 — isolated and reproducible verifier execution.**
+  - `src/evaluation/verifierSandbox.ts`: the `VerifierSandboxBackend` interface
+    and a docker/podman container backend (no network, read-only root
+    filesystem, non-root user, memory/cpu/pids limits, tmpfs HOME).
+  - The `sandboxed` profile FAILS CLOSED when no container backend is
+    available; it never falls back to unsandboxed execution.
+  - `src/evaluation/verifierPolicy.ts`: the manifest declares its `isolation`
+    profile and sandbox limits, and the profile is bound into the locked policy
+    digest so a locked policy cannot be silently downgraded.
+  - `src/evaluation/verifierReceipt.ts` and `src/evaluation/codingVerifier.ts`:
+    the receipt records the isolation profile, backend, image, image digest and
+    resource limits.
+  - `A3M_VERIFIER_REQUIRE_SANDBOX=1` forces the sandboxed profile regardless of
+    the manifest.
+- `src/routing/advancedRouter.ts`: `computeLegacyEligibility()` is now a pure,
+  exported function shared by the production router and the decision-policy
+  registry, so the registry receives the SAME eligible set the production
+  router uses. `buildDecisionInput()` marks candidates with that authoritative
+  availability and now carries the task signature, the durable episodes and the
+  derived query-neighbour index.
+- `src/decision/utilityEstimator.ts`: transport reliability is charged exactly
+  once, as the delivery probability `quality * transport`. The risk term is now
+  the task's risk severity (`riskSeverityForClass()`), not `1 - transport`.
+- `src/routing/ecosystemRouter.ts`: `PheromoneField.record()` no longer decays
+  the successful provider twice.
+- Tests: `tests/benchmark/groupedHoldoutSplit.test.ts`,
+  `tests/learning/executionIdentity.test.ts`,
+  `tests/evaluation/verifierSandbox.test.ts`,
+  `tests/decision/transportAndDecayAudit.test.ts`, plus trajectory-grouping
+  regression tests in `tests/learning/authenticatedOutcomeLearning.test.ts` and
+  runtime-input tests in `tests/routing/routeQueryPolicyIntegration.test.ts`.
+
+### Documentation
+- New decision records `ADR-013` (typed evidence and trajectory-level learning)
+  and `ADR-014` (isolated and reproducible verifier execution), added to the
+  decision graph index.
+- `ADR-005` reconciled with ADR-011's quality-constrained lexicographic
+  objective; `ADR-006` updated for npm Trusted Publishing (OIDC);
+  `ADR-009` amended for typed evidence and one quality update per trajectory;
+  `ADR-011` updated for registry status, runtime-input limitations, holdout
+  protocol and benchmark-snapshot reporting; `ADR-012` updated to make clear
+  that topology proposals are not orchestration.
+- `docs/IMPLEMENTATION_AUDIT_V4.md`: dated status refresh recording which
+  findings are outdated, which remain open, and which have been fixed.
+
 ### Added (decision-policy shadow recorder and scoreboard)
 - `src/routing/decisionPolicyShadow.ts`:
   - `recordDecisionPolicyShadow()` evaluates the shadow-only policy named by

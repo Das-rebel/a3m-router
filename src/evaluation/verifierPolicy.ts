@@ -44,6 +44,23 @@ export interface VerifierPolicyEnvironmentConstraints {
   nodeMajor?: number;
 }
 
+export interface VerifierPolicyIsolation {
+  /** Which execution profile the commands run under. */
+  profile: 'trusted_local' | 'sandboxed';
+  /** Sandbox container image, used only by the `sandboxed` profile. */
+  image?: string;
+  /** Resource and network limits for the `sandboxed` profile. */
+  limits?: {
+    memoryMb?: number;
+    cpus?: number;
+    pids?: number;
+    diskMb?: number;
+    wallClockMs?: number;
+    network?: 'none' | 'allowlist';
+    allowedDestinations?: string[];
+  };
+}
+
 export interface VerifierPolicyManifest {
   schemaVersion: typeof VERIFIER_POLICY_SCHEMA_VERSION;
   policyId: string;
@@ -65,6 +82,15 @@ export interface VerifierPolicyManifest {
    * install.
    */
   dependencyLinks: string[];
+  /**
+   * Execution isolation profile (ADR-014).
+   *
+   * `trusted_local` runs the commands in an isolated git worktree with the
+   * invoking OS user's authority — acceptable only for the operator's own
+   * repository. `sandboxed` requires a container backend and fails closed when
+   * none is available.
+   */
+  isolation: VerifierPolicyIsolation;
   locked: boolean;
   lockedAt: string | null;
   /** SHA-256 of the canonical manifest payload (everything except `digest`). */
@@ -112,6 +138,11 @@ export function createVerifierPolicyManifest(input: VerifierPolicyInput): Verifi
     requiredArtifacts: (input.requiredArtifacts ?? []).map((a) => ({ ...a })),
     environment: { ...(input.environment ?? {}) },
     dependencyLinks: [...(input.dependencyLinks ?? [])],
+    isolation: {
+      profile: input.isolation?.profile ?? 'trusted_local',
+      ...(input.isolation?.image ? { image: input.isolation.image } : {}),
+      ...(input.isolation?.limits ? { limits: { ...input.isolation.limits } } : {}),
+    },
     locked: false,
     lockedAt: null,
     digest: '',
@@ -170,6 +201,42 @@ export function validateVerifierPolicyManifest(policy: unknown): string[] {
         argv.some((a) => typeof a !== 'string' || a.length === 0)
       ) {
         errors.push(`commands.${kind}`);
+      }
+    }
+  }
+
+  const isolation = p.isolation as Record<string, unknown> | undefined;
+  if (!isolation || typeof isolation !== 'object') errors.push('isolation');
+  else {
+    if (isolation.profile !== 'trusted_local' && isolation.profile !== 'sandboxed') {
+      errors.push('isolation.profile');
+    }
+    if (isolation.image !== undefined && !isNonEmptyString(isolation.image)) {
+      errors.push('isolation.image');
+    }
+    if (isolation.limits !== undefined && isolation.limits !== null) {
+      const l = isolation.limits as Record<string, unknown>;
+      if (!l || typeof l !== 'object') errors.push('isolation.limits');
+      else {
+        for (const key of ['memoryMb', 'cpus', 'pids', 'diskMb', 'wallClockMs']) {
+          const v = l[key];
+          if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v) || v <= 0)) {
+            errors.push(`isolation.limits.${key}`);
+          }
+        }
+        if (
+          l.network !== undefined &&
+          l.network !== 'none' &&
+          l.network !== 'allowlist'
+        ) {
+          errors.push('isolation.limits.network');
+        }
+        if (
+          l.allowedDestinations !== undefined &&
+          !Array.isArray(l.allowedDestinations)
+        ) {
+          errors.push('isolation.limits.allowedDestinations');
+        }
       }
     }
   }

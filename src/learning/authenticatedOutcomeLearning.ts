@@ -21,6 +21,7 @@
  * No prompt or completion content is ever stored.
  */
 
+import { createStrategyRunId, createTaskRunId } from './executionIdentity';
 import {
   LEARNING_EVENT_SCHEMA_VERSION,
   validateLearningEvent,
@@ -189,6 +190,13 @@ export function learningEventsFromWorkloadEvidence(
       eventId: `authenticated:trajectory:${first.taskId}:${trajectoryId}:verification`,
       requestId: `workload:${first.taskId}:${trajectoryId}`,
       workflowId: `workload:${first.taskId}`,
+      // Hierarchical execution identity (ADR-013).
+      taskRunId: createTaskRunId(first.taskId),
+      strategyRunId: createStrategyRunId(
+        createTaskRunId(first.taskId),
+        policyVersion,
+        `${first.provider}/${first.model}@${first.modelVersion}`
+      ),
       attemptId: `trajectory:${first.taskId}:${trajectoryId}`,
       type: 'verification_completed',
       eventSchemaVersion: LEARNING_EVENT_SCHEMA_VERSION,

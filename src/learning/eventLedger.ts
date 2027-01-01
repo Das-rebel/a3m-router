@@ -177,6 +177,21 @@ export interface LearningEvent {
   requestId: string;
   /** Optional link grouping many requests into one logical agent workflow. */
   workflowId?: string;
+  /**
+   * One complete piece of user work (ADR-013).
+   * A task run may contain several strategy runs, each of which may contain
+   * several candidate trajectories.
+   */
+  taskRunId?: string;
+  /**
+   * One execution strategy and policy version being evaluated (ADR-013).
+   * A strategy run groups the candidate trajectories that composed it, so a
+   * strategy-level outcome can be attributed without crediting every model in
+   * the strategy with full success.
+   */
+  strategyRunId?: string;
+  /** One model-selection or orchestration decision. */
+  decisionId?: string;
   attemptId?: string;
   /** Retry/fallback parent: the attempt this one retried or fell back from. */
   parentAttemptId?: string;

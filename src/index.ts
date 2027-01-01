@@ -705,6 +705,32 @@ export type {
   CorpusToTournamentOptions,
 } from './benchmark/corpusTournament';
 
+export {
+  createTaskRunId,
+  createStrategyRunId,
+  createDecisionId,
+  summarizeStrategyRun,
+  strategyAttribution,
+} from './learning/executionIdentity';
+export type {
+  ExecutionIdentity,
+  CandidateTrajectoryOutcome,
+  StrategyRunOutcome,
+} from './learning/executionIdentity';
+export {
+  DEFAULT_SANDBOX_LIMITS,
+  DEFAULT_SANDBOX_IMAGE,
+  SandboxUnavailableError,
+  createContainerSandboxBackend,
+  normalizeSandboxLimits,
+  resolveSandboxBackend,
+  runSandboxedCommand,
+} from './evaluation/verifierSandbox';
+export type {
+  SandboxLimits,
+  VerifierIsolationProfile,
+  VerifierSandboxBackend,
+} from './evaluation/verifierSandbox';
 export { LearningProjection } from './learning/learningProjection';
 export type { LearningProjectionStats } from './learning/learningProjection';
 

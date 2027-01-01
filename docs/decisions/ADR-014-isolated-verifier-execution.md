@@ -89,6 +89,23 @@ micro-VM backend both satisfy it, and the backend used is recorded in the receip
 a backend for a given platform is an operational choice; the *requirements* above are not
 optional.
 
+## Implementation status (2026-12-31)
+
+The interface, the manifest declaration and the container backend are implemented. The
+micro-VM backend and the resource-limit enforcement inside the container are not.
+
+| Element | Status | Where |
+|---|---|---|
+| `VerifierSandboxBackend` interface | Implemented | `src/evaluation/verifierSandbox.ts` |
+| Container backend (docker / podman) | Implemented | `createContainerSandboxBackend()` |
+| Fail-closed `sandboxed` profile | Implemented | `runSandboxedCommand()` throws `SandboxUnavailableError` when no backend is available |
+| Manifest isolation declaration, bound into the locked digest | Implemented | `src/evaluation/verifierPolicy.ts` |
+| Receipt records the backend, image, digest and limits | Implemented | `src/evaluation/verifierReceipt.ts`, `src/evaluation/codingVerifier.ts` |
+| Operator override forcing sandboxing | Implemented | `A3M_VERIFIER_REQUIRE_SANDBOX=1` |
+| Micro-VM backend | Not implemented | — |
+| Container-level disk quota and read-only source mount | Not implemented | the worktree is currently mounted read-write |
+| Network allowlist enforcement for `network: 'allowlist'` | Not implemented | only `network: 'none'` is enforced today |
+
 ## Consequences
 
 - A3M can accept untrusted repositories without giving candidate-controlled code the authority of

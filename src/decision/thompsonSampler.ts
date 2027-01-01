@@ -14,7 +14,12 @@ import { dominantNiche } from './monteCarloEngine';
 import type { PosteriorStore } from './posteriorStore';
 import { posteriorKey } from './posteriorStore';
 import { SeededRandom } from './seededRandom';
-import { deriveUtilityWeights, utility, utilityScales } from './utilityEstimator';
+import {
+  deriveUtilityWeights,
+  riskSeverityForClass,
+  utility,
+  utilityScales,
+} from './utilityEstimator';
 
 export interface ThompsonSelection {
   candidate: Candidate | null;
@@ -51,7 +56,14 @@ export function selectThompson(
     const latency = Number.isFinite(lat) ? lat : priorLatencyMs;
     const costUsd = Number.isFinite(cost) ? cost : projectedCostUsd(c, inputTokens, estimatedOutputTokens || inputTokens);
     const u = utility(
-      { quality, transport, costUsd, latencyMs: latency, risk: 1 - transport },
+      {
+        quality,
+        transport,
+        costUsd,
+        latencyMs: latency,
+        // Task-level severity. Transport is charged once, inside utility().
+        riskSeverity: riskSeverityForClass(ctx.riskClass),
+      },
       weights,
       scales
     );

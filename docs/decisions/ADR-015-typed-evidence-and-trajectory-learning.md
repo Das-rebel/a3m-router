@@ -118,6 +118,21 @@ A shadow or production decision records the `decisionId` and the `strategyRunId`
 The later verified outcome is attached to that receipt, so a decision can be audited against the
 result it actually produced rather than against the next decision that happened to be made.
 
+## Implementation status (2026-12-31)
+
+Sections 1, 2, 3 and 4 are implemented; section 5 (durable decision receipts) is partially
+implemented.
+
+| Element | Status | Where |
+|---|---|---|
+| Typed evidence + non-quality gate | Implemented | `src/learning/eventLedger.ts`, `src/learning/posteriorUpdater.ts` |
+| Gateway contract verifiers tagged `schema` | Implemented | `src/evaluation/gatewayVerifiers.ts` |
+| Trajectory-level grouping (one quality observation per trajectory) | Implemented | `src/learning/authenticatedOutcomeLearning.ts` |
+| Configurable, property-scoped verifier reliability | Implemented | `AuthenticatedOutcomeLearningOptions.verifierReliability` |
+| Hierarchical identity (`taskRunId`, `strategyRunId`, `decisionId`) | Implemented | `src/learning/executionIdentity.ts`, `src/learning/eventLedger.ts` |
+| Strategy-level outcome aggregation and attribution | Implemented | `summarizeStrategyRun()`, `strategyAttribution()` |
+| Durable decision receipt linking a selection to its outcome | Partial | the shadow recorder exists (`src/routing/decisionPolicyShadow.ts`); a durable receipt with a resolved `decisionId` is still to be built |
+
 ## Consequences
 
 - Schema validity can no longer raise a model's estimated competence. The invariant is enforced in

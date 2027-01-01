@@ -49,6 +49,30 @@ export interface VerifierArtifact {
   sha256: string;
 }
 
+/**
+ * How the verifier commands were isolated (ADR-014).
+ *
+ * `trusted_local` means the commands ran in an isolated git worktree with the
+ * invoking OS user's authority. `sandboxed` means they ran inside a
+ * disposable container with no network, no host home directory and explicit
+ * resource limits.
+ */
+export interface VerifierIsolationRecord {
+  profile: 'trusted_local' | 'sandboxed';
+  backend?: string;
+  image?: string;
+  imageDigest?: string | null;
+  limits?: {
+    memoryMb: number;
+    cpus: number;
+    pids: number;
+    diskMb: number;
+    wallClockMs: number;
+    network: 'none' | 'allowlist';
+    allowedDestinations: string[];
+  };
+}
+
 export interface VerifierEnvironment {
   node: string;
   platform: string;
@@ -87,6 +111,8 @@ export interface VerifierReceipt {
   policyDigest: string;
   commands: VerifierCommandResult[];
   environment: VerifierEnvironment;
+  /** How the commands were isolated (ADR-014). */
+  isolation?: VerifierIsolationRecord;
   artifacts: VerifierArtifact[];
   executedAt: string;
   signature: string;

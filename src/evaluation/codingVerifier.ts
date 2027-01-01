@@ -61,6 +61,14 @@ import {
 } from './verifierPolicy';
 
 /** The coding contract's verifier implementation identity. */
+import {
+  normalizeSandboxLimits,
+  runSandboxedCommand,
+  type VerifierIsolationProfile,
+  type VerifierSandboxBackend,
+} from './verifierSandbox';
+import type { VerifierIsolationRecord } from './verifierReceipt';
+
 export const CODING_VERIFIER_ID = 'workload-coding-verifier';
 export const CODING_VERIFIER_VERSION = '1';
 
@@ -134,6 +142,21 @@ export function buildVerifierCommandEnv(
   return out;
 }
 
+/**
+ * Resolve the execution isolation profile.
+ *
+ * The manifest declares it. `A3M_VERIFIER_REQUIRE_SANDBOX=1` forces the
+ * sandboxed profile regardless, which is the operator switch for "this
+ * repository is untrusted".
+ */
+export function resolveIsolationProfile(
+  policy: { isolation?: { profile?: VerifierIsolationProfile } | undefined }
+): VerifierIsolationProfile {
+  if (process.env.A3M_VERIFIER_REQUIRE_SANDBOX === '1') return 'sandboxed';
+  const declared = policy.isolation?.profile;
+  return declared === 'sandboxed' ? 'sandboxed' : 'trusted_local';
+}
+
 export interface CodingVerifierInput {
   taskId: string;
   /** One candidate's attempt to complete one logical task. */
@@ -168,6 +191,12 @@ export interface CodingVerifierInput {
    * policy-constrained.
    */
   isolate?: boolean;
+  /**
+   * Sandbox backend for the `sandboxed` isolation profile. When omitted, an
+   * available docker/podman backend is resolved. When none is available the
+   * verifier fails closed rather than running unsandboxed.
+   */
+  sandboxBackend?: VerifierSandboxBackend | null;
 }
 
 interface CommandExecution {
@@ -426,6 +455,7 @@ export function runCodingVerifier(input: CodingVerifierInput): VerifierReceipt {
     input.resultSha
   );
 
+  const sandboxBackend = input.sandboxBackend ?? null;
   const isolate = input.isolate !== false;
   const workDir = isolate
     ? createVerificationWorktree(input.repositoryDir, state.resultSha)
@@ -433,14 +463,45 @@ export function runCodingVerifier(input: CodingVerifierInput): VerifierReceipt {
 
   let commands: VerifierCommandResult[];
   let artifacts: VerifierArtifact[];
+  let isolationRecord: VerifierIsolationRecord | undefined;
   try {
     if (isolate) {
       linkDependencies(input.repositoryDir, workDir, policy.dependencyLinks ?? []);
     }
     const suiteArtifacts = verifySuiteDigests(workDir, policy);
     const env = buildVerifierCommandEnv();
+    const profile = resolveIsolationProfile(policy);
+    const limits = normalizeSandboxLimits(policy.isolation?.limits);
     commands = VERIFIER_COMMAND_KINDS.map((kind) => {
       const argv = policy.commands[kind];
+      if (profile === 'sandboxed') {
+        // Fail closed: no backend means no execution at all.
+        const execution = runSandboxedCommand(
+          {
+            argv: [...argv],
+            cwd: workDir,
+            env,
+            timeoutMs: input.commandTimeoutMs ?? limits.wallClockMs,
+            limits,
+          },
+          sandboxBackend
+        );
+        isolationRecord = {
+          profile,
+          backend: execution.backend,
+          image: execution.image,
+          imageDigest: execution.imageDigest,
+          limits,
+        };
+        return {
+          kind,
+          argv: [...argv],
+          command: argv.join(' '),
+          exitCode: execution.exitCode,
+          durationMs: execution.durationMs,
+        };
+      }
+      isolationRecord = { profile };
       const { exitCode, durationMs } = runCommand(
         argv,
         workDir,
@@ -497,6 +558,7 @@ export function runCodingVerifier(input: CodingVerifierInput): VerifierReceipt {
     },
     verifier: { id: policy.verifier.id, version: policy.verifier.version },
     policyDigest: policy.digest,
+    isolation: isolationRecord,
     commands,
     environment,
     artifacts,

@@ -104,12 +104,14 @@ export class PheromoneField {
    * touch pheromone at all (see EcosystemRouter.recordSuccess).
    */
   record(provider: string, success: boolean, magnitude = 1): void {
+    // Evaporate every trail exactly once, including the successful provider.
+    // Decaying the winner a second time here silently erased more of its own
+    // trail than every other provider lost, which made the field drift.
     for (const [p, t] of this.tau) {
       this.tau.set(p, (1 - this.rho) * t);
     }
     if (success) {
-      const decayed = (1 - this.rho) * (this.tau.get(provider) ?? 0);
-      this.tau.set(provider, decayed + this.delta * magnitude);
+      this.tau.set(provider, (this.tau.get(provider) ?? 0) + this.delta * magnitude);
     }
   }
 

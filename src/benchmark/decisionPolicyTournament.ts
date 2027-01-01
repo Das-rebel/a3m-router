@@ -34,7 +34,6 @@ import {
   type DecisionPolicy,
   type DecisionPolicyDescriptor,
 } from '../routing/decisionPolicy';
-import { splitTournamentHoldout } from './modelTournament';
 import {
   defaultTaskGroupKey,
   splitGroupedHoldout,

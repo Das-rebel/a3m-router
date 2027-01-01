@@ -22,6 +22,7 @@ import {
   deriveUtilityWeights,
   mean,
   quantile,
+  riskSeverityForClass,
   utility,
   utilityScales,
   type UtilityWeights,
@@ -88,6 +89,8 @@ interface DrawContext {
   priorLatencyMs: number;
   scales: { costUsd: number; latencyMs: number };
   weights: UtilityWeights;
+  /** The task's risk class, used for the task-level risk severity. */
+  riskClass?: string;
 }
 
 function drawUtility(d: DrawContext): { u: number; cost: number; latency: number; success: number } {
@@ -99,8 +102,14 @@ function drawUtility(d: DrawContext): { u: number; cost: number; latency: number
   const cost = Number.isFinite(sampledCost)
     ? sampledCost
     : projectedCostUsd(d.candidate, d.inputTokens, d.outputTokens);
-  const risk = 1 - transport;
-  const u = utility({ quality, transport, costUsd: cost, latencyMs: latency, risk }, d.weights, d.scales);
+  // Transport is charged exactly once, inside utility(). The risk term is the
+  // TASK's risk severity, never `1 - transport`.
+  const riskSeverity = riskSeverityForClass(d.riskClass);
+  const u = utility(
+    { quality, transport, costUsd: cost, latencyMs: latency, riskSeverity },
+    d.weights,
+    d.scales
+  );
   return { u, cost, latency, success: quality * transport };
 }
 
@@ -135,6 +144,7 @@ export function runMonteCarlo(
       priorLatencyMs,
       scales,
       weights,
+      riskClass: ctx.riskClass,
     };
     const acc = { u: [] as number[], cost: [] as number[], latency: [] as number[], success: [] as number[] };
     for (let s = 0; s < samples; s++) {
