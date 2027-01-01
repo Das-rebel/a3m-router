@@ -964,6 +964,201 @@ export function createStageAwarePolicy(
 }
 
 // ============================================================
+// Policy 7: coding-agent stage controller (shadow-only)
+// ============================================================
+
+export interface StageControllerPolicyOptions {
+  /** Minimum success probability for any candidate in plan/act/repair/verify (default 0). */
+  minSuccessProbability?: number;
+  /** Minimum success probability for the observe stage (default 0). */
+  observeMinSuccessProbability?: number;
+  /** Max parallel calls for the topology (default 3). */
+  maxParallelCalls?: number;
+}
+
+/**
+ * Stage-aware controller for coding-agent workflows (ADR-012).
+ *
+ * It routes using the coding-agent stage:
+ *
+ *   - `plan`    : quality first — highest estimated verified-success probability
+ *                  (ties: lower cost per verified completion).
+ *   - `act`     : cost first — lowest full-workflow cost per estimated verified
+ *                  completion (including cached-context re-read on a switch).
+ *   - `observe` : cheapest request among candidates above `observeMinSuccessProbability`
+ *                  (observation turns are low risk).
+ *   - `repair`  : quality first — highest success estimate, then cost.
+ *   - `verify`  : independent check — prefers a candidate different from the
+ *                  previous session model (cross-model verification), then the
+ *                  highest success estimate.
+ *   - `unknown` : same objective as `act` (cost per verified completion).
+ *
+ * The execution topology for the chosen candidate is proposed by
+ * `decideExecutionTopology` (repair/verify with fallbacks → sequential
+ * fallback; ensemble only when benefit and budget justify it).
+ *
+ * Shadow-only: it never influences production routing.
+ */
+export function createStageControllerPolicy(
+  options: StageControllerPolicyOptions = {}
+): DecisionPolicy {
+  const config = {
+    id: 'stage_controller',
+    version: '1',
+    shadowOnly: true,
+    minSuccessProbability: options.minSuccessProbability ?? 0,
+    observeMinSuccessProbability: options.observeMinSuccessProbability ?? 0,
+    maxParallelCalls: options.maxParallelCalls ?? 3,
+  };
+  const configHash = decisionPolicyConfigHash(config);
+
+  return {
+    id: config.id,
+    version: config.version,
+    shadowOnly: config.shadowOnly,
+    description:
+      'Shadow-only coding-agent stage controller: routes by plan/act/observe/repair/verify state and proposes the execution topology.',
+    configHash,
+    decide(input, context) {
+      const startedAt = Date.now();
+      const out = baseOutput(
+        { id: config.id, version: config.version, configHash, shadowOnly: config.shadowOnly },
+        context,
+        startedAt
+      );
+      if (context.eligibleCandidates.length === 0) {
+        out.reasonCodes = ['no_eligible_candidate'];
+        out.reasoning = 'No candidate satisfies the shared eligibility constraints.';
+        return finalize(out, input, context, startedAt);
+      }
+
+      const stage = input.session?.stage ?? 'unknown';
+      const prev = input.session?.previousCandidateId ?? null;
+      const cachedTokens = input.session?.cachedContextTokens ?? 0;
+      const estimates = input.successEstimates ?? {};
+      const minProb =
+        stage === 'observe' ? config.observeMinSuccessProbability : config.minSuccessProbability;
+
+      const scored = context.eligibleCandidates
+        .map((c) => {
+          const est =
+            typeof estimates[c.candidateId] === 'number' &&
+            Number.isFinite(estimates[c.candidateId]) &&
+            (estimates[c.candidateId] as number) >= minProb
+              ? (estimates[c.candidateId] as number)
+              : null;
+          if (est === null || est <= 0) return null;
+          const economics = estimateSessionEconomics({
+            candidateId: c.candidateId,
+            price:
+              c.pricingKnown && c.costPerMillionUsd
+                ? {
+                    inputUsdPerMillion: c.costPerMillionUsd.input,
+                    outputUsdPerMillion: c.costPerMillionUsd.output,
+                  }
+                : null,
+            promptTokens: input.constraints?.estimatedPromptTokens ?? null,
+            completionTokens: input.constraints?.estimatedCompletionTokens ?? null,
+            reasoningTokens: input.costAssumptions?.reasoningTokens ?? null,
+            cachedContextTokens: cachedTokens,
+            cacheReadMultiplier: input.costAssumptions?.cacheReadMultiplier ?? null,
+            expectedRetries: input.costAssumptions?.expectedRetries ?? null,
+            expectedRepairAttempts: input.costAssumptions?.expectedRepairAttempts ?? null,
+            previousCandidateId: prev,
+          });
+          const costPerVerified = costPerVerifiedCompletionUsd(economics, est);
+          if (costPerVerified === null) return null;
+          return {
+            candidateId: c.candidateId,
+            estimate: est,
+            economics,
+            requestCost: economics.requestCostUsd as number,
+            costPerVerified,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (scored.length === 0) {
+        out.reasonCodes = ['no_cost_or_success_estimate'];
+        out.reasoning =
+          'No eligible candidate has both a known cost estimate and an estimated verified-success probability.';
+        out.fellBackToLegacy = true;
+        return finalize(out, input, context, startedAt);
+      }
+
+      const byQuality = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
+        b.estimate - a.estimate ||
+        a.costPerVerified - b.costPerVerified ||
+        a.candidateId.localeCompare(b.candidateId);
+      const byCost = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
+        a.costPerVerified - b.costPerVerified ||
+        b.estimate - a.estimate ||
+        a.candidateId.localeCompare(b.candidateId);
+      const byCheapestRequest = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
+        a.requestCost - b.requestCost ||
+        b.estimate - a.estimate ||
+        a.candidateId.localeCompare(b.candidateId);
+
+      let objective = 'cost_per_verified_completion';
+      let pool = scored;
+      let comparator = byCost;
+
+      if (stage === 'plan' || stage === 'repair') {
+        objective = 'highest_verified_success_estimate';
+        comparator = byQuality;
+      } else if (stage === 'observe') {
+        objective = 'cheapest_request_above_floor';
+        comparator = byCheapestRequest;
+      } else if (stage === 'verify') {
+        objective = 'independent_cross_model_verification';
+        const different = scored.filter((x) => x.candidateId !== prev);
+        if (different.length > 0) {
+          pool = different;
+          comparator = byQuality;
+        } else {
+          comparator = byQuality;
+          objective = 'highest_verified_success_estimate_no_alternative_model';
+        }
+      }
+
+      const ranked = [...pool].sort(comparator);
+      const best = ranked[0];
+      const rest = scored
+        .filter((x) => x.candidateId !== best.candidateId)
+        .sort(comparator)
+        .map((x) => x.candidateId);
+
+      out.selectedCandidateId = best.candidateId;
+      out.rankedCandidateIds = [best.candidateId, ...rest];
+      out.reasonCodes = ['stage_controller', `stage:${stage}`, `objective:${objective}`];
+      out.reasoning =
+        `Stage controller (${stage}) selected ${best.candidateId}: objective ${objective}; ` +
+        `estimated success ${best.estimate.toFixed(4)}, request cost ` +
+        `${best.requestCost.toFixed(6)} USD, full workflow cost ` +
+        `${(best.economics.totalWorkflowCostUsd ?? 0).toFixed(6)} USD = ` +
+        `${best.costPerVerified.toFixed(6)} USD per verified completion.`;
+      out.estimatedCostUsd = best.requestCost;
+      out.estimatedCostKnown = true;
+      out.estimatedSuccessProbability = best.estimate;
+      out.evidenceIds = [];
+      out.fellBackToLegacy = false;
+      out.executionTopology = decideExecutionTopology({
+        selectedCandidateId: best.candidateId,
+        fallbackCandidateIds: out.rankedCandidateIds.filter((id) => id !== best.candidateId),
+        viableCandidateCount: scored.length,
+        riskClass: input.taskSignature?.riskClass ?? null,
+        stage: (input.session?.stage ?? null) as CodingStage | null,
+        remainingBudgetUsd: input.constraints?.maxCostPerRequestUsd ?? null,
+        estimatedCallCostUsd: best.requestCost,
+        expectedEnsembleBenefit: input.expectedEnsembleBenefit ?? null,
+        maxParallelCalls: input.maxParallelCalls ?? config.maxParallelCalls,
+      });
+      return finalize(out, input, context, startedAt);
+    },
+  };
+}
+
+// ============================================================
 // Registry
 // ============================================================
 
@@ -1037,6 +1232,7 @@ export function createDefaultDecisionPolicyRegistry(
     randomSeed?: number;
     queryNeighbour?: QueryNeighbourPolicyOptions;
     stageAware?: StageAwarePolicyOptions;
+    stageController?: StageControllerPolicyOptions;
   } = {}
 ): DecisionPolicyRegistry {
   return new DecisionPolicyRegistry()
@@ -1049,5 +1245,6 @@ export function createDefaultDecisionPolicyRegistry(
     .register(createCheapestEligiblePolicy())
     .register(createRandomEligiblePolicy(options.randomSeed ?? 1337))
     .register(createQueryNeighbourPolicy(options.queryNeighbour))
-    .register(createStageAwarePolicy(options.stageAware));
+    .register(createStageAwarePolicy(options.stageAware))
+    .register(createStageControllerPolicy(options.stageController));
 }

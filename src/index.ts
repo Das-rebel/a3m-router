@@ -572,6 +572,7 @@ export {
   observationsFromWorkloadEvidence,
   estimateTaskSuccess,
   estimateCandidateSuccess,
+  successEstimatesFromWorkloadEvidence,
 } from './learning/taskSuccessEstimator';
 export type {
   TaskSuccessObservation,
@@ -579,6 +580,7 @@ export type {
   TaskSuccessEstimate,
   TaskSuccessEstimatorOptions,
   TaskSuccessEvidenceExtraction,
+  WorkloadSuccessEstimates,
 } from './learning/taskSuccessEstimator';
 
 export {

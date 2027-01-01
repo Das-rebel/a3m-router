@@ -519,6 +519,124 @@ describe('stage-aware policy (shadow-only, cost per verified completion)', () =>
   });
 });
 
+describe('coding-agent stage controller policy (shadow-only)', () => {
+  it('is shadow-only', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    expect(registry.get('stage_controller')!.shadowOnly).toBe(true);
+  });
+
+  function stageInput(stage: 'plan' | 'act' | 'observe' | 'repair' | 'verify' | 'unknown', opts: Partial<DecisionInput> = {}) {
+    return input({
+      constraints: { estimatedPromptTokens: 1000, estimatedCompletionTokens: 500 },
+      successEstimates: { 'acme/coder@1': 0.9, 'acme/cheap@1': 0.6 },
+      session: { stage },
+      ...opts,
+    });
+  }
+
+  it('plan and repair prioritise the highest verified-success estimate', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const plan = registry.decide('stage_controller', stageInput('plan'));
+    expect(plan.selectedCandidateId).toBe('acme/coder@1');
+    expect(plan.executionTopology!.topology).toBe('single');
+    expect(plan.reasonCodes).toContain('stage:plan');
+    expect(plan.reasonCodes).toContain('objective:highest_verified_success_estimate');
+
+    const repair = registry.decide('stage_controller', stageInput('repair'));
+    expect(repair.selectedCandidateId).toBe('acme/coder@1');
+    expect(repair.executionTopology!.topology).toBe('sequential_fallback');
+    expect(repair.reasonCodes).toContain('objective:highest_verified_success_estimate');
+  });
+
+  it('act and unknown minimise full-workflow cost per verified completion', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const act = registry.decide('stage_controller', stageInput('act'));
+    // coder: 0.002/0.9=0.00222 ; cheap: 0.0002/0.6=0.000333 -> cheap
+    expect(act.selectedCandidateId).toBe('acme/cheap@1');
+    expect(act.reasonCodes).toContain('objective:cost_per_verified_completion');
+    const unknown = registry.decide('stage_controller', stageInput('unknown'));
+    expect(unknown.selectedCandidateId).toBe('acme/cheap@1');
+  });
+
+  it('observe picks the cheapest request above the observe floor', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const observe = registry.decide('stage_controller', stageInput('observe'));
+    expect(observe.selectedCandidateId).toBe('acme/cheap@1');
+    expect(observe.reasonCodes).toContain('objective:cheapest_request_above_floor');
+  });
+
+  it('verify prefers a different model than the previous session model', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    // previous was the highest-quality coder; verify should prefer cheap (different model)
+    const verify = registry.decide(
+      'stage_controller',
+      stageInput('verify', { session: { stage: 'verify', previousCandidateId: 'acme/coder@1' } })
+    );
+    expect(verify.selectedCandidateId).toBe('acme/cheap@1');
+    expect(verify.reasonCodes).toContain('objective:independent_cross_model_verification');
+    expect(verify.executionTopology!.topology).toBe('sequential_fallback');
+
+    // If there is no alternative model, it falls back to the highest quality one
+    const noAlt = registry.decide(
+      'stage_controller',
+      stageInput('verify', {
+        constraints: {
+          estimatedPromptTokens: 1000,
+          estimatedCompletionTokens: 500,
+          allowedCandidates: ['acme/coder@1'],
+        },
+        session: { stage: 'verify', previousCandidateId: 'acme/coder@1' },
+      })
+    );
+    expect(noAlt.selectedCandidateId).toBe('acme/coder@1');
+    expect(noAlt.reasonCodes).toContain(
+      'objective:highest_verified_success_estimate_no_alternative_model'
+    );
+  });
+
+  it('backs off when no candidate has a success estimate or a cost estimate', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const noEstimates = registry.decide(
+      'stage_controller',
+      input({ constraints: { estimatedPromptTokens: 1000, estimatedCompletionTokens: 500 } })
+    );
+    expect(noEstimates.selectedCandidateId).toBeNull();
+    expect(noEstimates.reasonCodes).toContain('no_cost_or_success_estimate');
+    expect(noEstimates.fellBackToLegacy).toBe(true);
+
+    const noTokens = registry.decide(
+      'stage_controller',
+      input({ constraints: {}, successEstimates: { 'acme/coder@1': 0.9 } })
+    );
+    expect(noTokens.selectedCandidateId).toBeNull();
+    expect(noTokens.fellBackToLegacy).toBe(true);
+  });
+
+  it('never selects a candidate outside the shared eligible set', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const out = registry.decide(
+      'stage_controller',
+      stageInput('plan', {
+        constraints: {
+          estimatedPromptTokens: 1000,
+          estimatedCompletionTokens: 500,
+          allowedCandidates: ['acme/cheap@1'],
+        },
+      })
+    );
+    expect(out.selectedCandidateId).toBe('acme/cheap@1');
+  });
+
+  it('respects the minSuccessProbability option', () => {
+    const registry = createDefaultDecisionPolicyRegistry({
+      stageController: { minSuccessProbability: 0.8 },
+    });
+    const out = registry.decide('stage_controller', stageInput('act'));
+    // cheap (0.6) is excluded by the 0.8 floor, so coder is selected
+    expect(out.selectedCandidateId).toBe('acme/coder@1');
+  });
+});
+
 describe('DecisionPolicyRegistry', () => {
   it('registers the four built-in policies', () => {
     const registry = createDefaultDecisionPolicyRegistry();
@@ -530,6 +648,7 @@ describe('DecisionPolicyRegistry', () => {
       'query_neighbour',
       'random_eligible',
       'stage_aware',
+      'stage_controller',
     ]);
     for (const d of registry.list()) {
       expect(d.version).toBeTruthy();

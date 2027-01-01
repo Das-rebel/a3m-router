@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added (coding-agent stage controller and success-estimate bridge, ADR-011/ADR-012)
+- `DecisionPolicy` `stage_controller` (shadow-only): routes by coding-agent stage —
+  `plan`/`repair` choose the highest estimated verified-success probability,
+  `act`/`unknown` minimise full-workflow cost per estimated verified completion,
+  `observe` picks the cheapest request above a floor, `verify` prefers a candidate
+  different from the previous session model (independent cross-model verification);
+  proposes the execution topology per stage.
+- `successEstimatesFromWorkloadEvidence(records, {receiptSecret, candidates?,
+  taskFamily?, priorWeight?})` bridges authenticated workload evidence to
+  `DecisionInput.successEstimates`: validates receipts, drops unverified/partial
+  outcomes, rejects forged receipts, returns the conservative 90% lower bound per
+  candidate (null for candidates with only a broad prior or no evidence).
+- Registry now has 7 policies (`legacy_heuristic` is still the only non-shadow one).
+- Tests: `tests/routing/decisionPolicy.test.ts` (stage controller cases),
+  `tests/learning/taskSuccessEstimator.test.ts` (bridge cases); docs updated.
+
 ### Added (session and cache economics, ADR-011 P1)
 - `src/routing/sessionEconomics.ts`: `estimateSessionEconomics()` estimates the full
   workflow cost of one candidate for one request: prompt tokens, completion + reasoning

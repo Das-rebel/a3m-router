@@ -8,6 +8,7 @@ import {
   estimateCandidateSuccess,
   estimateTaskSuccess,
   observationsFromWorkloadEvidence,
+  successEstimatesFromWorkloadEvidence,
   type TaskSuccessObservation,
 } from '../../src/learning/taskSuccessEstimator';
 import {
@@ -218,5 +219,60 @@ describe('estimateTaskSuccess (hierarchical shrinkage)', () => {
     expect(e.evidenceLevel).toBe('exact');
     const unknown = estimateCandidateSuccess(observations, 'acme/zzz@1');
     expect(unknown.evidenceLevel).toBe('broad_prior');
+  });
+});
+
+
+describe('successEstimatesFromWorkloadEvidence', () => {
+  it('returns conservative lower-bound estimates per candidate from authenticated evidence', () => {
+    const records = [
+      ...Array.from({ length: 8 }, (_, i) =>
+        makeEvidenceRecord({ recordId: `a-s${i}`, taskId: `ta${i}`, provider: 'acme', model: 'a', modelVersion: '1' })
+      ),
+      ...Array.from({ length: 2 }, (_, i) =>
+        makeEvidenceRecord({ recordId: `a-f${i}`, taskId: `taf${i}`, provider: 'acme', model: 'a', modelVersion: '1', exitCodes: { test: 1 } })
+      ),
+      ...Array.from({ length: 2 }, (_, i) =>
+        makeEvidenceRecord({ recordId: `b-s${i}`, taskId: `tb${i}`, provider: 'acme', model: 'b', modelVersion: '1' })
+      ),
+      ...Array.from({ length: 8 }, (_, i) =>
+        makeEvidenceRecord({ recordId: `b-f${i}`, taskId: `tbf${i}`, provider: 'acme', model: 'b', modelVersion: '1', exitCodes: { test: 1 } })
+      ),
+    ];
+    const res = successEstimatesFromWorkloadEvidence(records, {
+      receiptSecret: TEST_SECRET,
+      candidates: ['acme/a@1', 'acme/b@1', 'acme/unobserved@1'],
+    });
+    expect(res.rejected).toEqual([]);
+    expect(res.unverified).toBe(0);
+    expect(res.estimates['acme/a@1']).not.toBeNull();
+    expect(res.estimates['acme/b@1']).not.toBeNull();
+    expect(res.estimates['acme/a@1']!).toBeGreaterThan(res.estimates['acme/b@1']!);
+    // Lower bound (conservative), not the point estimate
+    const detailA = res.details.find((d) => d.candidateId === 'acme/a@1')!;
+    expect(res.estimates['acme/a@1']).toBe(detailA.lowerBound);
+    expect(res.estimates['acme/a@1']!).toBeLessThan(detailA.point!);
+    // A candidate with no evidence only gets a broad prior and is reported as null
+    const unobserved = res.details.find((d) => d.candidateId === 'acme/unobserved@1')!;
+    expect(unobserved.evidenceLevel).toBe('broad_prior');
+    expect(res.estimates['acme/unobserved@1']).toBeNull();
+  });
+
+  it('excludes unverified outcomes and forged receipts from the estimates', () => {
+    const unverified = makeUnverifiedRecord('u1', 't1', 'acme', 'a', '1');
+    const forged = makeEvidenceRecord({
+      recordId: 'forged',
+      taskId: 't2',
+      provider: 'acme',
+      model: 'a',
+      modelVersion: '1',
+      secret: 'wrong-secret',
+    });
+    const res = successEstimatesFromWorkloadEvidence([unverified, forged], {
+      receiptSecret: TEST_SECRET,
+    });
+    expect(res.unverified).toBe(1);
+    expect(res.rejected).toHaveLength(1);
+    expect(res.estimates).toEqual({});
   });
 });

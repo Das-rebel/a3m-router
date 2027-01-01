@@ -357,3 +357,51 @@ export function estimateCandidateSuccess(
     }
   );
 }
+
+export interface WorkloadSuccessEstimates {
+  /**
+   * Estimated verified-success probability per candidate. Uses the 90% lower
+   * bound from the hierarchical estimator (conservative), or null when the
+   * candidate has no evidence at all.
+   */
+  estimates: Record<string, number | null>;
+  /** Full estimates, including evidence level and counts. */
+  details: TaskSuccessEstimate[];
+  rejected: { recordId: string; reasons: string[] }[];
+  unverified: number;
+}
+
+/**
+ * Derive per-candidate success estimates directly from authenticated workload
+ * evidence records: validates each record (signed verifier receipt), drops
+ * unverified outcomes, estimates hierarchical task success, and returns a
+ * DecisionInput-compatible `successEstimates` map.
+ */
+export function successEstimatesFromWorkloadEvidence(
+  records: WorkloadEvidenceRecord[],
+  options: {
+    receiptSecret: string;
+    candidates?: string[];
+    taskFamily?: string;
+    priorWeight?: number;
+  }
+): WorkloadSuccessEstimates {
+  const { observations, rejected, unverified } = observationsFromWorkloadEvidence(records, {
+    receiptSecret: options.receiptSecret,
+    taskFamily: options.taskFamily,
+  });
+  const details = estimateTaskSuccess(observations, {
+    candidates: options.candidates,
+    taskFamily: options.taskFamily,
+    priorWeight: options.priorWeight,
+  });
+  const estimates: Record<string, number | null> = {};
+  for (const d of details) {
+    // A broad prior is not evidence about this candidate; only exact or
+    // candidate-level evidence yields a usable probability.
+    const usable =
+      d.evidenceLevel === 'exact' || d.evidenceLevel === 'candidate' ? d.lowerBound : null;
+    estimates[d.candidateId] = usable;
+  }
+  return { estimates, details, rejected, unverified };
+}

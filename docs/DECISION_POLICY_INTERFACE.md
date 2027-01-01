@@ -75,6 +75,8 @@ export interface DecisionPolicy {
 | `cheapest_eligible` | yes | Lowest known estimated request cost among eligible candidates. If no eligible candidate has a known price estimate, returns no selection (`no_known_price_estimate`) — it never treats an unknown price as free. |
 | `random_eligible` | yes | Deterministic seeded pick (hash of seed + requestId + prompt) among eligible candidates. |
 | `query_neighbour` | yes | RouterEval-style challenger (ADR-012): top-k most similar historical tasks by privacy-safe signature terms, similarity-weighted verified-success rate. Backs off when there are no neighbour tasks. |
+| `stage_aware` | yes | Lowest full-workflow cost per estimated verified completion (with cached-context re-read cost), plus an execution topology proposal. |
+| `stage_controller` | yes | Routes by coding-agent stage: `plan`/`repair` → highest success estimate, `act`/`unknown` → lowest cost per verified completion, `observe` → cheapest request above a floor, `verify` → independent cross-model check (prefers a candidate different from the previous model); proposes the topology per stage. |
 
 `createDefaultDecisionPolicyRegistry(options)` registers all five. Pass an injected
 `legacySelector` for tests, or call `createLegacyHeuristicPolicy()` directly.
@@ -262,6 +264,37 @@ workflow cost per estimated verified completion, including cached-context re-rea
 on a model switch. `DecisionInput.costAssumptions` carries optional
 `reasoningTokens`, `cacheReadMultiplier`, `expectedRetries` and
 `expectedRepairAttempts`.
+
+## Connecting authenticated workload evidence to decision inputs
+
+`successEstimatesFromWorkloadEvidence(records, { receiptSecret, candidates?, taskFamily?, priorWeight? })`
+in `src/learning/taskSuccessEstimator.ts` is the bridge from authenticated workload
+evidence to `DecisionInput.successEstimates`:
+
+- validates each record against its contract and signed verifier receipt;
+- drops `unverified`/`partial` outcomes and rejects forged receipts;
+- estimates hierarchical verified-success probability;
+- returns the conservative **90% lower bound** per candidate as `estimates`
+  (`null` when the candidate only has a broad prior or no evidence at all),
+  plus `details`, `rejected` and `unverified` counts.
+
+## Stage controller (ADR-012)
+
+`stage_controller` is a shadow-only `DecisionPolicy` that routes by the coding-agent
+stage carried in `DecisionInput.session.stage`:
+
+| Stage | Objective | Topology |
+|---|---|---|
+| `plan` | highest estimated verified-success probability (tie: lower cost) | single (unless risk is high) |
+| `act` | lowest full-workflow cost per estimated verified completion | single |
+| `observe` | cheapest request among candidates above `observeMinSuccessProbability` | single |
+| `repair` | highest estimated verified-success probability | sequential fallback |
+| `verify` | cross-model check: prefers a candidate different from `session.previousCandidateId`, then highest success estimate | sequential fallback |
+| `unknown` | lowest full-workflow cost per estimated verified completion | single |
+
+`options`: `minSuccessProbability` (default 0), `observeMinSuccessProbability` (default 0),
+`maxParallelCalls` (default 3). The chosen topology is always decided by
+`decideExecutionTopology`.
 
 ## Relationship to production
 
