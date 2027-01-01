@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added (evidence calibration on chronological holdouts, ADR-011)
+- `src/learning/evidenceCalibration.ts`:
+  - `calibrateEvidence(observations)` splits by time (earliest = calibration,
+    latest = holdout), fits a linear confidence recalibration by minimising Brier
+    score on the calibration period, builds an empirical retrieval-relevance table
+    over similarity bins (weak matches get less than full weight), and reports
+    Brier / log loss / ECE before and after calibration on the holdout.
+  - `applyEvidenceCalibration(model, predicted, {similarity, ageMs})` returns the
+    calibrated probability plus retrieval and freshness weights; unknown similarity
+    yields retrieval weight 0.
+  - `retrievalRelevanceWeight()` (0 at/below 0.1, 1 at/above 0.6, linear between)
+    and `freshnessWeight()` (exponential half-life, default 30 days).
+  - `tests/learning/evidenceCalibration.test.ts` (20 tests).
+
 ### Added (execution topology and stage-aware policy, ADR-012)
 - `src/routing/executionTopology.ts`: `decideExecutionTopology()` returns a
   deterministic `ExecutionTopologyDecision` — `single`, `sequential_fallback` or

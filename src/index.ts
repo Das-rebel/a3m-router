@@ -533,6 +533,22 @@ export {
   exportLearningProjectionState,
   restoreLearningProjectionState,
 } from './learning/authenticatedOutcomeLearning';
+
+export {
+  EVIDENCE_CALIBRATION_SCHEMA_VERSION,
+  EVIDENCE_CALIBRATION_DEFAULTS,
+  retrievalRelevanceWeight,
+  freshnessWeight,
+  calibrateEvidence,
+  applyEvidenceCalibration,
+} from './learning/evidenceCalibration';
+export type {
+  CalibrationObservation,
+  SimilarityBin,
+  EvidenceCalibrationModel,
+  EvidenceCalibrationOptions,
+  AppliedEvidenceCalibration,
+} from './learning/evidenceCalibration';
 export type {
   AuthenticatedOutcomeLearningOptions,
   RejectedEvidence,

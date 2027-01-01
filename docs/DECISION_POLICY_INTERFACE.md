@@ -210,6 +210,32 @@ The `stage_aware` policy (shadow-only) is the first consumer:
    re-reading cached context on the new model when the session switches models;
 3. it proposes an execution topology from the stage, risk and budget.
 
+## Evidence calibration on chronological holdouts (ADR-011)
+
+`src/learning/evidenceCalibration.ts` calibrates confidence, retrieval relevance,
+freshness and uncertainty on a **chronological** holdout:
+
+- `calibrateEvidence(observations, options)` sorts observations by timestamp,
+  uses the earliest `calibrationFraction` (default 0.5) to fit and the later
+  observations as the holdout (no future data leaks into the fit). It returns a
+  `EvidenceCalibrationModel` with:
+  - a linear confidence recalibration `p' = clamp(a*p + b, 0, 1)` fitted by
+    minimising Brier score on the calibration period (identity + `degenerate: true`
+    when the calibration period has only one outcome class);
+  - an empirical retrieval-relevance table over similarity bins (calibration-period
+    observations only), with weights `0` at/below `minSimilarity` (0.1), `1` at/above
+    `fullWeightSimilarity` (0.6), linear in between — weak matches never get
+    full weight;
+  - freshness: `halfLifeMs` (30 days) and the count of stale observations relative
+    to the newest observation;
+  - metrics before and after calibration on the holdout: Brier, log loss and
+    expected calibration error (reusing `src/evaluation/calibration.ts`).
+- `applyEvidenceCalibration(model, predicted, { similarity, ageMs })` returns
+  `calibratedProbability`, `retrievalWeight`, `freshnessWeight` and
+  `combinedWeight = retrievalWeight * freshnessWeight`. Unknown similarity gives a
+  retrieval weight of 0, never full strength.
+- `freshnessWeight(ageMs, halfLifeMs)` = `0.5 ^ (age / halfLifeMs)`.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.
