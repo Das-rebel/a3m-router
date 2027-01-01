@@ -35,6 +35,11 @@ import {
   type MemoryChallengerDecision,
 } from '../learning/memoryChallenger';
 import { canonicalJson } from '../evaluation/verifierReceipt';
+import {
+  selectWithQueryNeighbours,
+  type QueryNeighbourTask,
+} from '../learning/queryNeighbourChallenger';
+import { signatureTerms } from '../learning/retrieval';
 
 export const DECISION_POLICY_SCHEMA_VERSION = 'decision-policy-v1';
 
@@ -86,6 +91,8 @@ export interface DecisionInput {
   constraints?: DecisionConstraints;
   taskSignature?: TaskSignature;
   episodes?: Episode[];
+  /** Privacy-safe historical terms + outcomes for the query-neighbour challenger. */
+  neighbourTasks?: QueryNeighbourTask[];
   session?: DecisionSessionContext;
   nowMs?: number;
   budgetMultiplier?: number;
@@ -126,6 +133,13 @@ export interface DecisionOutput {
   fellBackToLegacy: boolean;
   eligibility: DecisionEligibility[];
   latencyMs: number;
+  /**
+   * Raw RouteDecision produced by the legacy heuristic (set only by the
+   * `legacy_heuristic` policy). Lets routeQuery() return the exact legacy
+   * decision (features, diagnostics, confidence, cost, ...) without scoring
+   * twice.
+   */
+  legacyDecision?: RouteDecision;
 }
 
 export interface DecisionPolicy {
@@ -366,6 +380,7 @@ export function createLegacyHeuristicPolicy(
           : null;
       out.evidenceIds = [];
       out.estimatedSuccessProbability = null;
+      out.legacyDecision = decision;
       return finalize(out, input, context, startedAt);
     },
   };
@@ -619,6 +634,123 @@ export function createRandomEligiblePolicy(seed = 1337): DecisionPolicy {
 }
 
 // ============================================================
+// Policy 5: query-neighbour challenger (RouterEval-style, shadow-only)
+// ============================================================
+
+export interface QueryNeighbourPolicyOptions {
+  k?: number;
+  minSimilarity?: number;
+  minWeight?: number;
+}
+
+/**
+ * Shadow-only challenger based on A3M's RouterEval submission: retrieve the
+ * k most similar historical tasks by privacy-safe signature terms and pick the
+ * candidate with the best similarity-weighted verified-success rate.
+ *
+ * It never influences production routing.
+ */
+export function createQueryNeighbourPolicy(
+  options: QueryNeighbourPolicyOptions = {}
+): DecisionPolicy {
+  const config = {
+    id: 'query_neighbour',
+    version: '1',
+    shadowOnly: true,
+    k: options.k ?? 5,
+    minSimilarity: options.minSimilarity ?? 0.1,
+    minWeight: options.minWeight ?? 0.25,
+  };
+  const configHash = decisionPolicyConfigHash(config);
+
+  return {
+    id: config.id,
+    version: config.version,
+    shadowOnly: config.shadowOnly,
+    description:
+      'Shadow-only RouterEval-style query-neighbour challenger (similarity-weighted verified outcomes).',
+    configHash,
+    decide(input, context) {
+      const startedAt = Date.now();
+      const out = baseOutput(
+        { id: config.id, version: config.version, configHash, shadowOnly: config.shadowOnly },
+        context,
+        startedAt
+      );
+      if (context.eligibleCandidates.length === 0) {
+        out.reasonCodes = ['no_eligible_candidate'];
+        out.reasoning = 'No candidate satisfies the shared eligibility constraints.';
+        return finalize(out, input, context, startedAt);
+      }
+      if (!input.taskSignature) {
+        out.reasonCodes = ['no_task_signature'];
+        out.reasoning = 'No task signature supplied; query-neighbour challenger cannot search.';
+        out.fellBackToLegacy = true;
+        return finalize(out, input, context, startedAt);
+      }
+      if (!input.neighbourTasks || input.neighbourTasks.length === 0) {
+        out.reasonCodes = ['no_neighbour_evidence'];
+        out.reasoning = 'No historical neighbour tasks supplied; query-neighbour challenger backs off.';
+        out.fellBackToLegacy = true;
+        return finalize(out, input, context, startedAt);
+      }
+
+      const terms = signatureTerms(input.taskSignature);
+      const result = selectWithQueryNeighbours({
+        terms,
+        candidateIds: context.eligibleCandidateIds,
+        tasks: input.neighbourTasks,
+        options: {
+          k: config.k,
+          minSimilarity: config.minSimilarity,
+          minWeight: config.minWeight,
+        },
+      });
+
+      const selected =
+        result.selectedCandidateId &&
+        context.eligibleCandidateIds.includes(result.selectedCandidateId)
+          ? result.selectedCandidateId
+          : null;
+      const selectedScore = selected
+        ? result.scores.find((sc) => sc.candidateId === selected)
+        : undefined;
+
+      out.selectedCandidateId = selected;
+      out.rankedCandidateIds = [
+        ...result.scores
+          .filter((sc) => sc.estimate != null)
+          .sort(
+            (a, b) =>
+              (b.estimate ?? -1) - (a.estimate ?? -1) ||
+              b.weightedTotal - a.weightedTotal ||
+              a.candidateId.localeCompare(b.candidateId)
+          )
+          .map((sc) => sc.candidateId),
+        ...context.eligibleCandidateIds,
+      ].filter((v, i, arr) => arr.indexOf(v) === i);
+      out.reasonCodes = selected
+        ? ['query_neighbour', `neighbours:${result.neighbours.length}`]
+        : ['query_neighbour', 'neighbour_backoff'];
+      out.reasoning = selected
+        ? `Query-neighbour challenger: ${result.reason}`
+        : `Query-neighbour challenger backed off: ${result.reason}`;
+      out.estimatedCostUsd = selected
+        ? context.estimatedCostUsdByCandidate[selected] ?? null
+        : null;
+      out.estimatedCostKnown = out.estimatedCostUsd != null;
+      out.estimatedSuccessProbability =
+        selectedScore?.estimate != null
+          ? Math.max(0, Math.min(1, selectedScore.estimate))
+          : null;
+      out.evidenceIds = result.neighbours.map((n) => n.taskId);
+      out.fellBackToLegacy = selected === null;
+      return finalize(out, input, context, startedAt);
+    },
+  };
+}
+
+// ============================================================
 // Registry
 // ============================================================
 
@@ -690,6 +822,7 @@ export function createDefaultDecisionPolicyRegistry(
     legacySelector?: LegacyHeuristicPolicyOptions['selector'];
     memoryConstraints?: ChallengerConstraints;
     randomSeed?: number;
+    queryNeighbour?: QueryNeighbourPolicyOptions;
   } = {}
 ): DecisionPolicyRegistry {
   return new DecisionPolicyRegistry()
@@ -700,5 +833,6 @@ export function createDefaultDecisionPolicyRegistry(
       )
     )
     .register(createCheapestEligiblePolicy())
-    .register(createRandomEligiblePolicy(options.randomSeed ?? 1337));
+    .register(createRandomEligiblePolicy(options.randomSeed ?? 1337))
+    .register(createQueryNeighbourPolicy(options.queryNeighbour));
 }

@@ -21,6 +21,12 @@ import { decisionEngineMode, recordShadow, shadowCandidateIdentity, shadowCandid
 import { recordMemoryChallengerShadow, resolveChallengerConstraintsFromEnv } from "./memoryChallengerShadow";
 import { getGatewayMemory } from "../learning/durableMemory";
 import type { MemoryChallengerCandidate } from "../learning/memoryChallenger";
+import {
+  createDefaultDecisionPolicyRegistry,
+  type DecisionCandidate,
+  type DecisionInput,
+  type DecisionPolicyRegistry,
+} from "./decisionPolicy";
 
 // ============================================================
 // ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
@@ -1388,8 +1394,140 @@ let _memorySeq = 0;
  * legacy decision object is returned untouched, so experimental routing can
  * never change the selected model here.
  */
+// ============================================================
+// PLUGGABLE DECISION POLICY REGISTRY (ADR-011)
+// ============================================================
+
+/** The only policy allowed to influence production routing. */
+export const PRODUCTION_DECISION_POLICY = 'legacy_heuristic';
+
+let _decisionPolicyRegistry: DecisionPolicyRegistry | null = null;
+let _decisionRequestSeq = 0;
+
+/**
+ * The registry used by routeQuery(). Its `legacy_heuristic` policy wraps
+ * routeQueryLegacy, so the production decision is exactly the legacy decision.
+ */
+export function getDecisionPolicyRegistry(): DecisionPolicyRegistry {
+  if (!_decisionPolicyRegistry) {
+    _decisionPolicyRegistry = createDefaultDecisionPolicyRegistry({
+      legacySelector: routeQueryLegacy,
+    });
+  }
+  return _decisionPolicyRegistry;
+}
+
+/** Replace the registry (tests only). Pass null to reset to the default. */
+export function setDecisionPolicyRegistry(registry: DecisionPolicyRegistry | null): void {
+  _decisionPolicyRegistry = registry;
+}
+
+/**
+ * The policy id configured for production.
+ *
+ * Only `legacy_heuristic` may influence production routing. Any other
+ * A3M_DECISION_POLICY value is reported and ignored: non-legacy policies are
+ * shadow-only (ADR-011).
+ */
+export function productionDecisionPolicyId(): string {
+  const configured = (process.env.A3M_DECISION_POLICY || '').trim();
+  if (!configured || configured === PRODUCTION_DECISION_POLICY) {
+    return PRODUCTION_DECISION_POLICY;
+  }
+  console.warn(
+    `[a3m-router] Decision policy '${configured}' is shadow-only and cannot influence production routing; ` +
+      `using '${PRODUCTION_DECISION_POLICY}'.`
+  );
+  return PRODUCTION_DECISION_POLICY;
+}
+
+/**
+ * Build the common DecisionInput for routeQuery().
+ *
+ * Every model name the caller offered is included in the same order, so the
+ * legacy policy sees exactly the pool it would have received before the
+ * registry integration (including names that are not in the provider catalog,
+ * which legacy reports as not_in_provider_catalog). The shared gate therefore
+ * cannot filter the legacy pool.
+ */
+function buildDecisionInput(
+  prompt: string,
+  available_models?: string[],
+  budget_multiplier: number = 1.0
+): DecisionInput {
+  const profiles = getModelProfiles();
+  const names =
+    available_models && available_models.length > 0
+      ? [...new Set(available_models)]
+      : Object.keys(profiles);
+  const candidates: DecisionCandidate[] = names.map((name) => {
+    const profile = profiles[name];
+    if (!profile) {
+      return {
+        candidateId: `${name}@unknown`,
+        model: name,
+        provider: 'unknown',
+        modelVersion: 'unknown',
+        available: true,
+        supportsTools: null,
+        supportsStreaming: null,
+        supportsMultimodal: null,
+        contextWindow: null,
+        pricingKnown: false,
+        costPerMillionUsd: null,
+      };
+    }
+    return {
+      candidateId: `${profile.name}@${profile.modelVersion ?? 'unknown'}`,
+      model: profile.name,
+      provider: profile.provider,
+      modelVersion: profile.modelVersion ?? 'unknown',
+      available: true,
+      // The legacy profile does not declare tool/streaming capability.
+      supportsTools: null,
+      supportsStreaming: null,
+      supportsMultimodal: profile.supports_multimodal === true ? true : null,
+      contextWindow: profile.context_window ?? null,
+      pricingKnown: profile.pricing_known === true,
+      costPerMillionUsd:
+        profile.pricing_known === true
+          ? { input: profile.cost_per_1k_input, output: profile.cost_per_1k_output }
+          : null,
+    };
+  });
+  return {
+    requestId: `route-${Date.now()}-${++_decisionRequestSeq}`,
+    prompt,
+    candidates,
+    // No shared-gate filtering for the production legacy policy: the legacy
+    // router applies its own safety/capability/budget rules and must receive
+    // exactly the caller's candidate pool and budget multiplier.
+    constraints: {},
+    budgetMultiplier: budget_multiplier,
+  };
+}
+
 export function routeQuery(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
-  const decision = routeQueryLegacy(prompt, available_models, budget_multiplier);
+  // The production decision goes through the pluggable decision-policy
+  // registry (ADR-011). legacy_heuristic is the sole production policy; its
+  // selector is routeQueryLegacy, so the legacy scorer runs exactly once and
+  // the diversity/selection counters are updated exactly once.
+  let decision: RouteDecision | null = null;
+  const policyId = productionDecisionPolicyId();
+  try {
+    const input = buildDecisionInput(prompt, available_models, budget_multiplier);
+    const output = getDecisionPolicyRegistry().decide(policyId, input);
+    if (output.legacyDecision) decision = output.legacyDecision;
+  } catch (err) {
+    console.warn(
+      `[a3m-router] decision policy '${policyId}' failed; falling back to the legacy heuristic: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+  if (!decision) {
+    decision = routeQueryLegacy(prompt, available_models, budget_multiplier);
+  }
   const engineMode = decisionEngineMode();
   if (engineMode === 'shadow') {
     const profiles = getModelProfiles();

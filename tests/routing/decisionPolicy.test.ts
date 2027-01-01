@@ -295,6 +295,91 @@ describe('stateless baseline policies', () => {
   });
 });
 
+describe('query-neighbour policy (RouterEval-style, shadow-only)', () => {
+  const sig = {
+    schemaVersion: 'task-signature-v1',
+    featureSchemaVersion: 'task-signature-v1',
+    intent: 'code',
+    language: 'en',
+    taskNiche: { coding: 1 },
+    complexity: 0.3,
+    reasoningDepth: 0.5,
+    riskClass: 'low',
+    contextSizeTokens: 800,
+    modality: 'text',
+    outputContract: 'code',
+    toolsRequired: ['build'],
+    executionMode: 'non_stream',
+    taskFingerprint: 'a'.repeat(64),
+    promptChars: 100,
+  } as const;
+
+  it('is shadow-only and backs off with no neighbour tasks', () => {
+    const policy = createDefaultDecisionPolicyRegistry().get('query_neighbour')!;
+    expect(policy.shadowOnly).toBe(true);
+    const inp = input({ taskSignature: sig as never });
+    const out = policy.decide(inp, evaluateDecisionEligibility(inp));
+    expect(out.selectedCandidateId).toBeNull();
+    expect(out.reasonCodes).toContain('no_neighbour_evidence');
+    expect(out.fellBackToLegacy).toBe(true);
+  });
+
+  it('selects using neighbour tasks derived from signature terms', async () => {
+    const { signatureTerms } = await import('../../src/learning/retrieval');
+    const terms = signatureTerms(sig as never);
+    const registry = createDefaultDecisionPolicyRegistry();
+    const inp = input({
+      taskSignature: sig as never,
+      neighbourTasks: [
+        {
+          taskId: 'n1',
+          terms,
+          outcomes: [
+            { candidateId: 'acme/coder@1', outcome: 'success' },
+            { candidateId: 'acme/cheap@1', outcome: 'failure' },
+          ],
+        },
+        {
+          taskId: 'n2',
+          terms,
+          outcomes: [
+            { candidateId: 'acme/coder@1', outcome: 'success' },
+            { candidateId: 'acme/cheap@1', outcome: 'failure' },
+          ],
+        },
+      ],
+    });
+    const out = registry.decide('query_neighbour', inp);
+    expect(out.selectedCandidateId).toBe('acme/coder@1');
+    expect(out.evidenceIds).toEqual(['n1', 'n2']);
+    expect(out.estimatedSuccessProbability).toBe(1);
+    expect(out.shadowOnly).toBe(true);
+  });
+
+  it('never selects a candidate outside the eligible set', async () => {
+    const { signatureTerms } = await import('../../src/learning/retrieval');
+    const terms = signatureTerms(sig as never);
+    const registry = createDefaultDecisionPolicyRegistry();
+    const inp = input({
+      taskSignature: sig as never,
+      constraints: { allowedCandidates: ['acme/cheap@1'] },
+      neighbourTasks: [
+        {
+          taskId: 'n1',
+          terms,
+          outcomes: [
+            { candidateId: 'acme/coder@1', outcome: 'success' },
+            { candidateId: 'acme/cheap@1', outcome: 'failure' },
+          ],
+        },
+      ],
+    });
+    const out = registry.decide('query_neighbour', inp);
+    expect(out.selectedCandidateId).toBe('acme/cheap@1');
+    expect(['acme/coder@1', 'acme/cheap@1']).toContain(out.selectedCandidateId);
+  });
+});
+
 describe('DecisionPolicyRegistry', () => {
   it('registers the four built-in policies', () => {
     const registry = createDefaultDecisionPolicyRegistry();
@@ -303,6 +388,7 @@ describe('DecisionPolicyRegistry', () => {
       'cheapest_eligible',
       'legacy_heuristic',
       'memory_challenger',
+      'query_neighbour',
       'random_eligible',
     ]);
     for (const d of registry.list()) {

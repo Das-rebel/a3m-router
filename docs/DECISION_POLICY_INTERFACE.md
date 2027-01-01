@@ -74,9 +74,27 @@ export interface DecisionPolicy {
 | `memory_challenger` | yes | Wraps `selectWithMemoryChallenger(...)` over eligible candidates and the supplied episodes. No task signature or no episodes → backs off (`fellBackToLegacy: true`). A reported success probability is only the quality lower bound when one exists; otherwise `null`. |
 | `cheapest_eligible` | yes | Lowest known estimated request cost among eligible candidates. If no eligible candidate has a known price estimate, returns no selection (`no_known_price_estimate`) — it never treats an unknown price as free. |
 | `random_eligible` | yes | Deterministic seeded pick (hash of seed + requestId + prompt) among eligible candidates. |
+| `query_neighbour` | yes | RouterEval-style challenger (ADR-012): top-k most similar historical tasks by privacy-safe signature terms, similarity-weighted verified-success rate. Backs off when there are no neighbour tasks. |
 
-`createDefaultDecisionPolicyRegistry(options)` registers all four. Pass an injected
+`createDefaultDecisionPolicyRegistry(options)` registers all five. Pass an injected
 `legacySelector` for tests, or call `createLegacyHeuristicPolicy()` directly.
+
+## Production request path
+
+`routeQuery()` in `src/routing/advancedRouter.ts` now goes through the registry:
+
+- `getDecisionPolicyRegistry()` lazily creates the default registry with
+  `legacySelector: routeQueryLegacy`; `setDecisionPolicyRegistry(registry)` replaces it
+  (tests only).
+- `productionDecisionPolicyId()` returns `legacy_heuristic` — the **only** policy allowed to
+  influence production routing. Any other `A3M_DECISION_POLICY` value is reported and ignored
+  (non-legacy policies are shadow-only).
+- The `legacy_heuristic` policy runs `routeQueryLegacy` exactly once and returns the raw
+  `RouteDecision` as `DecisionOutput.legacyDecision`; `routeQuery()` returns that exact object,
+  so parity with the previous path is exact and the diversity/selection counters update once.
+- If the registry/policy fails, `routeQuery()` logs a warning and falls back to
+  `routeQueryLegacy`.
+- Parity is proven in `tests/routing/routeQueryPolicyIntegration.test.ts`.
 
 ## Adding a learned policy (RouteLLM, RouterDC, stage-aware, …)
 

@@ -38,7 +38,25 @@ export type {
   DecisionPolicyDescriptor,
   LegacyHeuristicPolicyOptions,
   MemoryChallengerPolicyOptions,
+  QueryNeighbourPolicyOptions,
 } from './routing/decisionPolicy';
+
+export {
+  QUERY_NEIGHBOUR_SCHEMA_VERSION,
+  DEFAULT_NEIGHBOUR_K,
+  DEFAULT_MIN_SIMILARITY,
+  DEFAULT_MIN_WEIGHT,
+  selectWithQueryNeighbours,
+  queryNeighbourTaskFromSignature,
+} from './learning/queryNeighbourChallenger';
+export type {
+  QueryNeighbourOutcome,
+  QueryNeighbourTask,
+  QueryNeighbourNeighbour,
+  QueryNeighbourCandidateScore,
+  QueryNeighbourSelection,
+  QueryNeighbourOptions,
+} from './learning/queryNeighbourChallenger';
 
 // ============================================================
 // ROUTING

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added (policy registry is the routeQuery decision path; RouterEval-style neighbour challenger)
+- `src/routing/advancedRouter.ts`: `routeQuery()` now goes through the pluggable
+  `DecisionPolicyRegistry`. `legacy_heuristic` is the sole production policy (wrapping
+  `routeQueryLegacy`); any non-legacy `A3M_DECISION_POLICY` is reported and ignored.
+  `getDecisionPolicyRegistry()` / `setDecisionPolicyRegistry()` /
+  `productionDecisionPolicyId()` are exported. The policy's raw `legacyDecision` is returned
+  unchanged, so parity with the previous path is exact and diversity state updates once; a
+  failing policy falls back to `routeQueryLegacy`.
+- `src/learning/queryNeighbourChallenger.ts`: RouterEval-style query-neighbour challenger
+  (ADR-012) — top-k similar historical tasks by privacy-safe signature terms, similarity-
+  weighted verified-success rate, explicit support threshold and backoff. Registered as the
+  shadow-only `query_neighbour` policy.
+- `tests/routing/routeQueryPolicyIntegration.test.ts` (10 parity/integration tests) and
+  `tests/learning/queryNeighbourChallenger.test.ts` (10 tests); decision policy tests updated
+  (34).
+- `docs/DECISION_POLICY_INTERFACE.md` updated.
+
 ### Added (direct task-success estimation with hierarchical shrinkage, ADR-011)
 - `src/learning/taskSuccessEstimator.ts`:
   - `observationsFromWorkloadEvidence()` turns only receipt-authenticated workload evidence
