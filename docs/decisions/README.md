@@ -126,6 +126,8 @@ The next implementation sequence is: (1) one canonical runtime decision context 
 
 A new paper, benchmark, integration or brainstorm is not automatically roadmap work. It must identify a measured blocker in this milestone and pass ADR-013's scope gate. ADR-012's preservation decision means compatibility, not a commitment to expand every optional capability.
 
+| Several accepted policy alternatives and preserved execution modes had no single active delivery milestone; the product sequence and PR scope allowed independent workstreams to compete | `docs/decisions/ADR-011-evidence-first-routing-decision-model.md`, `docs/decisions/ADR-012-preserve-router-execution-product.md`, `docs/PRODUCT_VISION.md` §9, PR #85 (98 commits / 74 changed files at ADR-013 adoption) | ADR-013 |
+
 ## What the graph does not yet contain
 
 - No decision authorises production routing on memory evidence. The rollout gate returns `fail`
