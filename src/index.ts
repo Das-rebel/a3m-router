@@ -49,6 +49,17 @@ export {
   EXECUTION_TOPOLOGY_DEFAULTS,
   decideExecutionTopology,
 } from './routing/executionTopology';
+
+export {
+  SESSION_ECONOMICS_SCHEMA_VERSION,
+  estimateSessionEconomics,
+  costPerVerifiedCompletionUsd,
+} from './routing/sessionEconomics';
+export type {
+  SessionModelPrice,
+  SessionEconomicsInput,
+  SessionEconomicsEstimate,
+} from './routing/sessionEconomics';
 export type {
   ExecutionTopology,
   CodingStage,

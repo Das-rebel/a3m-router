@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added (session and cache economics, ADR-011 P1)
+- `src/routing/sessionEconomics.ts`: `estimateSessionEconomics()` estimates the full
+  workflow cost of one candidate for one request: prompt tokens, completion + reasoning
+  tokens, cached context at a configurable `cacheReadMultiplier` (default 1.0, no
+  assumed discount), expected retries and repair attempts (each priced as one extra
+  request), and the model-switch penalty (lost prompt cache -> cached context at full
+  input price, reported once as `modelSwitchCostUsd`).
+  - Unknown prices / token estimates return `costKnown: false` and `null` costs.
+  - `costPerVerifiedCompletionUsd(economics, probability)` returns full-workflow cost
+    per verified completion or `null`.
+- `DecisionInput.costAssumptions` (`reasoningTokens`, `cacheReadMultiplier`,
+  `expectedRetries`, `expectedRepairAttempts`) wired into the shadow-only `stage_aware`
+  policy, which now ranks by full workflow cost per estimated verified completion.
+- `tests/routing/sessionEconomics.test.ts` (14 tests); `docs/DECISION_POLICY_INTERFACE.md`
+  updated.
+
 ### Added (evidence calibration on chronological holdouts, ADR-011)
 - `src/learning/evidenceCalibration.ts`:
   - `calibrateEvidence(observations)` splits by time (earliest = calibration,

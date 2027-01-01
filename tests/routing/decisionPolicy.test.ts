@@ -434,14 +434,22 @@ describe('stage-aware policy (shadow-only, cost per verified completion)', () =>
     expect(registry.has('stage_aware')).toBe(true);
   });
 
-  it('penalises switching model when cached context must be re-read', () => {
+  it('penalises switching model when cached context must be re-read at full price', () => {
     const registry = createDefaultDecisionPolicyRegistry();
-    // coder and cheap have equal cost-per-success only after switch cost:
-    // coder: cost 0.002, est 0.5 -> 0.004
-    // cheap: cost 0.0002 + switch cost = 100000 cached tokens * 0.1/1e6 = 0.01 -> 0.0102, est 1 -> 0.0102; coder wins
+    // cacheReadMultiplier 0.1: the incumbent's cached context is cheap to re-read,
+    // but switching to another model loses the cache and pays full input price.
+    // coder (staying): (1000*1 + 100000*1*0.1 + 500*2)/1e6 = 0.012 ; / 0.5 = 0.024
+    // cheap (switching): (1000*1 + 100000*1     + 500*0.2)/1e6 = 0.1011 ; / 1 = 0.1011
+    // -> coder wins because of the lost-cache premium.
+    const candidatesWithPrices = [
+      candidate({ candidateId: 'acme/coder@1', model: 'coder', costPerMillionUsd: { input: 1, output: 2 } }),
+      candidate({ candidateId: 'acme/cheap@1', model: 'cheap', costPerMillionUsd: { input: 1, output: 0.2 } }),
+    ];
     const inp = inpWithEstimates(
       { 'acme/coder@1': 0.5, 'acme/cheap@1': 1 },
       {
+        candidates: candidatesWithPrices,
+        costAssumptions: { cacheReadMultiplier: 0.1 },
         session: {
           stage: 'act',
           previousCandidateId: 'acme/coder@1',
@@ -451,6 +459,17 @@ describe('stage-aware policy (shadow-only, cost per verified completion)', () =>
     );
     const out = registry.decide('stage_aware', inp);
     expect(out.selectedCandidateId).toBe('acme/coder@1');
+
+    // Without cached context, the cheaper-output challenger wins.
+    const noCache = inpWithEstimates(
+      { 'acme/coder@1': 0.5, 'acme/cheap@1': 1 },
+      {
+        candidates: candidatesWithPrices,
+        costAssumptions: { cacheReadMultiplier: 0.1 },
+        session: { stage: 'act', previousCandidateId: 'acme/coder@1', cachedContextTokens: 0 },
+      }
+    );
+    expect(registry.decide('stage_aware', noCache).selectedCandidateId).toBe('acme/cheap@1');
   });
 
   it('proposes sequential fallback in repair/verify stages with fallbacks', () => {

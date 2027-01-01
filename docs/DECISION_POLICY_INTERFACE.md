@@ -236,6 +236,33 @@ freshness and uncertainty on a **chronological** holdout:
   retrieval weight of 0, never full strength.
 - `freshnessWeight(ageMs, halfLifeMs)` = `0.5 ^ (age / halfLifeMs)`.
 
+## Session and cache economics (ADR-011 P1)
+
+`src/routing/sessionEconomics.ts` estimates the full workflow cost of a candidate
+for one request:
+
+- `promptTokens` at input price, `completionTokens` + optional `reasoningTokens`
+  at output price;
+- `cachedContextTokens` re-sent for context at `cacheReadMultiplier` (default
+  `1.0`: no cache discount is assumed unless a real provider discount is supplied);
+- `expectedRetries` and `expectedRepairAttempts`, each priced as one extra full
+  request;
+- **model-switch penalty**: when `previousCandidateId` differs, the prompt cache is
+  lost and cached context is read at **full** input price. The premium is reported
+  as `modelSwitchCostUsd` and is already inside `requestCostUsd` (not double
+  counted in `totalWorkflowCostUsd`).
+
+`costPerVerifiedCompletionUsd(economics, successProbability)` returns
+`totalWorkflowCostUsd / successProbability`, or `null` when either is unavailable.
+Unknown prices or token estimates return `costKnown: false` and `null` costs —
+nothing is silently treated as zero.
+
+The shadow-only `stage_aware` policy uses this estimate, so its ranking is by full
+workflow cost per estimated verified completion, including cached-context re-read
+on a model switch. `DecisionInput.costAssumptions` carries optional
+`reasoningTokens`, `cacheReadMultiplier`, `expectedRetries` and
+`expectedRepairAttempts`.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.

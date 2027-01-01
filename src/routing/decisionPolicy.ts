@@ -41,6 +41,10 @@ import {
 } from '../learning/queryNeighbourChallenger';
 import { signatureTerms } from '../learning/retrieval';
 import {
+  estimateSessionEconomics,
+  costPerVerifiedCompletionUsd,
+} from './sessionEconomics';
+import {
   decideExecutionTopology,
   type CodingStage,
   type ExecutionTopologyDecision,
@@ -110,6 +114,13 @@ export interface DecisionInput {
   expectedEnsembleBenefit?: number | null;
   /** Hard cap on parallel calls for a bounded parallel ensemble (1..5). */
   maxParallelCalls?: number;
+  /** Optional assumptions for the session/cache economics estimate. */
+  costAssumptions?: {
+    reasoningTokens?: number | null;
+    cacheReadMultiplier?: number | null;
+    expectedRetries?: number | null;
+    expectedRepairAttempts?: number | null;
+  };
   session?: DecisionSessionContext;
   nowMs?: number;
   budgetMultiplier?: number;
@@ -862,19 +873,38 @@ export function createStageAwarePolicy(
         .map((c) => {
           const est = estimates[c.candidateId] as number;
           const callCost = context.estimatedCostUsdByCandidate[c.candidateId];
-          // A model switch re-reads cached context on the new model.
-          const switchCost =
-            prev != null && prev !== c.candidateId && cachedTokens > 0 && c.pricingKnown && c.costPerMillionUsd
-              ? (cachedTokens * c.costPerMillionUsd.input) / 1_000_000
-              : 0;
-          const totalCost = callCost != null ? callCost + switchCost : null;
+          // Full-workflow cost via the session/cache economics model:
+          // prompt + cached context (full price on a model switch) + output
+          // + reasoning + retries + repair attempts.
+          const economics = estimateSessionEconomics({
+            candidateId: c.candidateId,
+            price:
+              c.pricingKnown && c.costPerMillionUsd
+                ? {
+                    inputUsdPerMillion: c.costPerMillionUsd.input,
+                    outputUsdPerMillion: c.costPerMillionUsd.output,
+                  }
+                : null,
+            promptTokens: input.constraints?.estimatedPromptTokens ?? null,
+            completionTokens: input.constraints?.estimatedCompletionTokens ?? null,
+            reasoningTokens: input.costAssumptions?.reasoningTokens ?? null,
+            cachedContextTokens: cachedTokens,
+            cacheReadMultiplier: input.costAssumptions?.cacheReadMultiplier ?? null,
+            expectedRetries: input.costAssumptions?.expectedRetries ?? null,
+            expectedRepairAttempts: input.costAssumptions?.expectedRepairAttempts ?? null,
+            previousCandidateId: prev,
+          });
+          const switchCost = economics.modelSwitchCostUsd ?? 0;
+          const totalCost = economics.totalWorkflowCostUsd;
+          const costPerVerifiedSuccess = costPerVerifiedCompletionUsd(economics, est);
           return {
             candidateId: c.candidateId,
             estimate: est,
-            callCost: callCost ?? null,
+            callCost: callCost ?? economics.requestCostUsd ?? null,
             switchCost,
             totalCost,
-            costPerVerifiedSuccess: totalCost != null ? totalCost / est : null,
+            economics,
+            costPerVerifiedSuccess,
           };
         })
         .filter((x) => x.costPerVerifiedSuccess != null)
@@ -906,9 +936,11 @@ export function createStageAwarePolicy(
         `cost_per_verified_success:${best.costPerVerifiedSuccess!.toFixed(6)}`,
       ];
       out.reasoning =
-        `Stage-aware policy selected ${best.candidateId}: estimated cost ` +
-        `${(best.callCost ?? 0).toFixed(6)} USD (switch cost ${best.switchCost.toFixed(6)} USD) / ` +
-        `success probability ${best.estimate.toFixed(4)} = ${best.costPerVerifiedSuccess!.toFixed(6)} USD per verified completion. ` +
+        `Stage-aware policy selected ${best.candidateId}: estimated request cost ` +
+        `${(best.callCost ?? 0).toFixed(6)} USD, switch-cache premium ` +
+        `${best.switchCost.toFixed(6)} USD, total workflow cost ` +
+        `${(best.totalCost ?? 0).toFixed(6)} USD / success probability ` +
+        `${best.estimate.toFixed(4)} = ${best.costPerVerifiedSuccess!.toFixed(6)} USD per verified completion. ` +
         `Stage: ${input.session?.stage ?? 'unknown'}.`;
       out.estimatedCostUsd = best.callCost;
       out.estimatedCostKnown = best.callCost != null;
