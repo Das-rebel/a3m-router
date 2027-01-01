@@ -2,7 +2,7 @@
 
 Status: **strategic product direction**. This document defines the product thesis and differentiation we intend to earn. It is not a claim that every capability is already shipped.
 
-Last reviewed: 2026-12-31
+Last reviewed: 2027-01-01
 
 ## 1. North star
 
@@ -216,13 +216,21 @@ See [Router Memory Architecture](ROUTER_MEMORY_ARCHITECTURE.md), [the decision g
 
 ## 9. Strategic sequence
 
-1. **Protect the routing product.** Keep the gateway, provider integrations, cost/capability-aware routing and bounded failover useful without memory. Preserve the deterministic router as the incumbent and rollback path.
-2. **Make execution modes explicit.** Compare single-route, sequential fallback, bounded parallel ensemble and staged-agent strategies. Do not make parallel calls the default; evaluate their full cost, latency and success benefit.
-3. **Make memory trustworthy.** Complete request/attempt/trajectory lifecycle attribution, concurrency, replay, retention, deletion, privacy and exact model-version identity.
-4. **Make success measurable.** Extend task outcome contracts and verifier/feedback interfaces with clear provenance and scope. Keep transport, usability and task quality distinct.
-5. **Make evidence useful.** Improve task signatures, retrieval relevance, deduplication, calibration and decision explanations. Treat the RouterEval-style query-neighbour approach as a retrieval baseline, not a winning policy.
-6. **Prove customer-specific lift.** Compare the legacy route, global best fixed candidate, cheapest eligible candidate, memory policy, RouterEval-style retrieval and other learned challengers on representative workloads and locked holdouts. Separate router selection from end-to-end agent execution.
-7. **Earn controlled autonomy and portability.** Introduce low-risk canaries only after pre-registered quality, cost, latency and safety gates pass. Keep memory export/import and customer-controlled lifecycle first-class. Any cross-customer learning remains explicit opt-in.
+The strategy is intentionally staged. The list below is a dependency order, not permission to run parallel workstreams.
+
+### Active milestone: prove one evidence-to-decision loop
+
+1. **Canonical runtime decision:** build one immutable decision context containing the actual eligible candidate pool, exact model/version identity, request constraints and price snapshot. Route the incumbent and shadow challenger through the same policy contract without changing production behaviour.
+2. **Truthful trajectory evidence:** connect each logical task to candidate trajectories and provider attempts. Keep transport, format validity, tool execution and task postconditions distinct. Only authenticated evidence for the registered task property updates task-quality memory, once per candidate-task trajectory.
+3. **One objective-verification workload:** use the existing coding pilot as the first proving ground. Keep the verifier isolated and trusted; a git worktree alone is not a sandbox for untrusted repositories.
+4. **One matched evaluation:** compare legacy and the memory challenger against best-fixed, cheapest-eligible and random controls on an authorised, pre-registered, leakage-resistant holdout. Separate offline outcome-table results from live agent execution. Report verified completion, full-workflow cost, time, coverage and uncertainty.
+5. **Gate, then decide:** keep production on legacy unless the challenger meets the registered quality/non-inferiority floor and economic hurdle. A failed result triggers diagnosis of the measured bottleneck, not another algorithm.
+
+### Parked until the active milestone is complete
+
+New classifier or LLM judge; RouteLLM/RouterDC policy implementations; Monte Carlo/Thompson/ecological expansion; semantic vector retrieval; new agent-stage controllers; expanded parallel ensemble/consensus; new framework integrations; and additional benchmark adapters. Existing implementations remain available for compatibility, baselines and necessary bug fixes, but do not receive roadmap investment by default.
+
+After the first loop is trustworthy, choose the next workload from customer evidence. Do not assume that the next benchmark, paper or integration is the next product milestone.
 
 ## 10. What success looks like
 
