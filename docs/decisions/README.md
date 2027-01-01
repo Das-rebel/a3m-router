@@ -23,6 +23,7 @@ names the artifact that justifies it.
 | [ADR-010](ADR-010-litellm-evidence-layer.md) | A3M can record execution evidence alongside LiteLLM as an optional evidence layer | Accepted | 2026-12-29 | informs ADR-001, ADR-009 |
 | [ADR-011](ADR-011-evidence-first-routing-decision-model.md) | Use an evidence-first, pluggable routing decision model; do not reintroduce Jev | Accepted (architecture; rollout gated) | 2026-12-31 | refines ADR-001, informs ADR-002, ADR-003, ADR-005, ADR-008, ADR-009 |
 | [ADR-012](ADR-012-preserve-router-execution-product.md) | Preserve A3M's routing and execution product; memory is its compounding intelligence layer | Accepted (strategic architecture; rollout gated) | 2026-12-31 | refines ADR-001 and ADR-011; informs ADR-002, ADR-005, ADR-009, ADR-010 |
+| [ADR-013](ADR-013-one-active-routing-milestone.md) | One active routing milestone; scope follows evidence | Accepted (delivery policy) | 2027-01-01 | refines ADR-001, ADR-011, ADR-012 |
 
 ## Graph shape
 
@@ -51,6 +52,11 @@ names the artifact that justifies it.
                             |
                production remains legacy until independent
                matched-task evidence passes the rollout gate
+                            |
+                        ADR-013 one active milestone
+                            |
+               one challenger, one proving workload,
+               one end-to-end evidence-to-decision loop
 ```
 
 ## Findings ledger
@@ -103,6 +109,22 @@ as independently verified benchmark performance.
 | The legacy `updateModelProfile()` helper could change routing quality priors from caller-supplied ratings without verifier provenance | `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 |
 | RouterArena selection-only used MiniMax-M3 for 93.3–95.2% of predictions; this is a legacy-stateless selection distribution, not an official score or a memory-policy result | `docs/BENCHMARK_STRATEGY_V1.md` §10.5 | ADR-011 |
 | LLMRouterBench offline sweep showed -7.36 pp mean selected-only lift against a training-split best-fixed comparator across 21 comparable slices; all-split reuse makes it exploratory rather than an independent generalisation test | `docs/BENCHMARK_STRATEGY_V1.md` §10.4 | ADR-011
+
+## Active delivery decision (ADR-013)
+
+**One active milestone:** close the evidence-to-decision loop on the existing coding workload pilot. Coding is the first objective-verification proving ground, not A3M's product boundary.
+
+| Role | Current decision |
+|---|---|
+| Production incumbent | Legacy deterministic router |
+| Active challenger | A3M evidence/memory policy only |
+| Evaluation controls | Best fixed eligible, cheapest eligible and random eligible |
+| Preserved, not expanded | Gateway, bounded failover, optional ensemble, resilience modules and existing adapters |
+| Deferred | New router/classifier implementations, Monte Carlo/Thompson/ecological expansion, semantic vector retrieval, new agent topologies and broad benchmark adapters |
+
+The next implementation sequence is: (1) one canonical runtime decision context and eligible pool, (2) correctly scoped and once-per-trajectory authenticated task evidence, then (3) a pre-registered matched coding-workload comparison with full-workflow economics. The legacy route remains authoritative until the rollout gate passes.
+
+A new paper, benchmark, integration or brainstorm is not automatically roadmap work. It must identify a measured blocker in this milestone and pass ADR-013's scope gate. ADR-012's preservation decision means compatibility, not a commitment to expand every optional capability.
 
 ## What the graph does not yet contain
 
