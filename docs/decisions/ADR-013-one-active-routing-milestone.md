@@ -4,6 +4,7 @@
 - Date: 2027-01-01
 - Refines: [ADR-001](ADR-001-experience-driven-router.md), [ADR-011](ADR-011-evidence-first-routing-decision-model.md), [ADR-012](ADR-012-preserve-router-execution-product.md)
 - Purpose: make the accepted product direction executable and stop research breadth from becoming implementation scope.
+- Evidence: the unranked policy alternatives in [ADR-011](ADR-011-evidence-first-routing-decision-model.md), the preserved execution modes and broad scorecards in [ADR-012](ADR-012-preserve-router-execution-product.md), the seven-step strategic sequence in [Product Vision §9](../PRODUCT_VISION.md), and the multi-workstream scope of PR #85.
 
 ## Context
 
