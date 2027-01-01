@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added (execution topology and stage-aware policy, ADR-012)
+- `src/routing/executionTopology.ts`: `decideExecutionTopology()` returns a
+  deterministic `ExecutionTopologyDecision` — `single`, `sequential_fallback` or
+  `bounded_parallel_ensemble` — with `maxCalls`, the ordered candidate ids, reason
+  codes and reasoning. Rules: single by default; sequential fallback when a fallback
+  exists and the provider is degraded, risk is high, or the coding stage is
+  `repair`/`verify`; bounded parallel ensemble only when >= 2 viable candidates,
+  cap >= 2, expected ensemble benefit >= 0.6, and known call cost + budget afford
+  >= 2 calls. Unknown budget/cost never authorizes an ensemble. `maxParallelCalls`
+  is clamped to [1, 5].
+- `DecisionOutput.executionTopology` is always present (computed by `finalize()` if
+  the policy did not set one). `DecisionInput` gained `successEstimates`,
+  `expectedEnsembleBenefit` and `maxParallelCalls`.
+- New shadow-only `stage_aware` decision policy: filters by estimated verified-success
+  probability, selects the lowest cost per estimated verified completion including
+  the cached-context re-read cost on a model switch, and proposes the execution
+  topology from stage/risk/budget.
+- `tests/routing/executionTopology.test.ts` (18 tests) and stage-aware cases in
+  `tests/routing/decisionPolicy.test.ts`; `docs/DECISION_POLICY_INTERFACE.md` updated.
+
 ### Added (policy registry is the routeQuery decision path; RouterEval-style neighbour challenger)
 - `src/routing/advancedRouter.ts`: `routeQuery()` now goes through the pluggable
   `DecisionPolicyRegistry`. `legacy_heuristic` is the sole production policy (wrapping

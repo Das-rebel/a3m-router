@@ -40,6 +40,11 @@ import {
   type QueryNeighbourTask,
 } from '../learning/queryNeighbourChallenger';
 import { signatureTerms } from '../learning/retrieval';
+import {
+  decideExecutionTopology,
+  type CodingStage,
+  type ExecutionTopologyDecision,
+} from './executionTopology';
 
 export const DECISION_POLICY_SCHEMA_VERSION = 'decision-policy-v1';
 
@@ -93,6 +98,18 @@ export interface DecisionInput {
   episodes?: Episode[];
   /** Privacy-safe historical terms + outcomes for the query-neighbour challenger. */
   neighbourTasks?: QueryNeighbourTask[];
+  /**
+   * Estimated probability of verified task completion per candidate (0..1),
+   * e.g. from `estimateTaskSuccess`. Unknown candidates are absent or null.
+   */
+  successEstimates?: Record<string, number | null>;
+  /**
+   * Expected benefit of calling several candidates in parallel (0..1). Used by
+   * the execution-topology decision; null means the ensemble is not considered.
+   */
+  expectedEnsembleBenefit?: number | null;
+  /** Hard cap on parallel calls for a bounded parallel ensemble (1..5). */
+  maxParallelCalls?: number;
   session?: DecisionSessionContext;
   nowMs?: number;
   budgetMultiplier?: number;
@@ -131,6 +148,12 @@ export interface DecisionOutput {
   evidenceIds: string[];
   shadowOnly: boolean;
   fellBackToLegacy: boolean;
+  /**
+   * Execution topology proposed for this decision (single call, sequential
+   * fallback or bounded parallel ensemble). Always computed by `finalize` if
+   * the policy did not choose one.
+   */
+  executionTopology?: ExecutionTopologyDecision;
   eligibility: DecisionEligibility[];
   latencyMs: number;
   /**
@@ -297,10 +320,25 @@ function finalize(
   }
   const selectedCandidate =
     selected != null ? input.candidates.find((c) => c.candidateId === selected) : undefined;
+  const executionTopology =
+    out.executionTopology ??
+    decideExecutionTopology({
+      selectedCandidateId: selected,
+      fallbackCandidateIds: out.rankedCandidateIds.filter((id) => id !== selected),
+      viableCandidateCount: context.eligibleCandidateIds.length,
+      riskClass: input.taskSignature?.riskClass ?? null,
+      stage: (input.session?.stage ?? null) as CodingStage | null,
+      remainingBudgetUsd: input.constraints?.maxCostPerRequestUsd ?? null,
+      estimatedCallCostUsd:
+        selected != null ? context.estimatedCostUsdByCandidate[selected] ?? null : null,
+      expectedEnsembleBenefit: input.expectedEnsembleBenefit ?? null,
+      maxParallelCalls: input.maxParallelCalls,
+    });
   return {
     ...out,
     selectedCandidateId: selected,
     selectedModel: selectedCandidate ? selectedCandidate.model : null,
+    executionTopology,
     latencyMs: Math.max(0, Date.now() - startedAt),
   };
 }
@@ -751,6 +789,149 @@ export function createQueryNeighbourPolicy(
 }
 
 // ============================================================
+// Policy 6: stage-aware, cost-per-verified-completion (shadow-only)
+// ============================================================
+
+export interface StageAwarePolicyOptions {
+  /** Minimum estimated verified-success probability a candidate must have (default 0). */
+  minSuccessProbability?: number;
+  /** Max parallel calls for the topology (default 3). */
+  maxParallelCalls?: number;
+}
+
+/**
+ * Stage-aware policy (ADR-011/ADR-012):
+ *   1. satisfy the shared eligibility gate;
+ *   2. require an estimated verified-success probability per candidate
+ *      (from `successEstimates`, e.g. `estimateTaskSuccess`);
+ *   3. choose the candidate with the lowest full-workflow cost per verified
+ *      completion, including the cost of re-reading cached context when the
+ *      model changes within a session;
+ *   4. propose an execution topology from the stage, risk and budget.
+ *
+ * Shadow-only: it never influences production routing.
+ */
+export function createStageAwarePolicy(
+  options: StageAwarePolicyOptions = {}
+): DecisionPolicy {
+  const config = {
+    id: 'stage_aware',
+    version: '1',
+    shadowOnly: true,
+    minSuccessProbability: options.minSuccessProbability ?? 0,
+    maxParallelCalls: options.maxParallelCalls ?? 3,
+  };
+  const configHash = decisionPolicyConfigHash(config);
+
+  return {
+    id: config.id,
+    version: config.version,
+    shadowOnly: config.shadowOnly,
+    description:
+      'Shadow-only stage-aware policy: cost per estimated verified completion, with model-switch cache cost and an execution topology proposal.',
+    configHash,
+    decide(input, context) {
+      const startedAt = Date.now();
+      const out = baseOutput(
+        { id: config.id, version: config.version, configHash, shadowOnly: config.shadowOnly },
+        context,
+        startedAt
+      );
+      if (context.eligibleCandidates.length === 0) {
+        out.reasonCodes = ['no_eligible_candidate'];
+        out.reasoning = 'No candidate satisfies the shared eligibility constraints.';
+        return finalize(out, input, context, startedAt);
+      }
+      const estimates = input.successEstimates ?? {};
+      const candidates = context.eligibleCandidates.filter((c) => {
+        const est = estimates[c.candidateId];
+        return typeof est === 'number' && Number.isFinite(est) && est >= config.minSuccessProbability && est > 0;
+      });
+      if (candidates.length === 0) {
+        out.reasonCodes = ['no_success_estimates'];
+        out.reasoning =
+          'No eligible candidate has an estimated verified-success probability; stage-aware policy backs off.';
+        out.fellBackToLegacy = true;
+        return finalize(out, input, context, startedAt);
+      }
+
+      const prev = input.session?.previousCandidateId ?? null;
+      const cachedTokens = input.session?.cachedContextTokens ?? 0;
+
+      const scored = candidates
+        .map((c) => {
+          const est = estimates[c.candidateId] as number;
+          const callCost = context.estimatedCostUsdByCandidate[c.candidateId];
+          // A model switch re-reads cached context on the new model.
+          const switchCost =
+            prev != null && prev !== c.candidateId && cachedTokens > 0 && c.pricingKnown && c.costPerMillionUsd
+              ? (cachedTokens * c.costPerMillionUsd.input) / 1_000_000
+              : 0;
+          const totalCost = callCost != null ? callCost + switchCost : null;
+          return {
+            candidateId: c.candidateId,
+            estimate: est,
+            callCost: callCost ?? null,
+            switchCost,
+            totalCost,
+            costPerVerifiedSuccess: totalCost != null ? totalCost / est : null,
+          };
+        })
+        .filter((x) => x.costPerVerifiedSuccess != null)
+        .sort(
+          (a, b) =>
+            (a.costPerVerifiedSuccess ?? Infinity) - (b.costPerVerifiedSuccess ?? Infinity) ||
+            a.candidateId.localeCompare(b.candidateId)
+        );
+
+      if (scored.length === 0) {
+        out.reasonCodes = ['no_cost_estimate'];
+        out.reasoning =
+          'No eligible candidate has both a known cost estimate and a success estimate.';
+        out.fellBackToLegacy = true;
+        return finalize(out, input, context, startedAt);
+      }
+
+      const best = scored[0];
+      out.selectedCandidateId = best.candidateId;
+      out.rankedCandidateIds = [
+        ...scored.map((x) => x.candidateId),
+        ...context.eligibleCandidates
+          .map((c) => c.candidateId)
+          .filter((id) => !scored.some((x) => x.candidateId === id)),
+      ];
+      out.reasonCodes = [
+        'stage_aware',
+        `stage:${input.session?.stage ?? 'unknown'}`,
+        `cost_per_verified_success:${best.costPerVerifiedSuccess!.toFixed(6)}`,
+      ];
+      out.reasoning =
+        `Stage-aware policy selected ${best.candidateId}: estimated cost ` +
+        `${(best.callCost ?? 0).toFixed(6)} USD (switch cost ${best.switchCost.toFixed(6)} USD) / ` +
+        `success probability ${best.estimate.toFixed(4)} = ${best.costPerVerifiedSuccess!.toFixed(6)} USD per verified completion. ` +
+        `Stage: ${input.session?.stage ?? 'unknown'}.`;
+      out.estimatedCostUsd = best.callCost;
+      out.estimatedCostKnown = best.callCost != null;
+      out.estimatedSuccessProbability = best.estimate;
+      out.evidenceIds = [];
+      out.fellBackToLegacy = false;
+      out.executionTopology = decideExecutionTopology({
+        selectedCandidateId: best.candidateId,
+        fallbackCandidateIds: out.rankedCandidateIds.filter((id) => id !== best.candidateId),
+        viableCandidateCount: scored.length,
+        riskClass: input.taskSignature?.riskClass ?? null,
+        stage: (input.session?.stage ?? null) as CodingStage | null,
+        remainingBudgetUsd: input.constraints?.maxCostPerRequestUsd ?? null,
+        estimatedCallCostUsd: best.callCost,
+        expectedEnsembleBenefit: input.expectedEnsembleBenefit ?? null,
+        maxParallelCalls: input.maxParallelCalls ?? config.maxParallelCalls,
+      });
+      return finalize(out, input, context, startedAt);
+    },
+  };
+}
+
+// ============================================================
 // Registry
 // ============================================================
 
@@ -823,6 +1004,7 @@ export function createDefaultDecisionPolicyRegistry(
     memoryConstraints?: ChallengerConstraints;
     randomSeed?: number;
     queryNeighbour?: QueryNeighbourPolicyOptions;
+    stageAware?: StageAwarePolicyOptions;
   } = {}
 ): DecisionPolicyRegistry {
   return new DecisionPolicyRegistry()
@@ -834,5 +1016,6 @@ export function createDefaultDecisionPolicyRegistry(
     )
     .register(createCheapestEligiblePolicy())
     .register(createRandomEligiblePolicy(options.randomSeed ?? 1337))
-    .register(createQueryNeighbourPolicy(options.queryNeighbour));
+    .register(createQueryNeighbourPolicy(options.queryNeighbour))
+    .register(createStageAwarePolicy(options.stageAware));
 }

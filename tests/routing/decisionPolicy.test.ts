@@ -11,6 +11,7 @@ import {
   createLegacyHeuristicPolicy,
   createMemoryChallengerPolicy,
   createRandomEligiblePolicy,
+  createStageAwarePolicy,
   decisionPolicyConfigHash,
   evaluateDecisionEligibility,
   type DecisionCandidate,
@@ -380,6 +381,125 @@ describe('query-neighbour policy (RouterEval-style, shadow-only)', () => {
   });
 });
 
+describe('stage-aware policy (shadow-only, cost per verified completion)', () => {
+  function inpWithEstimates(estimates: Record<string, number | null>, overrides: Partial<DecisionInput> = {}) {
+    return input({
+      successEstimates: estimates,
+      constraints: { estimatedPromptTokens: 1000, estimatedCompletionTokens: 500 },
+      ...overrides,
+    });
+  }
+
+  it('is shadow-only and includes the execution topology in its output', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const policy = registry.get('stage_aware')!;
+    expect(policy.shadowOnly).toBe(true);
+    const inp = inpWithEstimates({ 'acme/coder@1': 0.9, 'acme/cheap@1': 0.9 });
+    const out = registry.decide('stage_aware', inp);
+    expect(out.shadowOnly).toBe(true);
+    expect(out.executionTopology).toBeDefined();
+    expect(out.executionTopology!.schemaVersion).toBe('execution-topology-v1');
+    expect(out.executionTopology!.topology).toBe('single');
+  });
+
+  it('backs off when no candidate has a success estimate', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const out = registry.decide('stage_aware', inpWithEstimates({}));
+    expect(out.selectedCandidateId).toBeNull();
+    expect(out.reasonCodes).toContain('no_success_estimates');
+    expect(out.fellBackToLegacy).toBe(true);
+  });
+
+  it('chooses the lowest cost per estimated verified completion', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    // coder: cost (1000*1 + 500*2)/1e6 = 0.002, est 0.5 -> 0.004/pass
+    // cheap: cost (1000*0.1 + 500*0.2)/1e6 = 0.0002, est 0.2 -> 0.001/pass  (wins)
+    const inp = inpWithEstimates({ 'acme/coder@1': 0.5, 'acme/cheap@1': 0.2 });
+    const out = registry.decide('stage_aware', inp);
+    expect(out.selectedCandidateId).toBe('acme/cheap@1');
+    expect(out.estimatedSuccessProbability).toBeCloseTo(0.2, 10);
+    expect(out.reasonCodes.some((c) => c.startsWith('cost_per_verified_success:'))).toBe(true);
+  });
+
+  it('honours the minSuccessProbability filter', () => {
+    const registry = new DecisionPolicyRegistry().register(
+      createDefaultDecisionPolicyRegistry().get('stage_aware')!
+    );
+    const policy = createStageAwarePolicyWithMin(0.5);
+    const out = policy.decide(
+      inpWithEstimates({ 'acme/coder@1': 0.5, 'acme/cheap@1': 0.2 }),
+      evaluateDecisionEligibility(inpWithEstimates({ 'acme/coder@1': 0.5, 'acme/cheap@1': 0.2 }))
+    );
+    expect(out.selectedCandidateId).toBe('acme/coder@1');
+    expect(registry.has('stage_aware')).toBe(true);
+  });
+
+  it('penalises switching model when cached context must be re-read', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    // coder and cheap have equal cost-per-success only after switch cost:
+    // coder: cost 0.002, est 0.5 -> 0.004
+    // cheap: cost 0.0002 + switch cost = 100000 cached tokens * 0.1/1e6 = 0.01 -> 0.0102, est 1 -> 0.0102; coder wins
+    const inp = inpWithEstimates(
+      { 'acme/coder@1': 0.5, 'acme/cheap@1': 1 },
+      {
+        session: {
+          stage: 'act',
+          previousCandidateId: 'acme/coder@1',
+          cachedContextTokens: 100000,
+        },
+      }
+    );
+    const out = registry.decide('stage_aware', inp);
+    expect(out.selectedCandidateId).toBe('acme/coder@1');
+  });
+
+  it('proposes sequential fallback in repair/verify stages with fallbacks', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const inp = inpWithEstimates(
+      { 'acme/coder@1': 0.9, 'acme/cheap@1': 0.8 },
+      { session: { stage: 'repair' } }
+    );
+    const out = registry.decide('stage_aware', inp);
+    expect(out.executionTopology!.topology).toBe('sequential_fallback');
+  });
+
+  it('proposes a bounded parallel ensemble when benefit and budget justify it', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const inp = inpWithEstimates(
+      { 'acme/coder@1': 0.9, 'acme/cheap@1': 0.8 },
+      {
+        constraints: {
+          estimatedPromptTokens: 1000,
+          estimatedCompletionTokens: 500,
+          maxCostPerRequestUsd: 0.01,
+        },
+        expectedEnsembleBenefit: 0.9,
+        maxParallelCalls: 2,
+        session: { stage: 'verify' },
+      }
+    );
+    const out = registry.decide('stage_aware', inp);
+    expect(out.executionTopology!.topology).toBe('bounded_parallel_ensemble');
+    expect(out.executionTopology!.maxCalls).toBe(2);
+  });
+
+  it('never selects a candidate outside the eligible set', () => {
+    const registry = createDefaultDecisionPolicyRegistry();
+    const inp = inpWithEstimates(
+      { 'acme/coder@1': 1, 'acme/cheap@1': 1 },
+      {
+        constraints: {
+          allowedCandidates: ['acme/cheap@1'],
+          estimatedPromptTokens: 1000,
+          estimatedCompletionTokens: 500,
+        },
+      }
+    );
+    const out = registry.decide('stage_aware', inp);
+    expect(out.selectedCandidateId).toBe('acme/cheap@1');
+  });
+});
+
 describe('DecisionPolicyRegistry', () => {
   it('registers the four built-in policies', () => {
     const registry = createDefaultDecisionPolicyRegistry();
@@ -390,6 +510,7 @@ describe('DecisionPolicyRegistry', () => {
       'memory_challenger',
       'query_neighbour',
       'random_eligible',
+      'stage_aware',
     ]);
     for (const d of registry.list()) {
       expect(d.version).toBeTruthy();
@@ -473,3 +594,7 @@ describe('DecisionPolicyRegistry', () => {
     }
   });
 });
+
+function createStageAwarePolicyWithMin(min: number) {
+  return createStageAwarePolicy({ minSuccessProbability: min });
+}

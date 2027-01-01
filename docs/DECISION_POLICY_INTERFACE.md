@@ -187,6 +187,29 @@ rather than scoring how appropriate a model looks for a prompt.
 `estimateCandidateSuccess(observations, candidateId, options)` is the single-candidate
 convenience wrapper.
 
+## Execution topology (ADR-012)
+
+Choosing a model and deciding how to execute are separate problems.
+`src/routing/executionTopology.ts` decides the topology deterministically:
+
+| Topology | When |
+|---|---|
+| `single` | ordinary cost-sensitive request — one call, no fallback escalation and no ensemble |
+| `sequential_fallback` | at least one fallback candidate exists AND (provider degraded OR risk class `high` OR coding stage `repair`/`verify`) |
+| `bounded_parallel_ensemble` | at least 2 viable candidates AND a parallel cap ≥ 2 AND a known expected ensemble benefit ≥ 0.6 AND known call cost + remaining budget that afford at least 2 calls |
+
+- Unknown budget or cost never authorizes an ensemble — it falls back to sequential or single.
+- `maxCalls` is bounded by `min(parallel cap (≤5), candidates, floor(budget / call cost))`.
+- Every `DecisionOutput` carries an `executionTopology` decision, computed by
+  `finalize()` when the policy did not set one, with `reasonCodes` and `reasoning`.
+
+The `stage_aware` policy (shadow-only) is the first consumer:
+1. it filters to candidates with a verified-success estimate (`input.successEstimates`,
+   e.g. from `estimateTaskSuccess`);
+2. it picks the lowest **cost per estimated verified completion**, adding the cost of
+   re-reading cached context on the new model when the session switches models;
+3. it proposes an execution topology from the stage, risk and budget.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.

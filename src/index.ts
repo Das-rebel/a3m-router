@@ -39,7 +39,22 @@ export type {
   LegacyHeuristicPolicyOptions,
   MemoryChallengerPolicyOptions,
   QueryNeighbourPolicyOptions,
+  StageAwarePolicyOptions,
 } from './routing/decisionPolicy';
+
+export {
+  EXECUTION_TOPOLOGY_SCHEMA_VERSION,
+  EXECUTION_TOPOLOGIES,
+  CODING_STAGES,
+  EXECUTION_TOPOLOGY_DEFAULTS,
+  decideExecutionTopology,
+} from './routing/executionTopology';
+export type {
+  ExecutionTopology,
+  CodingStage,
+  ExecutionTopologyInput,
+  ExecutionTopologyDecision,
+} from './routing/executionTopology';
 
 export {
   QUERY_NEIGHBOUR_SCHEMA_VERSION,
