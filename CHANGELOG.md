@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added (direct task-success estimation with hierarchical shrinkage, ADR-011)
+- `src/learning/taskSuccessEstimator.ts`:
+  - `observationsFromWorkloadEvidence()` turns only receipt-authenticated workload evidence
+    into success/failure observations (unverified/partial excluded).
+  - `estimateTaskSuccess()` returns a Beta posterior point estimate and 90% bounds plus the
+    evidence level: `exact` (candidate + task family, shrunk toward the family prior with
+    `priorWeight` pseudo-counts, default 4), `candidate` (all families), `broad_prior`
+    (family across other candidates, explicitly labelled and not customer-specific proof), or
+    `unavailable` (null).
+  - Exact candidate versions are separate keys, so `@unknown` never inherits a known
+    version's evidence.
+  - Dimensions stay separate: transport usability, cost and latency are not inputs and are
+    never multiplied into the success probability.
+- `estimateCandidateSuccess()` single-candidate helper.
+- `docs/DECISION_POLICY_INTERFACE.md` documents the estimator; 13 tests in
+  `tests/learning/taskSuccessEstimator.test.ts`.
+
 ### Changed (router/execution product alignment, ADR-012)
 - Reaffirmed A3M as a self-hosted multi-model router and execution layer; customer-owned
   verified execution memory is the compounding intelligence layer, not a passive-only product.

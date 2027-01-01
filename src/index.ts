@@ -508,6 +508,20 @@ export type {
 } from './learning/authenticatedOutcomeLearning';
 
 export {
+  TASK_SUCCESS_ESTIMATOR_SCHEMA_VERSION,
+  observationsFromWorkloadEvidence,
+  estimateTaskSuccess,
+  estimateCandidateSuccess,
+} from './learning/taskSuccessEstimator';
+export type {
+  TaskSuccessObservation,
+  TaskSuccessEvidenceLevel,
+  TaskSuccessEstimate,
+  TaskSuccessEstimatorOptions,
+  TaskSuccessEvidenceExtraction,
+} from './learning/taskSuccessEstimator';
+
+export {
   VERIFIER_POLICY_SCHEMA_VERSION,
   computeVerifierPolicyDigest,
   createVerifierPolicyManifest,

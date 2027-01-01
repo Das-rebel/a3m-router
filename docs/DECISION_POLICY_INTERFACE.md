@@ -137,6 +137,38 @@ posterior learning the Monte Carlo policy uses:
 Forged receipts, invalid records, unknown contracts and unverified outcomes never update a
 posterior.
 
+## Direct task-success estimation
+
+`src/learning/taskSuccessEstimator.ts` answers ADR-011 decision 2.1: estimate the
+probability of independently verified task completion directly from task-level outcomes,
+rather than scoring how appropriate a model looks for a prompt.
+
+- `observationsFromWorkloadEvidence(records, { receiptSecret })` accepts only records that pass
+  `validateWorkloadEvidenceRecord` (signed verifier receipt authenticated); `unverified` and
+  `partial` outcomes produce no observation.
+- `estimateTaskSuccess(observations, { candidates?, taskFamily?, priorWeight? })` returns, per
+  candidate:
+  - `point`, `lowerBound`, `upperBound` — Beta posterior mean and a 90% normal-approximation
+    interval;
+  - `evidenceLevel` — `exact` (candidate + task family), `candidate` (this candidate across all
+    families), `broad_prior` (task family across other candidates, `usesBroadPrior: true`),
+    or `unavailable` (point/bounds `null`);
+  - `exact` / `candidate` / `family` counts, `alpha` / `beta`, `latestObservationAt`,
+    `modelVersionKnown`.
+- **Exact candidate versions are separate keys** (`provider/model@version`), so an
+  `@unknown` version never inherits a known version's evidence; it can only receive a labelled
+  broad prior.
+- **Dimensions stay separate.** The estimator takes only task outcome observations: transport
+  reliability, response usability, cost, latency and freshness are not inputs and can never be
+  multiplied into the success probability. ADR-011 forbids assuming those dimensions are
+  independent without a calibration study.
+- Hierarchical shrinkage: exact evidence blends a task-family prior of `priorWeight`
+  pseudo-counts (default 4); candidate-level evidence uses `Beta(1+successes, 1+failures)`;
+  family evidence is a broad prior, explicitly labelled and not customer-specific proof.
+
+`estimateCandidateSuccess(observations, candidateId, options)` is the single-candidate
+convenience wrapper.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.
