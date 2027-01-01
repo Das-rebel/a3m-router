@@ -53,9 +53,9 @@ describe('learningEventsFromWorkloadEvidence', () => {
     expect(result.events).toHaveLength(1);
     const e = result.events[0];
     expect(e.type).toBe('verification_completed');
-    expect(e.eventId).toBe(`authenticated:${record.recordId}:verification`);
+    expect(e.eventId).toBe(`authenticated:trajectory:${record.taskId}:${record.trajectoryId}:verification`);
     expect(e.requestId).toBe(`workload:${record.taskId}:${record.trajectoryId}`);
-    expect(e.attemptId).toBe(record.recordId);
+    expect(e.attemptId).toBe(`trajectory:${record.taskId}:${record.trajectoryId}`);
     expect(e.taskNiche).toEqual({ coding: 1 });
     expect(e.provider).toBe('acme');
     expect(e.model).toBe('coder');
@@ -67,9 +67,55 @@ describe('learningEventsFromWorkloadEvidence', () => {
     expect(e.verifierReliability).toBe(1);
     expect(e.evidenceStatus).toBe('observed');
     expect(e.evidenceReferences).toEqual(
-      [record.verification.receiptId, record.verification.receiptDigest].filter(Boolean)
+      [record.verification.receiptId, record.verification.receiptDigest, record.recordId].filter(Boolean)
     );
     expect(e.timestamp).toBe(record.verification.timestamp);
+  });
+
+  it('emits ONE event for a multi-request trajectory (4 requests -> 1 quality observation)', () => {
+    // Four requests of the same candidate for the same task, sharing one
+    // trajectory and one signed receipt. They must produce ONE quality event.
+    const recordIds = ['t1-r1', 't1-r2', 't1-r3', 't1-r4'];
+    const records = recordIds.map((rid) =>
+      makeEvidenceRecord({
+        recordId: rid,
+        taskId: 't1',
+        provider: 'acme',
+        model: 'coder',
+        modelVersion: '1',
+        trajectoryId: 'traj:t1:coder',
+        trajectoryAttemptIds: recordIds,
+        receiptId: 'receipt:t1:coder',
+      })
+    );
+    const result = learningEventsFromWorkloadEvidence(records, { receiptSecret: TEST_SECRET });
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0].taskOutcome).toBe('success');
+    expect(result.events[0].verifierScore).toBe(1);
+    // all four attempts are referenced in the evidence
+    for (const rid of recordIds) {
+      expect(result.events[0].evidenceReferences).toContain(rid);
+    }
+  });
+  
+  it('rejects a trajectory with contradictory task outcomes', () => {
+    const recordIds = ['t1-r1', 't1-r2'];
+    const records = recordIds.map((rid, i) =>
+      makeEvidenceRecord({
+        recordId: rid,
+        taskId: 't1',
+        provider: 'acme',
+        model: 'coder',
+        modelVersion: '1',
+        trajectoryId: 'traj:t1:contradiction',
+        trajectoryAttemptIds: recordIds,
+        receiptId: 'receipt:t1:contradiction',
+        exitCodes: i === 0 ? {} : { test: 1 },
+      })
+    );
+    const result = learningEventsFromWorkloadEvidence(records, { receiptSecret: TEST_SECRET });
+    expect(result.events).toEqual([]);
+    expect(result.rejected.map((r) => r.reasons.join(' ')).join(' | ')).toContain('contradictory');
   });
 
   it('records score 0 for a verified failure', () => {
@@ -153,6 +199,31 @@ describe('applyAuthenticatedOutcomeLearning', () => {
     const state = proj.store.getQuality(key);
     expect(state!.beta).toBeGreaterThan(1);
     expect(state!.alpha).toBe(1);
+  });
+
+  it('counts a 4-request trajectory as ONE posterior update, not four', () => {
+    const proj = projection();
+    const recordIds = ['t1-r1', 't1-r2', 't1-r3', 't1-r4'];
+    const records = recordIds.map((rid) =>
+      makeEvidenceRecord({
+        recordId: rid,
+        taskId: 't1',
+        provider: 'acme',
+        model: 'coder',
+        modelVersion: '1',
+        trajectoryId: 'traj:t1:coder',
+        trajectoryAttemptIds: recordIds,
+        receiptId: 'receipt:t1:coder',
+      })
+    );
+    const res = applyAuthenticatedOutcomeLearning(proj, records, {
+      receiptSecret: TEST_SECRET,
+    });
+    expect(res.applied).toBe(1);
+    const state = proj.store.getQuality(posteriorKey('acme/coder@1', 'coding'))!;
+    // prior alpha=1, beta=1; ONE success -> alpha=2, beta=1 (not alpha=5)
+    expect(state.alpha).toBe(2);
+    expect(state.beta).toBe(1);
   });
 
   it('does not learn from an unverified outcome', () => {

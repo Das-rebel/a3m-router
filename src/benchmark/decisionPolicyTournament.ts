@@ -35,6 +35,11 @@ import {
   type DecisionPolicyDescriptor,
 } from '../routing/decisionPolicy';
 import { splitTournamentHoldout } from './modelTournament';
+import {
+  defaultTaskGroupKey,
+  splitGroupedHoldout,
+  type GroupedSplitMode,
+} from './groupedHoldoutSplit';
 
 export const DECISION_POLICY_TOURNAMENT_SCHEMA_VERSION = 'decision-policy-tournament-v1';
 export const DECISION_POLICY_TOURNAMENT_BOOTSTRAP_SEED = 1337;
@@ -64,6 +69,16 @@ export interface PolicyTournamentTask {
   costs?: Record<string, number | null>;
   /** Coding-agent stage, when known (defaults to `unknown`). */
   stage?: 'plan' | 'act' | 'observe' | 'repair' | 'verify' | 'unknown';
+  /**
+   * Source or task-family group. Tasks sharing a group are never separated
+   * across the train/holdout boundary. Defaults to the task-id source prefix.
+   */
+  sourceGroup?: string;
+  /** Trajectory identity, when known. Included in the group key so that a
+   *  trajectory's attempts cannot straddle the split. */
+  trajectoryId?: string;
+  /** ISO timestamp, used for chronological splits. */
+  timestamp?: string;
 }
 
 export interface PolicyTournamentLift {
@@ -99,6 +114,7 @@ export interface PolicyTournamentResult {
   generatedAt: string;
   splitSeed: number;
   holdoutFraction: number;
+  splitMode: GroupedSplitMode;
   bootstrapSamples: number;
   holdoutTaskIds: string[];
   trainingTaskIds: string[];
@@ -114,6 +130,16 @@ export interface PolicyTournamentInput {
   holdoutFraction?: number;
   splitSeed?: number;
   bootstrapSamples?: number;
+  /**
+   * Holdout split mode.
+   * - 'grouped' (default): tasks are split by source/family group so
+   *   correlated examples stay together.
+   * - 'chronological_grouped': groups are additionally ordered by time and
+   *   the holdout is the newest end, so training precedes holdout in time.
+   */
+  splitMode?: GroupedSplitMode;
+  /** Override the group resolver (defaults to sourceGroup + trajectoryId). */
+  splitGroupKeyOf?: (task: PolicyTournamentTask) => string;
   /** Shared constraints applied to every policy (e.g. token estimates for cost). */
   constraints?: DecisionConstraints;
   /** Optional legacy selector used for the `liftVsLegacy` comparison. */
@@ -249,9 +275,35 @@ export function runDecisionPolicyTournament(
   const candidateIds = candidates.map((c) => c.candidateId);
   const candidateSet = new Set(candidateIds);
 
-  const split = splitTournamentHoldout(input.tasks, holdoutFraction, splitSeed);
-  const trainingTasks = split.training;
-  const holdoutIds = split.holdoutIds;
+  const splitMode: GroupedSplitMode = input.splitMode ?? 'grouped';
+  const groupKeyOf =
+    input.splitGroupKeyOf ??
+    ((t: PolicyTournamentTask) =>
+      t.sourceGroup ??
+      (t.trajectoryId ? `${defaultTaskGroupKey(t.taskId)}::${t.trajectoryId}` : defaultTaskGroupKey(t.taskId)));
+
+  let trainingTasks: PolicyTournamentTask[];
+  let holdoutIds: string[];
+  if (splitMode === 'grouped') {
+    const split = splitGroupedHoldout(input.tasks, {
+      holdoutFraction,
+      splitSeed,
+      mode: 'grouped',
+      groupKeyOf,
+    });
+    trainingTasks = split.training;
+    holdoutIds = split.holdoutIds;
+  } else {
+    const split = splitGroupedHoldout(input.tasks, {
+      holdoutFraction,
+      splitSeed,
+      mode: 'chronological_grouped',
+      groupKeyOf,
+      chronologicalKeyOf: (t: PolicyTournamentTask) => t.timestamp,
+    });
+    trainingTasks = split.training;
+    holdoutIds = split.holdoutIds;
+  }
   const holdoutTasks = input.tasks.filter((t) => holdoutIds.includes(t.taskId));
 
   // ---- training-only evidence ----
@@ -447,6 +499,7 @@ export function runDecisionPolicyTournament(
     generatedAt,
     splitSeed,
     holdoutFraction,
+    splitMode,
     bootstrapSamples,
     holdoutTaskIds: holdoutIds,
     trainingTaskIds: trainingTasks.map((t) => t.taskId).sort(),

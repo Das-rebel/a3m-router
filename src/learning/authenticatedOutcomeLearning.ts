@@ -50,6 +50,14 @@ export interface AuthenticatedOutcomeLearningOptions {
   receiptSecret: string;
   /** Decision policy version recorded on the generated events. */
   decisionPolicyVersion?: string;
+  /**
+   * Measurement reliability of the verifier for the property it tests,
+   * 0..1. This is separate from receipt authenticity: an HMAC proves the
+   * receipt came from the trusted runner, it does not prove the test suite
+   * measures actual task completion. Defaults to 1 for the deterministic
+   * coding contract, and must be lowered for less direct verifiers.
+   */
+  verifierReliability?: number;
 }
 
 export interface RejectedEvidence {
@@ -88,6 +96,8 @@ export function learningEventsFromWorkloadEvidence(
   const policyVersion =
     options.decisionPolicyVersion ?? 'workload-coding-pilot-v1';
 
+  // 1. Validate every record first (receipt authenticity + contract).
+  const validRecords: WorkloadEvidenceRecord[] = [];
   for (const record of records) {
     const contract = CONTRACTS.get(String(record?.contractId));
     if (!contract) {
@@ -112,48 +122,107 @@ export function learningEventsFromWorkloadEvidence(
       unverified++;
       continue;
     }
+    validRecords.push(record);
+  }
 
-    const success = record.taskOutcome === 'success';
-    const receiptId = record.verification?.receiptId ?? record.receipt?.receiptId ?? null;
-    const receiptDigest = record.verification?.receiptDigest ?? null;
-    const references = [receiptId, receiptDigest].filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
+  // 2. Group request-level records into candidate-task trajectories.
+  //
+  //    One candidate-task trajectory = ONE task-quality observation, no matter
+  //    how many provider requests/retries it contains. Counting each request
+  //    would turn four retries of one task into four independent successes and
+  //    inflate the effective sample size. (The four attempts remain in the
+  //    workload evidence ledger for transport, latency, cost and debugging.)
+  const byTrajectory = new Map<string, WorkloadEvidenceRecord[]>();
+  for (const record of validRecords) {
+    const key = `${record.taskId}\u0000${record.trajectoryId ?? 'legacy'}`;
+    const arr = byTrajectory.get(key) ?? [];
+    arr.push(record);
+    byTrajectory.set(key, arr);
+  }
+
+  // 3. Emit one deterministic verification event per trajectory.
+  const trajectoryKeys = [...byTrajectory.keys()].sort();
+  for (const key of trajectoryKeys) {
+    const group = byTrajectory.get(key)!;
+    const candidateIds = new Set(
+      group.map((r) => `${r.provider}/${r.model}@${r.modelVersion}`)
     );
+    if (candidateIds.size > 1) {
+      for (const r of group) {
+        rejected.push({
+          recordId: r.recordId,
+          reasons: ['trajectory mixes different candidates'],
+        });
+      }
+      continue;
+    }
+    const outcomes = new Set(group.map((r) => r.taskOutcome));
+    if (outcomes.size > 1) {
+      for (const r of group) {
+        rejected.push({
+          recordId: r.recordId,
+          reasons: ['contradictory task outcomes within one trajectory'],
+        });
+      }
+      continue;
+    }
+
+    const first = group[0];
+    const success = first.taskOutcome === 'success';
+    const trajectoryId = first.trajectoryId ?? 'legacy';
+    const receiptId = first.verification?.receiptId ?? first.receipt?.receiptId ?? null;
+    const receiptDigest = first.verification?.receiptDigest ?? null;
+    const references = [
+      receiptId,
+      receiptDigest,
+      ...group.map((r) => r.recordId).sort(),
+    ].filter((v): v is string => typeof v === 'string' && v.length > 0);
+
+    // The latest verification timestamp among the trajectory's records.
+    let timestamp = first.verification?.timestamp ?? first.timestamp;
+    for (const r of group) {
+      const t = r.verification?.timestamp ?? r.timestamp;
+      if (Date.parse(t) > Date.parse(timestamp)) timestamp = t;
+    }
 
     const event: LearningEvent = {
-      eventId: `authenticated:${record.recordId}:verification`,
-      requestId: `workload:${record.taskId}:${record.trajectoryId ?? 'legacy'}`,
-      workflowId: `workload:${record.taskId}`,
-      attemptId: record.recordId,
+      eventId: `authenticated:trajectory:${first.taskId}:${trajectoryId}:verification`,
+      requestId: `workload:${first.taskId}:${trajectoryId}`,
+      workflowId: `workload:${first.taskId}`,
+      attemptId: `trajectory:${first.taskId}:${trajectoryId}`,
       type: 'verification_completed',
       eventSchemaVersion: LEARNING_EVENT_SCHEMA_VERSION,
       taskNiche: { coding: 1 },
       featureSchemaVersion: 'workload-coding-pilot-v1',
-      provider: record.provider,
-      model: record.model,
-      modelVersion: record.modelVersion,
-      ...(record.modelVersionSource
-        ? { modelVersionSource: record.modelVersionSource }
+      provider: first.provider,
+      model: first.model,
+      modelVersion: first.modelVersion,
+      ...(first.modelVersionSource
+        ? { modelVersionSource: first.modelVersionSource }
         : {}),
-      taskOutcome: record.taskOutcome,
-      verifierId: record.verification.verifierId,
-      verifierVersion: record.verification.verifierVersion,
+      taskOutcome: first.taskOutcome,
+      verifierId: first.verification.verifierId,
+      verifierVersion: first.verification.verifierVersion,
       verifierKind: 'deterministic',
       verifierScore: success ? 1 : 0,
-      verifierReliability: 1,
+      verifierReliability:
+        typeof options.verifierReliability === 'number' &&
+        Number.isFinite(options.verifierReliability)
+          ? Math.min(1, Math.max(0, options.verifierReliability))
+          : 1,
       verifierReliabilityReason: 'signed verifier receipt authenticated',
       evidenceType: 'deterministic',
       evidenceStatus: 'observed',
       evidenceProvenance: 'signed-verifier-receipt',
       ...(references.length > 0 ? { evidenceReferences: references } : {}),
       decisionPolicyVersion: policyVersion,
-      timestamp: record.verification?.timestamp ?? record.timestamp,
+      timestamp,
     };
 
     const eventErrors = validateLearningEvent(event);
     if (eventErrors.length > 0) {
       rejected.push({
-        recordId: record.recordId,
+        recordId: first.recordId,
         reasons: eventErrors.map((e) => `event.${e}`),
       });
       continue;

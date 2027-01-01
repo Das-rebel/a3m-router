@@ -22,6 +22,15 @@ objective moved `bbh/test` from -0.2546 to -0.0046 and `gpqa/test` from -0.1625 
 **The selection objective is explicit, configurable, and must be stated whenever a policy is
 judged against a criterion.**
 
+**Amendment (2026-12-31, aligned with ADR-011): the objective is lexicographic and quality
+constrained.** Every policy must first satisfy the hard safety, capability, version, budget and
+quality constraints, then minimise expected full-workflow cost per independently verified
+completion. A policy must not select a candidate that fails the registered quality floor (or the
+non-inferiority margin) merely because it is cheaper. ADR-011's decision objective is the
+governing hierarchy; `cost_per_verified_success` is the *ranking* step inside it, not a licence to
+accept a lower verified success rate below the registered floor. A cost-first deployment is still
+possible, but only as an explicitly registered operating mode with its own accepted trade-off.
+
 - `ChallengerConstraints.objective` takes `cost_per_verified_success` (default) or
   `verified_success`.
   - `cost_per_verified_success` picks the eligible candidate with the lowest expected cost per
@@ -47,5 +56,5 @@ judged against a criterion.**
 
 ## Non-goals
 
-- Changing the default objective. Spend optimisation remains the default for production use.
-- Claiming that either objective is universally better.
+- Selecting a model below the registered quality floor to save money.
+- Claiming that either objective is universally better without a registered quality constraint.

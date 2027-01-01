@@ -145,3 +145,47 @@ The batch ceiling is calculated from configured USD-per-million estimates and ap
 ## Status
 
 Architecture decision accepted. Implementation remains staged and evidence-gated. No model has been selected as the new production decision engine.
+
+**Amendment (2026-12-31): registry integration status and runtime-input limitations.**
+
+- **The registry is now the route path.** `routeQuery()` in `src/routing/advancedRouter.ts`
+  evaluates the registry and selects through it; `routeQueryLegacy` is the exported legacy
+  implementation that `legacy_heuristic` wraps. `legacy_heuristic` remains the **only**
+  production-influencing policy. `memory_challenger`, `cheapest_eligible`, `random_eligible` and
+  `stage_controller` are shadow-only and cannot change production routing.
+- **Shadow recording is wired in.** Non-legacy policies record recommendations alongside the
+  incumbent decision (`src/routing/decisionPolicyShadow.ts`, JSONL sink via
+  `A3M_POLICY_SHADOW_LOG`), storing no prompt or completion text.
+- **The runtime decision input is still incomplete.** `buildDecisionInput()` does not yet carry
+  the task signature, historical episodes, query-neighbour records, verified task-success
+  estimates, the current execution stage, session/model affinity, cache state and switching cost,
+  or prompt/completion token estimates. It constructs candidates with `available: true` and does
+  not reliably represent the legacy-eligible candidate set, so the shared eligibility gate can
+  regard a candidate as eligible that the production router's diagnostics would exclude. Until
+  this is closed, the shadow policies are evaluated against an impoverished input and their
+  agreement rates are not comparable to production.
+- **Four loosely coordinated systems exist.** The new registry, the legacy Monte Carlo shadow
+  path, the legacy memory-challenger shadow path and the durable `LearningProjection` are
+  separate implementations. They must converge on one runtime interface:
+  `routeQuery()` -> authoritative eligibility -> canonical `DecisionInput` -> snapshot of
+  customer memory -> registered policy portfolio -> shadow decision records -> later verified
+  outcome linkage.
+- **Holdout protocol must change.** The decision-policy tournament currently splits by a
+  deterministic hash of task ids. The next evaluation must split by (1) source or task family
+  group, (2) time where temporal evidence is relevant, (3) complete task/trajectory identity, and
+  (4) a sealed holdout that is never used for tuning, calibration or retrieval. The LLMRouterBench
+  result remains **exploratory** — some evaluation outcomes were reused internally for fitting and
+  comparison — and must not become a training set for future A3M policies.
+- **A benchmark report must declare its snapshot.** Every report names the exact upstream release,
+  commit or archive digest, model coverage, selected slices, outcome provenance and the
+  train/evaluation boundary. Figures describing different upstream releases must not be presented
+  as the same snapshot without reconciliation.
+
+**Portfolio expansion (deferred, registered).** The comparison table should eventually include
+RouteFM (anonymous candidate pools and cold start), SaveRouter (cost of acquiring feedback),
+TRACE-Router (task-level backend selection and session pinning versus per-step switching), and
+human preference evidence as a *distinct evidence class* from objective verification. None of
+these may be implemented before the evidence-boundary work in ADR-015 is complete.
+
+See also [ADR-015](ADR-015-typed-evidence-and-trajectory-learning.md) for the typed-evidence and
+trajectory-level learning rules that this decision depends on.

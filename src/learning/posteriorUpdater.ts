@@ -8,7 +8,7 @@
  * - duplicates are ignored by eventId.
  */
 
-import type { LearningEvent } from './eventLedger';
+import { isQualityBearingEvidenceType, type LearningEvent } from './eventLedger';
 import { PosteriorStore, posteriorKey } from '../decision/posteriorStore';
 import { candidateIdentity } from '../identity/candidateIdentity';
 import { dominantNiche } from '../decision/monteCarloEngine';
@@ -91,6 +91,14 @@ export function applyLearningEvent(
     case 'verification_completed': {
       if (!key) return { status: 'not_learnable' };
       if (e.taskOutcome === 'unverified' || e.taskOutcome == null) return { status: 'not_learnable' };
+      // Typed evidence: response-contract validity (schema), transport and
+      // usability evidence must never move the task-quality posterior.
+      if (e.evidenceType !== undefined && !isQualityBearingEvidenceType(e.evidenceType)) {
+        return {
+          status: 'not_learnable',
+          detail: `evidence_type_${e.evidenceType}_is_not_task_quality`,
+        };
+      }
       if (e.verifierScore == null || !Number.isFinite(e.verifierScore)) return { status: 'not_learnable' };
       const score = Math.min(1, Math.max(0, e.verifierScore));
       const weight = verificationWeight(e);

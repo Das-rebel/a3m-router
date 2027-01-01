@@ -58,6 +58,24 @@ A3M should reason about both **which candidate** and **how to execute**. The sup
 
 The route-topology decision must obey the same hard constraints and budget ceilings as candidate selection. Parallelism is not automatically better and must never be enabled merely to maximise diversity or the number of model calls.
 
+**Amendment (2026-12-31): topology proposals are not yet orchestration.**
+
+- `src/routing/executionTopology.ts` and the `stage_controller` policy **propose** a topology
+  (`single`, `sequential_fallback`, `bounded_parallel_ensemble`). They do not execute it. Nothing
+  in the request path currently drives a multi-model plan from a proposal, and the proposal is not
+  yet linked to the strategy-level identity introduced by
+  [ADR-015](ADR-015-typed-evidence-and-trajectory-learning.md).
+- **A bounded parallel ensemble is not a subtask swarm.** `bounded_parallel_ensemble` sends the
+  *same* request to several candidates and combines their outputs. An agent swarm (Kimi-style
+  subtask orchestration) decomposes a task into dependent subtasks, allocates a model or skill per
+  subtask, runs independent subtasks concurrently, aggregates the results and verifies the whole.
+  These are different products. A3M currently has the former; it does not have the latter, and this
+  record does not claim otherwise.
+- A genuine orchestration layer would additionally require task decomposition, a dependency graph,
+  subtask contracts, model/skill allocation, result aggregation and final verification, plus the
+  `taskRunId`/`strategyRunId`/`decisionId` accounting that ADR-015 defines. That is registered as
+  future work (P2.2), not as current capability.
+
 ### 3. Preserve optional resilience and execution capabilities
 
 - Preserve the feature-flagged `A3M_ECOSYSTEM_ROUTING=1` operational resilience mechanism as a separate optional provider-health layer. Its ALC transport derating must not be treated as task-quality evidence; its pheromone updates require independently verified task outcomes. The simulation report is not a claim of production lift.
@@ -130,6 +148,8 @@ For each, report baseline, matched task count, exact model/version coverage, pri
 - The deterministic heuristic and optional ensemble remain explicit baselines and execution capabilities.
 - The memory challenger, Monte Carlo policy and all new learned policies remain non-production until they pass the registered gates. This ADR does not authorize a policy activation or merge into production.
 - Future routing changes should add evidence-backed capability without regressing the low-friction gateway, agent integration and execution paths.
+- Topology is currently a *proposal* surface, not an orchestration surface. Documentation, product
+  claims and the decision graph must not describe A3M as executing multi-model agent workflows.
 
 ## Rejected alternatives
 

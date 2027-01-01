@@ -121,6 +121,29 @@ The following now hold:
 - Provider-reported exact versions, configured versions and model-version
   provenance from ADR-008 flow into every record.
 
+**Amendment (2026-12-31): typed evidence and one quality observation per trajectory.**
+
+- **Schema validity is not task success.** `EVIDENCE_TYPES` now distinguishes `'schema'`
+  (response-contract validity: JSON parse, tool name offered, valid tool arguments,
+  non-truncated) and `'tool_execution'` from task-quality evidence. Gateway contract verifiers
+  set `evidenceType: 'schema'` on their verification, and `applyLearningEvent` refuses to update
+  the task-quality posterior for non-quality evidence types
+  (`NON_QUALITY_EVIDENCE_TYPES = ['transport', 'usability', 'schema', 'tool_execution']`).
+  A valid tool-call JSON response can no longer raise a model's task-quality posterior.
+- **One candidate-task trajectory = one quality observation.**
+  `authenticatedOutcomeLearning.learningEventsFromWorkloadEvidence()` now groups authenticated
+  request-level records by trajectory (`taskId` + `trajectoryId`) and emits exactly one
+  `verification_completed` event per verified trajectory, with the constituent attempt ids in
+  `evidenceReferences`. Four requests for one task produce one posterior update, not four.
+  Trajectories with mixed candidates or contradictory outcomes are rejected.
+- **Verifier reliability is separate from receipt authenticity.** The reliability weight is
+  configurable (`AuthenticatedOutcomeLearningOptions.verifierReliability`, default 1 for the
+  deterministic coding contract) instead of assuming that a valid HMAC signature means perfect
+  measurement reliability.
+- Executable regression tests: `tests/learning/authenticatedOutcomeLearning.test.ts`
+  (trajectory grouping, 4 requests -> 1 update, contradictory trajectory rejection) and the
+  evidence-type gate tests in `tests/learning/`.
+
 ## Non-goals
 
 - Running paid inference on a real workload before a cost estimate is approved.

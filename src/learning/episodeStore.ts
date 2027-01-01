@@ -51,6 +51,7 @@ import {
   type TransportOutcome,
 } from './eventLedger';
 import type { VerifierKind } from '../evaluation/verifierRegistry';
+import type { EvidenceType } from './eventLedger';
 import { isModelVersionSource, type ModelVersionSource } from '../identity/modelVersionProvenance';
 import type { TaskSignature } from './taskSignature';
 import { withFileLock } from '../utils/fileLock';
@@ -99,6 +100,12 @@ export interface AttemptVerification {
   verifierKind?: VerifierKind;
   verifierScore?: number;
   verifierReliability?: number;
+  /**
+   * The kind of evidence this verification actually establishes.
+   * 'schema' (response contract/format validity) is never task success and
+   * never updates the task-quality posterior.
+   */
+  evidenceType?: EvidenceType;
   evidenceStatus?: EvidenceStatus;
   evidenceProvenance?: string;
   evidenceReferences?: string[];

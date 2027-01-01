@@ -922,7 +922,8 @@ export class GatewayMemory {
             verifierReliability: v.verifierReliability,
             verifierReliabilityReason: v.evidenceProvenance,
             evidenceStatus: v.evidenceStatus ?? 'observed',
-            evidenceType: v.verifierKind === 'model' ? 'model' : 'deterministic',
+            evidenceType:
+              v.evidenceType ?? (v.verifierKind === 'model' ? 'model' : 'deterministic'),
             evidenceProvenance: v.evidenceProvenance,
             evidenceReferences: v.evidenceReferences,
             timestamp: completedAt,

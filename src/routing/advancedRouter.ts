@@ -20,6 +20,14 @@ import { globalEcosystemRouter } from "./ecosystemRouter";
 import { decisionEngineMode, recordShadow, shadowCandidateIdentity, shadowCandidateModel, type ShadowCandidateInput } from "./shadowDecision";
 import { recordMemoryChallengerShadow, resolveChallengerConstraintsFromEnv } from "./memoryChallengerShadow";
 import { getGatewayMemory } from "../learning/durableMemory";
+import { deriveTaskSignature, type TaskSignature } from "../learning/taskSignature";
+import {
+  queryNeighbourTaskFromSignature,
+  type QueryNeighbourOutcome,
+  type QueryNeighbourTask,
+} from "../learning/queryNeighbourChallenger";
+import { isQualityBearingEvidenceType } from "../learning/eventLedger";
+import type { Episode } from "../learning/episodeStore";
 import type { MemoryChallengerCandidate } from "../learning/memoryChallenger";
 import {
   createDefaultDecisionPolicyRegistry,
@@ -1046,6 +1054,121 @@ interface ScoringCandidate {
   total_score: number;
 }
 
+/**
+ * The authoritative legacy eligibility computation.
+ *
+ * Eligibility is decided BEFORE any scoring: catalog presence, credentials,
+ * safety-classifier exclusion, multimodal capability, ecosystem circuit state
+ * and the budget cap gate the candidate pool. Score adjustments happen later
+ * and can only REORDER eligible candidates.
+ *
+ * This is extracted as a pure function so that the decision-policy registry
+ * receives the SAME eligible set the production router uses, rather than a
+ * re-derived approximation (ADR-011).
+ */
+export interface LegacyEligibilityInput {
+  candidateNames: string[];
+  profiles: Record<string, ModelProfile | undefined>;
+  features: ReturnType<typeof extractQueryFeatures>;
+  budgetMultiplier: number;
+}
+
+export interface LegacyEligibilityResult {
+  eligibleNames: string[];
+  exclusion: Map<string, CandidateExclusionReason[]>;
+  budgetWaived: boolean;
+  budgetEligible: string[];
+  structurallyEligible: string[];
+  /** Whether a relative budget cap was enforced at all. */
+  budgetEnforced: boolean;
+  /** The reference cost the cap is expressed against. */
+  budgetReference: number;
+  /** The absolute per-request cost cap. */
+  budgetCap: number;
+  /** Whether multimodal capability was required for this pool. */
+  requireMultimodal: boolean;
+}
+
+export function computeLegacyEligibility(input: LegacyEligibilityInput): LegacyEligibilityResult {
+  const { candidateNames, profiles, features, budgetMultiplier } = input;
+
+  // Roster hygiene: safety/moderation classifiers must never be chat candidates.
+  const isNotSafetyModel = (name: string) =>
+    !/content.?safety|moderation|guard|shield|llamaguard|prompt.?guard/i.test(name);
+
+  const exclusion = new Map<string, CandidateExclusionReason[]>();
+
+  // Missing capability: on multimodal queries, models without multimodal
+  // support are ineligible — but only if at least one candidate supports it.
+  const hasMultimodalCandidate = candidateNames.some(
+    (n) => profiles[n] && profiles[n].supports_multimodal === true
+  );
+  const requireMultimodal = features.is_multimodal && hasMultimodalCandidate;
+
+  for (const name of candidateNames) {
+    const reasons: CandidateExclusionReason[] = [];
+    if (!profiles[name]) {
+      reasons.push('not_in_provider_catalog');
+    } else {
+      if (!isNotSafetyModel(name)) reasons.push('safety_classifier_model');
+      if (!profiles[name].pricing_known && budgetMultiplier < 1) reasons.push('unknown_pricing');
+      if (requireMultimodal && profiles[name].supports_multimodal !== true) {
+        reasons.push('missing_multimodal_capability');
+      }
+      if (
+        globalEcosystemRouter.cfg.enabled &&
+        !globalEcosystemRouter.isAvailable(profiles[name].provider)
+      ) {
+        reasons.push('ecosystem_circuit_open');
+      }
+    }
+    if (reasons.length > 0) exclusion.set(name, reasons);
+  }
+
+  // === BUDGET CAP ===
+  const candidateProfiles = candidateNames
+    .map((name) => profiles[name])
+    .filter((profile): profile is ModelProfile => profile !== undefined);
+  const candidateAvgCosts = candidateProfiles
+    .filter((p) => p.pricing_known)
+    .map((p) => (p.cost_per_1k_input + p.cost_per_1k_output) / 2);
+  const budgetReference = candidateAvgCosts.length > 0 ? Math.max(...candidateAvgCosts) : 0;
+  const budgetCap = budgetMultiplier * budgetReference;
+  const withinBudget = (name: string) =>
+    profiles[name].pricing_known &&
+    (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
+
+  const structurallyEligible = candidateNames.filter((n) => !exclusion.has(n));
+  const budgetEnforced = budgetMultiplier < 1;
+  const budgetEligible = budgetEnforced
+    ? structurallyEligible.filter(withinBudget)
+    : structurallyEligible;
+  const budgetWaived = budgetEnforced && structurallyEligible.length > 0 && budgetEligible.length === 0;
+  const eligibleNames = budgetWaived ? structurallyEligible : budgetEligible;
+  if (!budgetWaived) {
+    const eligibleSet = new Set(budgetEligible);
+    for (const name of structurallyEligible) {
+      if (!eligibleSet.has(name)) {
+        const r = exclusion.get(name);
+        if (r) r.push('over_budget');
+        else exclusion.set(name, ['over_budget']);
+      }
+    }
+  }
+
+  return {
+    eligibleNames,
+    exclusion,
+    budgetWaived,
+    budgetEligible,
+    structurallyEligible,
+    budgetEnforced,
+    budgetReference,
+    budgetCap,
+    requireMultimodal,
+  };
+}
+
 export function routeQueryLegacy(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {
   // Use cached profiles instead of rebuilding on every routeQuery call.
   const profiles = getModelProfiles();
@@ -1061,77 +1184,23 @@ export function routeQueryLegacy(prompt: string, available_models?: string[], bu
     .map(name => profiles[name])
     .filter((profile): profile is ModelProfile => profile !== undefined);
 
-  // Roster hygiene: safety/moderation classifiers (e.g. nemotron content-safety)
-  // must never be chat candidates — they answer "User Safety: safe" to prompts.
-  const isNotSafetyModel = (name: string) =>
-    !/content.?safety|moderation|guard|shield|llamaguard|prompt.?guard/i.test(name);
-
   // === FILTER FIRST — eligibility is decided BEFORE any scoring ===
-  // Hard constraints (catalog presence + credentials via providerConfig,
-  // safety-classifier exclusion, multimodal capability, ecosystem circuit
-  // state, budget cap) gate eligibility. Score adjustments (diversity,
-  // ecosystem rescore) happen later and can only REORDER eligible
-  // candidates — never smuggle an ineligible one back in.
-  const exclusion = new Map<string, CandidateExclusionReason[]>();
-
-  // Missing capability: on multimodal queries, models without multimodal
-  // support are ineligible — but only if at least one candidate supports it
-  // (graceful degradation: a multimodal-only pool must still route).
-  const hasMultimodalCandidate = candidate_names.some(
-    n => profiles[n] && profiles[n].supports_multimodal === true
-  );
-  const requireMultimodal = features.is_multimodal && hasMultimodalCandidate;
-
-  for (const name of candidate_names) {
-    const reasons: CandidateExclusionReason[] = [];
-    if (!profiles[name]) {
-      reasons.push('not_in_provider_catalog');
-    } else {
-      if (!isNotSafetyModel(name)) reasons.push('safety_classifier_model');
-      if (!profiles[name].pricing_known && budget_multiplier < 1) reasons.push('unknown_pricing');
-      if (requireMultimodal && profiles[name].supports_multimodal !== true) {
-        reasons.push('missing_multimodal_capability');
-      }
-      // Circuit-open filtering (ecosystem mode only): a provider whose ALC
-      // load factor has reached 0 gets no traffic. Inert with the default
-      // ALC cap (effort ≤ 0.95 ⇒ load factor > 0), but enforces the contract
-      // if the effort source ever hard-closes a circuit.
-      if (globalEcosystemRouter.cfg.enabled &&
-          !globalEcosystemRouter.isAvailable(profiles[name].provider)) {
-        reasons.push('ecosystem_circuit_open');
-      }
-    }
-    if (reasons.length > 0) exclusion.set(name, reasons);
-  }
-
-  // === BUDGET CAP (see BUDGET POLICY block above) ===
-  // Reference only the declared candidate pool. Unoffered catalogue models
-  // must not inflate the budget available to this request.
-  const candidateAvgCosts = candidateProfiles
-    .filter((p) => p.pricing_known)
-    .map(p => (p.cost_per_1k_input + p.cost_per_1k_output) / 2);
-  const budgetReference = candidateAvgCosts.length > 0 ? Math.max(...candidateAvgCosts) : 0;
-  const budgetCap = budget_multiplier * budgetReference;
-  const withinBudget = (name: string) =>
-    profiles[name].pricing_known &&
-    (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
-
-  const structurallyEligible = candidate_names.filter(n => !exclusion.has(n));
-  const budgetEnforced = budget_multiplier < 1;
-  const budgetEligible = budgetEnforced
-    ? structurallyEligible.filter(withinBudget)
-    : structurallyEligible;
-  const budgetWaived = budgetEnforced && structurallyEligible.length > 0 && budgetEligible.length === 0;
-  const eligibleNames = budgetWaived ? structurallyEligible : budgetEligible;
-  if (!budgetWaived) {
-    const eligibleSet = new Set(budgetEligible);
-    for (const name of structurallyEligible) {
-      if (!eligibleSet.has(name)) {
-        const r = exclusion.get(name);
-        if (r) r.push('over_budget'); else exclusion.set(name, ['over_budget']);
-      }
-    }
-  }
+  // See computeLegacyEligibility(): the authoritative gate is a pure function
+  // shared with the decision-policy registry.
+  const {
+    eligibleNames,
+    exclusion,
+    budgetWaived,
+    budgetEnforced,
+    budgetReference,
+    budgetCap,
+    requireMultimodal,
+  } = computeLegacyEligibility({
+    candidateNames: candidate_names,
+    profiles,
+    features,
+    budgetMultiplier: budget_multiplier,
+  });
 
   const diagnosticsCandidates: CandidateDiagnostic[] = candidate_names.map((name): CandidateDiagnostic | null => {
     const r = exclusion.get(name);
@@ -1451,6 +1520,16 @@ export function productionDecisionPolicyId(): string {
  * which legacy reports as not_in_provider_catalog). The shared gate therefore
  * cannot filter the legacy pool.
  */
+/**
+ * Build the canonical DecisionInput for the policy registry.
+ *
+ * The registry must receive the SAME eligible set the production router uses,
+ * and the SAME customer memory the shadow policies are meant to learn from.
+ * Candidates are therefore marked available/unavailable using the
+ * authoritative legacy eligibility gate, and the input carries the task
+ * signature, the historical episodes and the query-neighbour index built from
+ * those episodes (ADR-011, ADR-013).
+ */
 function buildDecisionInput(
   prompt: string,
   available_models?: string[],
@@ -1461,15 +1540,37 @@ function buildDecisionInput(
     available_models && available_models.length > 0
       ? [...new Set(available_models)]
       : Object.keys(profiles);
+
+  // The authoritative eligibility gate, shared with the production router.
+  const features = extractQueryFeatures(prompt);
+  let eligibleNames: string[] = names;
+  let exclusion: Map<string, CandidateExclusionReason[]> = new Map();
+  try {
+    const result = computeLegacyEligibility({
+      candidateNames: names,
+      profiles,
+      features,
+      budgetMultiplier: budget_multiplier,
+    });
+    eligibleNames = result.eligibleNames;
+    exclusion = result.exclusion;
+  } catch {
+    // If the gate cannot be computed, fall back to "all available" rather
+    // than silently excluding everything.
+    eligibleNames = names;
+  }
+  const eligibleSet = new Set(eligibleNames);
+
   const candidates: DecisionCandidate[] = names.map((name) => {
     const profile = profiles[name];
+    const isEligible = eligibleSet.has(name);
     if (!profile) {
       return {
         candidateId: `${name}@unknown`,
         model: name,
         provider: 'unknown',
         modelVersion: 'unknown',
-        available: true,
+        available: isEligible,
         supportsTools: null,
         supportsStreaming: null,
         supportsMultimodal: null,
@@ -1483,7 +1584,7 @@ function buildDecisionInput(
       model: profile.name,
       provider: profile.provider,
       modelVersion: profile.modelVersion ?? 'unknown',
-      available: true,
+      available: isEligible,
       // The legacy profile does not declare tool/streaming capability.
       supportsTools: null,
       supportsStreaming: null,
@@ -1496,16 +1597,79 @@ function buildDecisionInput(
           : null,
     };
   });
+
+  // The privacy-safe task signature for this request.
+  let taskSignature: TaskSignature | undefined;
+  try {
+    taskSignature = deriveTaskSignature({ prompt });
+  } catch {
+    taskSignature = undefined;
+  }
+
+  // The customer's durable memory: historical episodes and the neighbour index
+  // derived from them. Never the prompt text — only signature terms.
+  let episodes: Episode[] | undefined;
+  let neighbourTasks: QueryNeighbourTask[] | undefined;
+  try {
+    const mem = getGatewayMemory();
+    const list = mem ? mem.episodes() : [];
+    if (list.length > 0) {
+      episodes = list;
+      neighbourTasks = buildNeighbourTasksFromEpisodes(list);
+    }
+  } catch {
+    episodes = undefined;
+    neighbourTasks = undefined;
+  }
+
   return {
     requestId: `route-${Date.now()}-${++_decisionRequestSeq}`,
     prompt,
     candidates,
-    // No shared-gate filtering for the production legacy policy: the legacy
-    // router applies its own safety/capability/budget rules and must receive
-    // exactly the caller's candidate pool and budget multiplier.
+    // The legacy production policy applies its own safety/capability/budget
+    // rules and must receive exactly the caller's candidate pool and budget
+    // multiplier, so no extra constraints are imposed here.
     constraints: {},
     budgetMultiplier: budget_multiplier,
+    ...(taskSignature ? { taskSignature } : {}),
+    ...(episodes ? { episodes } : {}),
+    ...(neighbourTasks ? { neighbourTasks } : {}),
+    nowMs: Date.now(),
   };
+}
+
+/**
+ * Build the privacy-safe query-neighbour index from durable episodes.
+ *
+ * Only signature terms and verified outcomes are used — never prompt text.
+ */
+function buildNeighbourTasksFromEpisodes(episodes: Episode[]): QueryNeighbourTask[] {
+  const tasks: QueryNeighbourTask[] = [];
+  for (const episode of episodes) {
+    const request = episode.request;
+    if (!request) continue;
+    const outcomes: QueryNeighbourOutcome[] = [];
+    for (const attempt of episode.attempts ?? []) {
+      const verification = attempt.verification;
+      if (!verification) continue;
+      // Only quality-bearing evidence may become a success/failure outcome.
+      if (!isQualityBearingEvidenceType(verification.evidenceType)) continue;
+      if (verification.outcome !== 'success' && verification.outcome !== 'failure') continue;
+      outcomes.push({
+        candidateId: attempt.candidateId,
+        outcome: verification.outcome,
+      });
+    }
+    if (outcomes.length === 0) continue;
+    tasks.push(
+      queryNeighbourTaskFromSignature({
+        taskId: request.requestId,
+        taskSignature: request.taskSignature,
+        outcomes,
+      })
+    );
+  }
+  return tasks;
 }
 
 export function routeQuery(prompt: string, available_models?: string[], budget_multiplier: number = 1.0): RouteDecision {

@@ -396,22 +396,33 @@ export function createLegacyHeuristicPolicy(
         return finalize(out, input, context, startedAt);
       }
 
-      const eligibleModels = context.eligibleCandidates.map((c) => c.model);
+      // The legacy selector applies its OWN eligibility gate internally (the
+      // authoritative one in advancedRouter). It must therefore receive the
+      // FULL candidate pool, not the pre-filtered shared-eligibility subset:
+      // filtering twice would apply the budget cap twice and change the
+      // budget reference. The shared gate still constrains what the policy may
+      // SELECT (see finalize()).
+      const poolModels = input.candidates.map((c) => c.model);
       let decision: RouteDecision;
       try {
-        decision = selector(input.prompt, eligibleModels, input.budgetMultiplier ?? 1.0);
+        decision = selector(input.prompt, poolModels, input.budgetMultiplier ?? 1.0);
       } catch (err) {
         out.reasonCodes = ['legacy_selector_error'];
         out.reasoning = `Legacy selector threw: ${err instanceof Error ? err.message : String(err)}`;
         return finalize(out, input, context, startedAt);
       }
 
-      const byModel = new Map(context.eligibleCandidates.map((c) => [c.model, c.candidateId]));
+      const byModel = new Map(input.candidates.map((c) => [c.model, c.candidateId]));
+      const eligibleIds = new Set(context.eligibleCandidateIds);
       const orderedCandidates: string[] = [];
       for (const m of [decision.primary_model, ...(decision.fallback_models ?? [])]) {
         if (!m) continue;
         const cid = byModel.get(m);
-        if (cid && !orderedCandidates.includes(cid)) orderedCandidates.push(cid);
+        // The shared gate is authoritative: a candidate it rejects can never be
+        // selected, and the next eligible fallback is used instead.
+        if (cid && eligibleIds.has(cid) && !orderedCandidates.includes(cid)) {
+          orderedCandidates.push(cid);
+        }
       }
       for (const c of context.eligibleCandidates) {
         if (!orderedCandidates.includes(c.candidateId)) orderedCandidates.push(c.candidateId);

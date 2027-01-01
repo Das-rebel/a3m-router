@@ -24,6 +24,8 @@ names the artifact that justifies it.
 | [ADR-011](ADR-011-evidence-first-routing-decision-model.md) | Use an evidence-first, pluggable routing decision model; do not reintroduce Jev | Accepted (architecture; rollout gated) | 2026-12-31 | refines ADR-001, informs ADR-002, ADR-003, ADR-005, ADR-008, ADR-009 |
 | [ADR-012](ADR-012-preserve-router-execution-product.md) | Preserve A3M's routing and execution product; memory is its compounding intelligence layer | Accepted (strategic architecture; rollout gated) | 2026-12-31 | refines ADR-001 and ADR-011; informs ADR-002, ADR-005, ADR-009, ADR-010 |
 | [ADR-013](ADR-013-one-active-routing-milestone.md) | One active routing milestone; scope follows evidence | Accepted (delivery policy) | 2027-01-01 | refines ADR-001, ADR-011, ADR-012 |
+| [ADR-014](ADR-014-isolated-verifier-execution.md) | Isolated and reproducible verifier execution; the signing key never enters the sandbox | Accepted | 2026-12-31 | refines ADR-009 and ADR-015; informs ADR-001 |
+| [ADR-015](ADR-015-typed-evidence-and-trajectory-learning.md) | Typed evidence and trajectory-level learning; one verified trajectory is one quality observation | Accepted | 2026-12-31 | refines ADR-009 and ADR-011; informs ADR-001 |
 
 ## Graph shape
 
@@ -57,6 +59,12 @@ names the artifact that justifies it.
                             |
                one challenger, one proving workload,
                one end-to-end evidence-to-decision loop
+                            |
+               ADR-015 typed evidence; one trajectory =
+               one quality observation; hierarchical identity
+                            |
+               ADR-014 isolated verifier execution;
+               sandbox boundary, signer outside the sandbox
 ```
 
 ## Findings ledger

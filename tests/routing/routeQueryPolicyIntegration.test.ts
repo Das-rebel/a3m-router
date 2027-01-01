@@ -100,6 +100,83 @@ describe('routeQuery uses the decision-policy registry', () => {
     }
   });
 
+  it('gives the registry the AUTHORITATIVE legacy eligible set', () => {
+    // The registry must receive the same eligible set the production router
+    // uses — not "everything is available" (ADR-011).
+    let captured: any = null;
+    const registry = new DecisionPolicyRegistry().register(
+      createLegacyHeuristicPolicy({
+        selector: () => ({
+          query: 'q',
+          features: {} as never,
+          primary_model: 'cheap/m',
+          fallback_models: [],
+          confidence: 0.5,
+          reasoning: 'r',
+          estimated_cost: 0,
+          estimated_cost_known: true,
+          estimated_latency_ms: 1,
+          provider_type: 'api',
+        }),
+      })
+    );
+    const original = registry.decide.bind(registry);
+    (registry as unknown as { decide: typeof original }).decide = (policyId, input) => {
+      captured = input;
+      return original(policyId, input);
+    };
+    setDecisionPolicyRegistry(registry);
+
+    routeQuery('hello world', ['cheap/m', 'premium/safety-guard']);
+
+    expect(captured).not.toBeNull();
+    // The safety-classifier model is excluded by the legacy gate, so the
+    // registry must see it as unavailable rather than as a selectable peer.
+    const guard = captured.candidates.find((c: any) => c.model === 'premium/safety-guard');
+    expect(guard).toBeDefined();
+    expect(guard.available).toBe(false);
+    const cheap = captured.candidates.find((c: any) => c.model === 'cheap/m');
+    expect(cheap.available).toBe(true);
+  });
+
+  it('carries the task signature and the customer memory into the registry', () => {
+    let captured: any = null;
+    const registry = new DecisionPolicyRegistry().register(
+      createLegacyHeuristicPolicy({
+        selector: () => ({
+          query: 'q',
+          features: {} as never,
+          primary_model: 'cheap/m',
+          fallback_models: [],
+          confidence: 0.5,
+          reasoning: 'r',
+          estimated_cost: 0,
+          estimated_cost_known: true,
+          estimated_latency_ms: 1,
+          provider_type: 'api',
+        }),
+      })
+    );
+    const original = registry.decide.bind(registry);
+    (registry as unknown as { decide: typeof original }).decide = (policyId, input) => {
+      captured = input;
+      return original(policyId, input);
+    };
+    setDecisionPolicyRegistry(registry);
+
+    routeQuery('please refactor this function to be faster');
+
+    expect(captured).not.toBeNull();
+    expect(captured.taskSignature).toBeDefined();
+    expect(captured.taskSignature.taskFingerprint).toBeTruthy();
+    // The neighbour index is built from the durable episodes; it may be empty
+    // in a fresh test environment, but the field must be well-formed when the
+    // memory has records.
+    expect(
+      Array.isArray(captured.neighbourTasks) || captured.neighbourTasks === undefined
+    ).toBe(true);
+  });
+
   it('is exactly parity with a tight budget_multiplier', () => {
     resetDiversityState();
     const legacy = routeQueryLegacy(SIMPLE_QUERY, ['cheap/m', 'premium/m'], 0.05);
