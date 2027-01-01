@@ -27,6 +27,7 @@ import {
   type DecisionInput,
   type DecisionPolicyRegistry,
 } from "./decisionPolicy";
+import { recordDecisionPolicyShadow } from "./decisionPolicyShadow";
 
 // ============================================================
 // ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
@@ -1513,10 +1514,12 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
   // selector is routeQueryLegacy, so the legacy scorer runs exactly once and
   // the diversity/selection counters are updated exactly once.
   let decision: RouteDecision | null = null;
+  const registry = getDecisionPolicyRegistry();
   const policyId = productionDecisionPolicyId();
+  let decisionInput: DecisionInput | null = null;
   try {
-    const input = buildDecisionInput(prompt, available_models, budget_multiplier);
-    const output = getDecisionPolicyRegistry().decide(policyId, input);
+    decisionInput = buildDecisionInput(prompt, available_models, budget_multiplier);
+    const output = registry.decide(policyId, decisionInput);
     if (output.legacyDecision) decision = output.legacyDecision;
   } catch (err) {
     console.warn(
@@ -1527,6 +1530,22 @@ export function routeQuery(prompt: string, available_models?: string[], budget_m
   }
   if (!decision) {
     decision = routeQueryLegacy(prompt, available_models, budget_multiplier);
+  }
+
+  // A non-legacy A3M_DECISION_POLICY is shadow-only: record its recommendation
+  // next to the production choice; it never influences the result.
+  const shadowPolicyId = (process.env.A3M_DECISION_POLICY || '').trim();
+  if (shadowPolicyId && shadowPolicyId !== PRODUCTION_DECISION_POLICY && decisionInput) {
+    const legacyCandidateId =
+      decisionInput.candidates.find((c) => c.model === decision!.primary_model)?.candidateId ??
+      null;
+    recordDecisionPolicyShadow({
+      requestId: decisionInput.requestId,
+      policyId: shadowPolicyId,
+      input: decisionInput,
+      legacyCandidateId,
+      registry,
+    });
   }
   const engineMode = decisionEngineMode();
   if (engineMode === 'shadow') {

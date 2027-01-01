@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added (decision-policy shadow recorder and scoreboard)
+- `src/routing/decisionPolicyShadow.ts`:
+  - `recordDecisionPolicyShadow()` evaluates the shadow-only policy named by
+    `A3M_DECISION_POLICY` side by side with the production (legacy) choice and
+    records `agreement`, topology, reason codes, evidence ids and estimated
+    probability/cost. No prompt/completion text is stored.
+  - `InMemoryDecisionPolicyShadowSink` (default) and `JsonlDecisionPolicyShadowSink`
+    (via `A3M_POLICY_SHADOW_LOG`); `setDecisionPolicyShadowSink()` /
+    `resetDecisionPolicyShadowSinkForTests()`.
+  - `summarizeDecisionPolicyShadow()`: per-policy decisions, agreements,
+    agreement rate, candidate counts, topology counts, reason-code counts.
+  - Wired into `routeQuery()` (shadow policy never changes the returned decision);
+    `legacy_heuristic` is not recorded as a shadow, and a throwing policy is
+    swallowed and logged once.
+- `tests/routing/decisionPolicyShadow.test.ts` (12 tests).
+
 ### Added (decision-policy tournament, ADR-011/ADR-012)
 - `src/benchmark/decisionPolicyTournament.ts`: `runDecisionPolicyTournament()` compares
   any set of `DecisionPolicy` implementations on the same candidate pool and the same

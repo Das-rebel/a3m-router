@@ -331,6 +331,28 @@ Rules:
 Any future learned policy (RouteLLM-style pairwise, RouterDC-style multi-candidate)
 participates simply by implementing `DecisionPolicy`.
 
+## Shadow recorder and scoreboard (ADR-011 / ADR-012)
+
+`src/routing/decisionPolicyShadow.ts` evaluates a shadow-only policy next to the
+production choice and records the comparison:
+
+- `A3M_DECISION_POLICY=<shadow policy id>` (e.g. `cheapest_eligible`,
+  `query_neighbour`, `stage_aware`, `stage_controller`, `memory_challenger`) makes
+  `routeQuery()` still return the **legacy** decision, then records the shadow
+  policy's recommendation via `recordDecisionPolicyShadow()`.
+- Records contain only metadata: policy id/version/config hash, legacy candidate id,
+  policy candidate id, `agreement`, topology, reason codes, reasoning, evidence ids,
+  estimated probability and cost. No prompt/completion text is stored.
+- `legacy_heuristic` is the incumbent and is never recorded as a shadow; an unknown
+  or throwing policy is ignored (logged once) and never affects routing.
+- Sinks: `InMemoryDecisionPolicyShadowSink` (default) or
+  `JsonlDecisionPolicyShadowSink` (set `A3M_POLICY_SHADOW_LOG=<file>` to append
+  JSONL). `setDecisionPolicyShadowSink()` / `resetDecisionPolicyShadowSinkForTests()`
+  swap sinks.
+- `summarizeDecisionPolicyShadow(records)` produces a per-policy scoreboard:
+  `decisions`, `agreements`, `agreementRate`, distinct policy candidates, candidate
+  counts, topology counts and reason-code counts.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.

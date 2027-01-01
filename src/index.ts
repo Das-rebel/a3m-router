@@ -43,6 +43,24 @@ export type {
 } from './routing/decisionPolicy';
 
 export {
+  DECISION_POLICY_SHADOW_SCHEMA_VERSION,
+  InMemoryDecisionPolicyShadowSink,
+  JsonlDecisionPolicyShadowSink,
+  setDecisionPolicyShadowSink,
+  resetDecisionPolicyShadowSinkForTests,
+  getDecisionPolicyShadowSink,
+  recordDecisionPolicyShadow,
+  summarizeDecisionPolicyShadow,
+} from './routing/decisionPolicyShadow';
+export type {
+  DecisionPolicyShadowRecord,
+  DecisionPolicyShadowSink,
+  DecisionPolicyShadowInput,
+  DecisionPolicyShadowPolicySummary,
+  DecisionPolicyShadowSummary,
+} from './routing/decisionPolicyShadow';
+
+export {
   EXECUTION_TOPOLOGY_SCHEMA_VERSION,
   EXECUTION_TOPOLOGIES,
   CODING_STAGES,
