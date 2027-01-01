@@ -149,15 +149,16 @@ There is **no active Jev decision model** in A3M. `jev-auto` is compatibility on
 production `auto` policy remains the heuristic selector; the memory challenger and Monte Carlo
 policy are experimental shadow paths and cannot change the production decision.
 
-The next decision architecture is an evidence-first, pluggable policy stack: hard eligibility and
-budget gates, task/workflow context, version-aware verified-outcome estimates, then a replaceable
-decision policy. Candidate policies will be tested against best-fixed and legacy routing, including
-RouteLLM-style pairwise routing, RouterDC-style multi-candidate ranking and session/stage-aware
-agent routing. No new classifier is selected as production default until a clean matched-task
-evaluation proves it improves verified completion and full-workflow economics.
+The accepted architecture is an evidence-first, pluggable policy stack: hard eligibility and
+budget gates, task/workflow context, version-aware verified-outcome estimates and a replaceable
+decision policy. **The only active challenger is A3M's evidence/memory policy.** It is compared
+with the legacy production incumbent and simple best-fixed, cheapest-eligible and random controls.
+RouteLLM-style, RouterDC-style, classifier, Monte Carlo and agent-stage alternatives are parked
+research candidates, not active implementation work. No new judge is being selected to replace Jev.
 
-See [ADR-011: Evidence-First Routing Decision Model](docs/decisions/ADR-011-evidence-first-routing-decision-model.md)
-for the decision, external baselines, implementation consequences and rollout gates.
+See [ADR-011](docs/decisions/ADR-011-evidence-first-routing-decision-model.md) for the architecture
+and [ADR-013](docs/decisions/ADR-013-one-active-routing-milestone.md) for the binding delivery
+scope, current proving-ground workload and rules for admitting new work.
 
 ---
 
