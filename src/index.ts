@@ -538,6 +538,21 @@ export type {
 } from './benchmark/workloadReport';
 
 export {
+  DECISION_POLICY_TOURNAMENT_SCHEMA_VERSION,
+  DECISION_POLICY_TOURNAMENT_BOOTSTRAP_SEED,
+  DECISION_POLICY_TOURNAMENT_BOOTSTRAP_SAMPLES,
+  runDecisionPolicyTournament,
+} from './benchmark/decisionPolicyTournament';
+export type {
+  PolicyTournamentCandidate,
+  PolicyTournamentTask,
+  PolicyTournamentLift,
+  PolicyTournamentPolicyResult,
+  PolicyTournamentResult,
+  PolicyTournamentInput,
+} from './benchmark/decisionPolicyTournament';
+
+export {
   AUTHENTICATED_OUTCOME_SCHEMA_VERSION,
   learningEventsFromWorkloadEvidence,
   applyAuthenticatedOutcomeLearning,

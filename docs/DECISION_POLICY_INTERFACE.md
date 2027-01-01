@@ -296,6 +296,41 @@ stage carried in `DecisionInput.session.stage`:
 `maxParallelCalls` (default 3). The chosen topology is always decided by
 `decideExecutionTopology`.
 
+## Decision-policy tournament (ADR-011 / ADR-012)
+
+`src/benchmark/decisionPolicyTournament.ts` compares any set of `DecisionPolicy`
+implementations on the **same candidate pool** and the **same locked holdout**
+of tasks:
+
+```ts
+runDecisionPolicyTournament({
+  tasks,        // { taskId, prompt, taskSignature, outcomes: {candidateId: 1|0|null}, costs?, stage? }
+  candidates,   // { candidateId, provider, model, modelVersion, costPerMillionUsd, ... }
+  policies,     // DecisionPolicy[]  (query_neighbour, cheapest_eligible, stage_controller, stage_aware, legacy_heuristic, routerdc, routellm, ...)
+  holdoutFraction: 0.4, splitSeed: 13, bootstrapSamples: 2000, constraints, legacySelector,
+})
+```
+
+Rules:
+
+- training tasks are the ONLY evidence any policy sees: success estimates (Beta 90%
+  lower bound), neighbour tasks (privacy-safe signature terms), episodes, and the
+  `bestFixedCandidateId` (chosen on training outcomes only);
+- holdout outcomes are never shown to a policy (flipping them does not change any
+  policy's `selectionCounts` or `bestFixedCandidateId`);
+- `null` outcomes (unverified) are excluded from the verified-success denominator,
+  never counted as failure;
+- missing cost makes `totalCostUsd` / `costPerVerifiedSuccessUsd` `null`, never zero;
+- a throwing policy is counted (`errorTrials`) and cannot break the other policies;
+- per policy it reports verified successes/failures/rate, total cost, cost per
+  verified success, selection counts, distinct/effective number of models,
+  `liftVsBestFixed` and `liftVsLegacy` with seeded paired 95% bootstrap intervals
+  and task counts;
+- `DecisionPolicyRegistry` enforces the shared eligibility gate for every policy.
+
+Any future learned policy (RouteLLM-style pairwise, RouterDC-style multi-candidate)
+participates simply by implementing `DecisionPolicy`.
+
 ## Relationship to production
 
 - `legacy_heuristic` is the only non-shadow policy and is the production default.

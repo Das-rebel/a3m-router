@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added (decision-policy tournament, ADR-011/ADR-012)
+- `src/benchmark/decisionPolicyTournament.ts`: `runDecisionPolicyTournament()` compares
+  any set of `DecisionPolicy` implementations on the same candidate pool and the same
+  locked holdout.
+  - Training tasks are the only evidence policies see (success estimates, neighbour tasks,
+    episodes, best fixed model); holdout outcomes never leak into selections.
+  - unverified (`null`) outcomes are excluded from the denominator; missing cost is null;
+    a throwing policy is counted in `errorTrials` without affecting the others.
+  - Reports per policy: verified successes/failures/rate, total and per-success cost,
+    selection counts, distinct/effective number of models, and paired 95% bootstrap
+    `liftVsBestFixed` / `liftVsLegacy` with task counts.
+  - Exported from `src/index.ts`; 12 tests in
+    `tests/benchmark/decisionPolicyTournament.test.ts`.
+
 ### Added (coding-agent stage controller and success-estimate bridge, ADR-011/ADR-012)
 - `DecisionPolicy` `stage_controller` (shadow-only): routes by coding-agent stage —
   `plan`/`repair` choose the highest estimated verified-success probability,
