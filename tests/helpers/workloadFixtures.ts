@@ -69,6 +69,7 @@ export const TEST_POLICY: VerifierPolicyManifest = lockVerifierPolicyManifest(
     requiredArtifacts: [],
     environment: {},
     dependencyLinks: [],
+    isolation: { profile: 'trusted_local' },
   }),
   TEST_TS
 );
@@ -98,6 +99,7 @@ export function makeTestPolicy(
       requiredArtifacts: [],
       environment: {},
       dependencyLinks: [],
+      isolation: { profile: 'trusted_local' },
       ...overrides,
     }),
     TEST_TS

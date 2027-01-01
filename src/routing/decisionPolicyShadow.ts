@@ -19,6 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { DecisionInput, DecisionOutput, DecisionPolicyRegistry } from './decisionPolicy';
 import type { ExecutionTopology } from './executionTopology';
+import { appendDecisionReceipt } from './decisionReceipt';
 
 export const DECISION_POLICY_SHADOW_SCHEMA_VERSION = 'decision-policy-shadow-v1';
 
@@ -108,6 +109,12 @@ export interface DecisionPolicyShadowInput {
   /** The legacy (production) choice, as a candidate id. */
   legacyCandidateId: string | null;
   registry: DecisionPolicyRegistry;
+  /**
+   * The caller's correlation key for the logical task this decision serves.
+   * When present, the durable decision receipt can later be linked to the
+   * verified outcome of that task.
+   */
+  taskKey?: string | null;
   nowMs?: number;
 }
 
@@ -158,6 +165,21 @@ export function recordDecisionPolicyShadow(
       estimatedCostUsd: output.estimatedCostUsd,
     };
     getDecisionPolicyShadowSink().append(record);
+
+    // The durable, outcome-linkable receipt for this decision (ADR-015).
+    appendDecisionReceipt({
+      requestId: input.requestId,
+      policyId: output.policyId,
+      policyVersion: output.policyVersion,
+      shadowOnly: output.shadowOnly,
+      candidateId: output.selectedCandidateId,
+      incumbentCandidateId: input.legacyCandidateId,
+      taskKey: input.taskKey ?? null,
+      taskFingerprint: input.input.taskSignature?.taskFingerprint ?? null,
+      priceSnapshotId: input.input.priceSnapshot?.snapshotId ?? null,
+      nowMs,
+    });
+
     return record;
   } catch (err) {
     if (!_warned) {

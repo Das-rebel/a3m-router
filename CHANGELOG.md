@@ -4,7 +4,7 @@
 
 ### Added (typed evidence, trajectory-level learning, execution identity, verifier sandbox)
 
-- **ADR-013 — typed evidence and trajectory-level learning.**
+- **ADR-015 — typed evidence and trajectory-level learning.**
   - `src/learning/eventLedger.ts`: `EVIDENCE_TYPES` gains `'schema'` and
     `'tool_execution'`; new `NON_QUALITY_EVIDENCE_TYPES` and
     `isQualityBearingEvidenceType()`. Transport, usability, schema and
@@ -66,8 +66,33 @@
   regression tests in `tests/learning/authenticatedOutcomeLearning.test.ts` and
   runtime-input tests in `tests/routing/routeQueryPolicyIntegration.test.ts`.
 
+### Added (pinned price snapshots, durable decision receipts, attempt economics)
+
+- `src/routing/priceSnapshot.ts`: a deterministic, hashable snapshot of the prices in force for
+  a decision — per-model input/output/cache prices, the price source, the verification timestamp
+  when known, the currency, and a SHA-256 content hash. Attached to every decision as
+  `DecisionInput.priceSnapshot`. An unknown price is recorded as unknown, never as zero, and a
+  cost computed against an unknown price is `null`.
+- `src/routing/decisionReceipt.ts`: a durable, outcome-linkable decision receipt per decision
+  (`decisionId`, candidate, task key, task fingerprint, price-snapshot id). `linkDecisionOutcomes()`
+  links receipts to verified outcomes by the caller's correlation key AND the candidate; a
+  receipt whose key never receives an outcome stays pending rather than being closed or failed.
+  In-memory and JSONL sinks.
+- `src/learning/episodeStore.ts` and `src/learning/durableMemory.ts`: `AttemptEconomics` —
+  observed session id, previous model, model-switch flag, prompt/completion/reasoning tokens,
+  cache read/write/miss tokens, cold-cache rebuild flag, and the price snapshot id and source
+  that priced the attempt. Unknown values are null, never zero.
+- `src/routing/advancedRouter.ts`: `ModelProfile` now carries the price source, the price
+  verification timestamp and the per-1K cache read/write prices.
+- The verifier policy's `isolation` profile is now **mandatory**: `createVerifierPolicyManifest`
+  throws when it is missing, `a3m-router workload policy lock` refuses to lock a manifest without
+  an explicit `--trust-profile trusted_local|sandboxed`, and the profile is bound into the locked
+  digest. There is no implicit default (ADR-014).
+- The container sandbox backend is verified end-to-end against real Docker (exit-code
+  propagation, image-digest resolution); the integration test skips when no backend is present.
+
 ### Documentation
-- New decision records `ADR-013` (typed evidence and trajectory-level learning)
+- New decision records `ADR-015` (typed evidence and trajectory-level learning)
   and `ADR-014` (isolated and reproducible verifier execution), added to the
   decision graph index.
 - `ADR-005` reconciled with ADR-011's quality-constrained lexicographic

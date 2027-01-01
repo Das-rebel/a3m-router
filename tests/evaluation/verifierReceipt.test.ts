@@ -83,6 +83,7 @@ describe('verifier policy manifest', () => {
       requiredArtifacts: [],
       environment: {},
       dependencyLinks: [],
+      isolation: { profile: 'trusted_local' },
     });
     expect(p.schemaVersion).toBe(VERIFIER_POLICY_SCHEMA_VERSION);
     expect(p.locked).toBe(false);

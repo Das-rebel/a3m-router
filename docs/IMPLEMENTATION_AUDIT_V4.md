@@ -411,10 +411,10 @@ a current description of the runtime.
 
 | Finding | Fix | Reference |
 |---|---|---|
-| Schema validity could update task-quality posteriors | Typed evidence types; non-quality evidence cannot move the quality posterior | ADR-013, `src/learning/eventLedger.ts` |
-| One trajectory could produce several quality observations | Trajectory-level grouping in the learning bridge | ADR-013, `src/learning/authenticatedOutcomeLearning.ts` |
-| Verifier reliability was hardcoded to 1 on an authenticated receipt | Reliability is now a separate, scoped, configurable attribute | ADR-013 |
+| Schema validity could update task-quality posteriors | Typed evidence types; non-quality evidence cannot move the quality posterior | ADR-015, `src/learning/eventLedger.ts` |
+| One trajectory could produce several quality observations | Trajectory-level grouping in the learning bridge | ADR-015, `src/learning/authenticatedOutcomeLearning.ts` |
+| Verifier reliability was hardcoded to 1 on an authenticated receipt | Reliability is now a separate, scoped, configurable attribute | ADR-015 |
 | Transport reliability was penalised twice in the utility function | Transport enters exactly once, via the delivery probability | `src/decision/utilityEstimator.ts` |
 | The legacy pheromone field decayed the successful provider twice | Decay is applied once per event to every trail | `src/routing/ecosystemRouter.ts` |
 | Verifier commands ran with the operator's full authority | Sandbox interface, container backend, fail-closed `sandboxed` profile | ADR-014, `src/evaluation/verifierSandbox.ts` |
-| No identity level for multi-model workflows | `taskRunId` / `strategyRunId` / `decisionId` with strategy-level attribution | ADR-013, `src/learning/executionIdentity.ts` |
+| No identity level for multi-model workflows | `taskRunId` / `strategyRunId` / `decisionId` with strategy-level attribution | ADR-015, `src/learning/executionIdentity.ts` |

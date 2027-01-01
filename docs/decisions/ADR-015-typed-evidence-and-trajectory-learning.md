@@ -118,6 +118,21 @@ A shadow or production decision records the `decisionId` and the `strategyRunId`
 The later verified outcome is attached to that receipt, so a decision can be audited against the
 result it actually produced rather than against the next decision that happened to be made.
 
+The link is deliberately strict: a receipt is linked to an outcome only when the caller's
+correlation key (`taskKey`) matches on both sides. A candidate id alone is never sufficient — a
+model is chosen for thousands of different tasks, and linking by model would attribute an
+unrelated success to this decision. A receipt whose key never receives an outcome stays
+*pending*; it is never silently closed and never marked failed.
+
+### 6. Every decision carries a pinned price snapshot
+
+A reported cost advantage is only meaningful when the prices behind it are reproducible. Each
+decision carries a `PriceSnapshot`: the per-model input/output/cache prices in force, the price
+source, the verification timestamp when known, the currency, and a content hash over the
+canonical payload. An unknown price is recorded as unknown, never as zero. A cost computed
+against an unknown price is `null`, not `0` — a zero price silently turns a cost comparison into
+a free lunch.
+
 ## Implementation status (2026-12-31)
 
 Sections 1, 2, 3 and 4 are implemented; section 5 (durable decision receipts) is partially
@@ -131,7 +146,8 @@ implemented.
 | Configurable, property-scoped verifier reliability | Implemented | `AuthenticatedOutcomeLearningOptions.verifierReliability` |
 | Hierarchical identity (`taskRunId`, `strategyRunId`, `decisionId`) | Implemented | `src/learning/executionIdentity.ts`, `src/learning/eventLedger.ts` |
 | Strategy-level outcome aggregation and attribution | Implemented | `summarizeStrategyRun()`, `strategyAttribution()` |
-| Durable decision receipt linking a selection to its outcome | Partial | the shadow recorder exists (`src/routing/decisionPolicyShadow.ts`); a durable receipt with a resolved `decisionId` is still to be built |
+| Durable decision receipt linking a selection to its outcome | Implemented | `src/routing/decisionReceipt.ts` — receipts carry a `decisionId`, the candidate, the task key, the task fingerprint and the price-snapshot id, and are linked to verified outcomes by `linkDecisionOutcomes()` |
+| Pinned price snapshot for every decision | Implemented | `src/routing/priceSnapshot.ts` — a deterministic, hashed snapshot of the prices in force, attached to `DecisionInput.priceSnapshot` |
 
 ## Consequences
 

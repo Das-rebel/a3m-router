@@ -40,6 +40,7 @@ import {
   type QueryNeighbourTask,
 } from '../learning/queryNeighbourChallenger';
 import { signatureTerms } from '../learning/retrieval';
+import type { PriceSnapshot } from './priceSnapshot';
 import {
   estimateSessionEconomics,
   costPerVerifiedCompletionUsd,
@@ -107,6 +108,14 @@ export interface DecisionInput {
    * e.g. from `estimateTaskSuccess`. Unknown candidates are absent or null.
    */
   successEstimates?: Record<string, number | null>;
+  /**
+   * The prices that were in force for this decision (ADR-013 step 1).
+   *
+   * A reported cost advantage is only reproducible if the price table behind
+   * it is recorded. The snapshot carries the price source, the verification
+   * timestamp, the currency and a content hash.
+   */
+  priceSnapshot?: PriceSnapshot;
   /**
    * Expected benefit of calling several candidates in parallel (0..1). Used by
    * the execution-topology decision; null means the ensemble is not considered.

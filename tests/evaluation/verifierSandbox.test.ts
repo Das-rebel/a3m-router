@@ -109,6 +109,28 @@ describe('verifier sandbox backends', () => {
   });
 });
 
+describe('container sandbox (integration)', () => {
+  const backend = createContainerSandboxBackend('docker');
+  const available = backend.available();
+
+  it.skipIf(!available)('runs a command inside the sandbox and returns its exit code', () => {
+    const result = backend.run({
+      argv: ['sh', '-c', 'echo sandbox-ok; exit 7'],
+      cwd: process.cwd(),
+      env: { A3M_TEST: '1' },
+      timeoutMs: 180_000,
+      limits: normalizeSandboxLimits(),
+    });
+    expect(result.exitCode).toBe(7);
+    expect(result.backend).toBe('docker');
+    expect(result.image).toBeTruthy();
+  });
+
+  it.skipIf(!available)('resolves the sandbox image digest', () => {
+    expect(backend.imageDigest).toBeTruthy();
+  });
+});
+
 describe('isolation profile declaration', () => {
   const baseInput = {
     policyId: 'p1',
@@ -125,6 +147,7 @@ describe('isolation profile declaration', () => {
     requiredArtifacts: [],
     environment: {},
     dependencyLinks: [],
+    isolation: { profile: 'trusted_local' as const },
   };
 
   it('requires an isolation profile in the manifest', () => {
@@ -134,12 +157,40 @@ describe('isolation profile declaration', () => {
     expect(manifest.isolation.profile).toBe('trusted_local');
   });
 
-  it('rejects an unknown isolation profile', () => {
-    const manifest = createVerifierPolicyManifest({
-      ...baseInput,
-      isolation: { profile: 'whatever' as never },
-    });
-    expect(validateVerifierPolicyManifest(manifest)).toContain('isolation.profile');
+  it('has no implicit default: a manifest without a trust profile is invalid', () => {
+    // The trust declaration is mandatory, so an omitted profile cannot be
+    // silently treated as trusted_local.
+    const withoutProfile = { ...baseInput } as Omit<
+      typeof baseInput,
+      'isolation'
+    >;
+    const manifest = {
+      ...createVerifierPolicyManifest({
+        ...baseInput,
+        isolation: { profile: 'trusted_local' },
+      }),
+      isolation: undefined as unknown as { profile: string },
+    };
+    expect(validateVerifierPolicyManifest(manifest)).toContain('isolation');
+    expect(withoutProfile).toBeTruthy();
+  });
+
+  it('rejects an unknown isolation profile at creation time', () => {
+    expect(() =>
+      createVerifierPolicyManifest({
+        ...baseInput,
+        isolation: { profile: 'whatever' as never },
+      })
+    ).toThrow(/Unknown verifier isolation profile/);
+  });
+
+  it('rejects a manifest with no isolation profile at creation time', () => {
+    expect(() =>
+      createVerifierPolicyManifest({
+        ...baseInput,
+        isolation: undefined as never,
+      })
+    ).toThrow(/must declare its isolation profile/);
   });
 
   it('rejects invalid sandbox limits', () => {

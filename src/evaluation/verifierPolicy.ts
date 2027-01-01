@@ -99,11 +99,20 @@ export interface VerifierPolicyManifest {
 
 export type VerifierPolicyInput = Omit<
   VerifierPolicyManifest,
-  'schemaVersion' | 'locked' | 'lockedAt' | 'digest'
+  'schemaVersion' | 'locked' | 'lockedAt' | 'digest' | 'isolation'
 > & {
   schemaVersion?: typeof VERIFIER_POLICY_SCHEMA_VERSION;
   locked?: boolean;
   lockedAt?: string | null;
+  /**
+   * The execution isolation profile. REQUIRED: there is no default.
+   *
+   * Choosing `trusted_local` for a repository that is not the operator's own
+   * is an explicit decision, and making the field mandatory means that
+   * decision is always explicit, recorded in the locked digest, and visible
+   * in the receipt (ADR-014).
+   */
+  isolation: VerifierPolicyIsolation;
 };
 
 function isNonEmptyString(v: unknown): v is string {
@@ -118,6 +127,28 @@ function isIsoTimestamp(v: unknown): boolean {
 export function computeVerifierPolicyDigest(policy: Record<string, unknown> | VerifierPolicyManifest): string {
   const { digest: _digest, ...rest } = policy as VerifierPolicyManifest;
   return sha256Hex(canonicalJson(rest));
+}
+
+/**
+ * The trust profile is mandatory (ADR-014).
+ *
+ * There is no default: an omitted profile must fail loudly at creation time
+ * rather than silently meaning "trusted".
+ */
+function requireIsolationProfile(
+  isolation: VerifierPolicyIsolation | undefined
+): 'trusted_local' | 'sandboxed' {
+  if (!isolation || typeof isolation !== 'object') {
+    throw new Error(
+      "A verifier policy must declare its isolation profile: 'trusted_local' or 'sandboxed'."
+    );
+  }
+  if (isolation.profile !== 'trusted_local' && isolation.profile !== 'sandboxed') {
+    throw new Error(
+      `Unknown verifier isolation profile '${String(isolation.profile)}': expected 'trusted_local' or 'sandboxed'.`
+    );
+  }
+  return isolation.profile;
 }
 
 /** Create an unlocked policy manifest (digest over the payload). */
@@ -139,9 +170,9 @@ export function createVerifierPolicyManifest(input: VerifierPolicyInput): Verifi
     environment: { ...(input.environment ?? {}) },
     dependencyLinks: [...(input.dependencyLinks ?? [])],
     isolation: {
-      profile: input.isolation?.profile ?? 'trusted_local',
-      ...(input.isolation?.image ? { image: input.isolation.image } : {}),
-      ...(input.isolation?.limits ? { limits: { ...input.isolation.limits } } : {}),
+      profile: requireIsolationProfile(input.isolation),
+      ...(input.isolation.image ? { image: input.isolation.image } : {}),
+      ...(input.isolation.limits ? { limits: { ...input.isolation.limits } } : {}),
     },
     locked: false,
     lockedAt: null,

@@ -111,6 +111,43 @@ export interface AttemptVerification {
   evidenceReferences?: string[];
 }
 
+/**
+ * Observed session, cache and token economics for one provider invocation.
+ *
+ * The workload-evidence schema can already represent these, but the live
+ * gateway's attempt record could not, so a real request's cost drivers were
+ * not reconstructible from the durable ledger (ADR-013 step 3).
+ *
+ * Every field is optional: an unknown value is null, never zero. A missing
+ * cache-read count must not be reported as "no cache hit".
+ */
+export interface AttemptEconomics {
+  /** The conversation/session this attempt belongs to, when known. */
+  sessionId?: string | null;
+  /** The model used for the previous attempt in the same session. */
+  previousModel?: string | null;
+  /** Whether this attempt switched models within the session. */
+  modelChangedInSession?: boolean;
+  /** Billed prompt tokens. */
+  promptTokens?: number | null;
+  /** Billed completion tokens (visible output). */
+  completionTokens?: number | null;
+  /** Hidden reasoning tokens, priced as output tokens. */
+  reasoningTokens?: number | null;
+  /** Tokens served from the provider's prompt cache. */
+  cacheReadTokens?: number | null;
+  /** Tokens written into the provider's prompt cache. */
+  cacheWriteTokens?: number | null;
+  /** Prompt tokens that had to be re-sent because the cache missed. */
+  cacheMissTokens?: number | null;
+  /** Whether the cache was cold and had to be rebuilt. */
+  coldCacheRebuild?: boolean;
+  /** Hash of the price snapshot used to price this attempt. */
+  priceSnapshotId?: string | null;
+  /** Where the price came from. */
+  pricingSource?: string | null;
+}
+
 export interface AttemptRecord {
   schemaVersion: typeof ATTEMPT_RECORD_SCHEMA_VERSION;
   attemptId: string;
@@ -135,6 +172,8 @@ export interface AttemptRecord {
   latencyMs?: number;
   actualCost?: number;
   failureClassification?: string;
+  /** Observed session/cache/token economics, when the caller supplied them. */
+  economics?: AttemptEconomics;
   timestamp: string;
   completedAt?: string;
 }

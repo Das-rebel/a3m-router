@@ -38,6 +38,7 @@ import {
   REQUEST_RECORD_SCHEMA_VERSION,
   loadNodeSqlite,
   validateAttemptRecord,
+  type AttemptEconomics,
   validateRequestRecord,
   type AttemptRecord,
   type AttemptVerification,
@@ -596,6 +597,8 @@ export interface AttemptFinishInput extends AttemptInput {
   actualCost?: number;
   failureClassification?: string;
   verification?: AttemptVerification;
+  /** Observed session/cache/token economics for this attempt. */
+  economics?: AttemptEconomics;
   completedAt?: string;
 }
 
@@ -846,6 +849,7 @@ export class GatewayMemory {
         latencyMs: input.latencyMs,
         actualCost: input.actualCost,
         failureClassification: input.failureClassification,
+        ...(input.economics ? { economics: input.economics } : {}),
         timestamp: startedAt,
         completedAt,
       };

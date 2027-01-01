@@ -82,6 +82,7 @@ function makePolicy(
       requiredArtifacts: [],
       environment: {},
       dependencyLinks: [],
+      isolation: { profile: 'trusted_local' as const },
       ...overrides,
     }),
     '2026-12-29T12:00:00.000Z'
@@ -247,6 +248,26 @@ describe('a3m-router workload policy', () => {
     );
     expect(before.status).toBe(1); // not locked yet
 
+    // The trust profile must be declared explicitly (ADR-014): locking
+    // without one is refused.
+    const noProfile = spawnSync(
+      process.execPath,
+      [
+        CLI,
+        'workload',
+        'policy',
+        'lock',
+        '--file',
+        file,
+        '--locked-at',
+        '2026-12-29T00:00:00.000Z',
+        '--json',
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(noProfile.status).toBe(1);
+    expect(noProfile.stderr).toContain('trust profile');
+
     const lock = spawnSync(
       process.execPath,
       [
@@ -258,6 +279,8 @@ describe('a3m-router workload policy', () => {
         file,
         '--locked-at',
         '2026-12-29T00:00:00.000Z',
+        '--trust-profile',
+        'trusted_local',
         '--json',
       ],
       { encoding: 'utf8' }
@@ -478,6 +501,7 @@ describe('a3m-router workload verify', () => {
       requiredArtifacts: [],
       environment: {},
       dependencyLinks: [],
+      isolation: { profile: 'trusted_local' },
     });
     const policyFile = join(dir, 'policy-unlocked.json');
     writeFileSync(policyFile, JSON.stringify(policy), 'utf8');

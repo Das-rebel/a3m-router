@@ -731,6 +731,33 @@ export type {
   VerifierIsolationProfile,
   VerifierSandboxBackend,
 } from './evaluation/verifierSandbox';
+export {
+  buildPriceSnapshot,
+  costUnderSnapshot,
+  priceFor,
+  priceSnapshotDigest,
+} from './routing/priceSnapshot';
+export type {
+  PriceSnapshot,
+  PriceSnapshotEntry,
+  PriceSnapshotInput,
+} from './routing/priceSnapshot';
+export {
+  DECISION_RECEIPT_SCHEMA_VERSION,
+  InMemoryDecisionReceiptSink,
+  JsonlDecisionReceiptSink,
+  appendDecisionReceipt,
+  getDecisionReceiptSink,
+  linkDecisionOutcomes,
+  resetDecisionReceiptSinkForTests,
+  resolveDecisionReceiptOutcomes,
+  setDecisionReceiptSink,
+} from './routing/decisionReceipt';
+export type {
+  DecisionReceipt,
+  DecisionReceiptOutcome,
+  LinkableOutcome,
+} from './routing/decisionReceipt';
 export { LearningProjection } from './learning/learningProjection';
 export type { LearningProjectionStats } from './learning/learningProjection';
 

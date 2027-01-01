@@ -50,9 +50,13 @@ sandbox. The signing key never enters the sandbox.**
 | `trusted_local` | The repository is the operator's own; scripts are reviewed | Git worktree, environment allowlist, timeouts (current behaviour) |
 | `sandboxed` | The repository is customer-supplied or third-party | Disposable container or micro-VM |
 
-The manifest declares which profile applies. The default for any repository not explicitly
-marked trusted is `sandboxed`. Selecting `trusted_local` for an untrusted repository is an
-explicit, logged operator action, not an implicit default.
+The manifest declares which profile applies, and **the declaration is mandatory**: there is no
+default. A verifier policy cannot be created, locked or executed without an explicit
+`isolation.profile`, and the profile is bound into the locked policy digest, so a locked policy
+cannot be silently downgraded. `a3m-router workload policy lock` refuses to lock a manifest
+that does not declare one, and requires `--trust-profile trusted_local|sandboxed` when the
+manifest file itself does not carry the declaration. Choosing `trusted_local` is therefore
+always an explicit, logged operator action.
 
 ### 2. The sandbox boundary
 
@@ -99,10 +103,12 @@ micro-VM backend and the resource-limit enforcement inside the container are not
 | `VerifierSandboxBackend` interface | Implemented | `src/evaluation/verifierSandbox.ts` |
 | Container backend (docker / podman) | Implemented | `createContainerSandboxBackend()` |
 | Fail-closed `sandboxed` profile | Implemented | `runSandboxedCommand()` throws `SandboxUnavailableError` when no backend is available |
-| Manifest isolation declaration, bound into the locked digest | Implemented | `src/evaluation/verifierPolicy.ts` |
+| Manifest isolation declaration (mandatory, no default), bound into the locked digest | Implemented | `src/evaluation/verifierPolicy.ts` |
+| CLI refuses to lock a policy without an explicit trust profile | Implemented | `src/cli.ts` |
 | Receipt records the backend, image, digest and limits | Implemented | `src/evaluation/verifierReceipt.ts`, `src/evaluation/codingVerifier.ts` |
 | Operator override forcing sandboxing | Implemented | `A3M_VERIFIER_REQUIRE_SANDBOX=1` |
 | Micro-VM backend | Not implemented | — |
+| Container backend verified end-to-end against real Docker | Implemented (integration test, skipped when no backend) | `tests/evaluation/verifierSandbox.test.ts` |
 | Container-level disk quota and read-only source mount | Not implemented | the worktree is currently mounted read-write |
 | Network allowlist enforcement for `network: 'allowlist'` | Not implemented | only `network: 'none'` is enforced today |
 

@@ -58,6 +58,10 @@ export type ProviderSupportLevel = 'declared-only' | 'configured' | 'implemented
 export interface ProviderCost {
   input: number;  // USD per 1M tokens
   output: number; // USD per 1M tokens
+  /** USD per 1M cache-read tokens, when the provider declares it. */
+  cacheRead?: number;
+  /** USD per 1M cache-write tokens, when the provider declares it. */
+  cacheWrite?: number;
 }
 
 export interface ProviderDefinition {

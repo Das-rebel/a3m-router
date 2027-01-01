@@ -156,10 +156,11 @@ Architecture decision accepted. Implementation remains staged and evidence-gated
 - **Shadow recording is wired in.** Non-legacy policies record recommendations alongside the
   incumbent decision (`src/routing/decisionPolicyShadow.ts`, JSONL sink via
   `A3M_POLICY_SHADOW_LOG`), storing no prompt or completion text.
-- **The runtime decision input is still incomplete.** `buildDecisionInput()` does not yet carry
-  the task signature, historical episodes, query-neighbour records, verified task-success
-  estimates, the current execution stage, session/model affinity, cache state and switching cost,
-  or prompt/completion token estimates. It constructs candidates with `available: true` and does
+- **The runtime decision input is still incomplete.** `buildDecisionInput()` now carries the
+  authoritative legacy eligible set, the task signature, the durable episodes and the derived
+  query-neighbour index. It still does not carry verified task-success estimates, the current
+  execution stage, session/model affinity, cache state and switching cost, or prompt/completion
+  token estimates. It constructs candidates with `available: true` and does
   not reliably represent the legacy-eligible candidate set, so the shared eligibility gate can
   regard a candidate as eligible that the production router's diagnostics would exclude. Until
   this is closed, the shadow policies are evaluated against an impoverished input and their
@@ -186,6 +187,13 @@ RouteFM (anonymous candidate pools and cold start), SaveRouter (cost of acquirin
 TRACE-Router (task-level backend selection and session pinning versus per-step switching), and
 human preference evidence as a *distinct evidence class* from objective verification. None of
 these may be implemented before the evidence-boundary work in ADR-015 is complete.
+
+- **Every decision carries a pinned price snapshot.** `DecisionInput.priceSnapshot`
+  (`src/routing/priceSnapshot.ts`) records the prices in force, their source, the currency and a
+  content hash, so a reported cost advantage can be reproduced.
+- **Decisions leave a durable, outcome-linkable receipt.** `src/routing/decisionReceipt.ts`
+  records a receipt per decision and links it to the verified outcome of the same task, so a
+  shadow recommendation can later be compared against what actually happened.
 
 See also [ADR-015](ADR-015-typed-evidence-and-trajectory-learning.md) for the typed-evidence and
 trajectory-level learning rules that this decision depends on.

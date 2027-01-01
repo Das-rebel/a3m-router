@@ -36,6 +36,7 @@ import {
   type DecisionPolicyRegistry,
 } from "./decisionPolicy";
 import { recordDecisionPolicyShadow } from "./decisionPolicyShadow";
+import { buildPriceSnapshot } from './priceSnapshot';
 
 // ============================================================
 // ADAPTIVE DIVERSITY (EXP3-inspired, negative frequency-dependence)
@@ -168,6 +169,14 @@ interface ModelProfile {
   pricing_known: boolean;
   cost_per_1k_input: number;
   cost_per_1k_output: number;
+  /** Where the price came from (built-in table, runtime config, ...). */
+  pricing_source?: string | null;
+  /** When the price was last verified, if known. */
+  pricing_verified_at?: string | null;
+  /** USD per 1K cache-read tokens, when the provider declares it. */
+  cost_per_1k_cache_read?: number | null;
+  /** USD per 1K cache-write tokens, when the provider declares it. */
+  cost_per_1k_cache_write?: number | null;
   latency_ms: number;
   quality_score: number;
   strengths: string[];
@@ -360,6 +369,16 @@ function buildModelProfiles(): Record<string, ModelProfile> {
               : undefined,
         }).modelVersion,
         pricing_known: pricingKnown,
+        pricing_source: provider.pricingSource ?? null,
+        pricing_verified_at: provider.pricingVerified ?? null,
+        cost_per_1k_cache_read:
+          typeof provider.costPerK?.cacheRead === 'number'
+            ? provider.costPerK.cacheRead / 1000
+            : null,
+        cost_per_1k_cache_write:
+          typeof provider.costPerK?.cacheWrite === 'number'
+            ? provider.costPerK.cacheWrite / 1000
+            : null,
         cost_per_1k_input: costPerKInput,
         cost_per_1k_output: costPerKOutput,
         latency_ms: provider.type === 'cli' ? 5000 : (provider.priority * 200 + 300),
@@ -1616,6 +1635,28 @@ function buildDecisionInput(
     neighbourTasks = undefined;
   }
 
+  // The pinned price snapshot for this decision (ADR-013 step 1). It records
+  // exactly which price table was in force, so a reported cost advantage can
+  // be reproduced later.
+  const priceSnapshot = buildPriceSnapshot(
+    names.map((name) => {
+      const profile = profiles[name];
+      return {
+        model: name,
+        provider: profile?.provider ?? 'unknown',
+        modelVersion: profile?.modelVersion ?? 'unknown',
+        pricingKnown: profile?.pricing_known === true,
+        costPer1kInput: profile?.pricing_known === true ? profile.cost_per_1k_input : null,
+        costPer1kOutput: profile?.pricing_known === true ? profile.cost_per_1k_output : null,
+        costPer1kCacheRead: profile?.cost_per_1k_cache_read ?? null,
+        costPer1kCacheWrite: profile?.cost_per_1k_cache_write ?? null,
+        pricingSource: profile?.pricing_source ?? null,
+        pricingVerified: profile?.pricing_verified_at ?? null,
+      };
+    }),
+    { capturedAt: new Date().toISOString() }
+  );
+
   return {
     requestId: `route-${Date.now()}-${++_decisionRequestSeq}`,
     prompt,
@@ -1625,6 +1666,7 @@ function buildDecisionInput(
     // multiplier, so no extra constraints are imposed here.
     constraints: {},
     budgetMultiplier: budget_multiplier,
+    priceSnapshot,
     ...(taskSignature ? { taskSignature } : {}),
     ...(episodes ? { episodes } : {}),
     ...(neighbourTasks ? { neighbourTasks } : {}),

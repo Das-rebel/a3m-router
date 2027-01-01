@@ -450,12 +450,40 @@ function runWorkloadPolicy(args: string[]): number {
   if (sub === 'lock') {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     const lockedAt = flagValue(rest, '--locked-at') ?? new Date().toISOString();
+
+    // The trust profile is REQUIRED and must be explicit (ADR-014). There is
+    // no default: running customer or third-party code with the operator's
+    // own authority has to be a deliberate choice, not an omission.
+    const trustFlag = flagValue(rest, '--trust-profile');
+    if (trustFlag && trustFlag !== 'trusted_local' && trustFlag !== 'sandboxed') {
+      console.error(
+        `a3m-router: --trust-profile must be 'trusted_local' or 'sandboxed', got '${trustFlag}'`
+      );
+      return 1;
+    }
+    const declaredProfile = parsed.isolation?.profile;
+    if (trustFlag && declaredProfile && trustFlag !== declaredProfile) {
+      console.error(
+        `a3m-router: --trust-profile '${trustFlag}' contradicts the manifest's isolation.profile '${declaredProfile}'`
+      );
+      return 1;
+    }
+    const profile = trustFlag ?? declaredProfile;
+    if (!profile) {
+      console.error(
+        'a3m-router: refusing to lock a verifier policy without an explicit trust profile. ' +
+          "Pass --trust-profile trusted_local (the operator's own repository) or --trust-profile sandboxed (untrusted code)."
+      );
+      return 1;
+    }
+
     const input = {
       ...parsed,
       schemaVersion: parsed.schemaVersion ?? 'verifier-policy-v1',
       locked: false,
       lockedAt: null,
       digest: parsed.digest ?? '',
+      isolation: { ...(parsed.isolation ?? {}), profile },
     };
     const created = createVerifierPolicyManifest(input);
     const locked = lockVerifierPolicyManifest(created, lockedAt);
