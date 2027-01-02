@@ -576,6 +576,24 @@
   in `tests/tools/memoryInspectCli.test.ts` covering version drift, unknown versions, alias
   changes, migration, candidate identity isolation, and invalid sources.
 
+### Added (workload policy tournament CLI)
+
+- `src/benchmark/workloadPolicyTournament.ts`: `runWorkloadPolicyTournament()`
+  adapts workload evidence records into decision-policy tournament tasks
+  (ADR-013 step 6, ADR-015): trajectories are grouped (one observation per
+  completed trajectory), costs are summed across requests, unverified or
+  partial trajectories are excluded, and challenger policies are compared
+  against the fixed controls (legacy, cheapest_eligible, random_eligible) on
+  a locked holdout split (`grouped` or `chronological_grouped`).
+- New CLI: `a3m-router workload policy-tournament --file PATH [--json]
+  [--holdout-fraction N] [--split-mode grouped|chronological_grouped]
+  [--seed N] [--bootstrap-samples N]`. Records are validated against their
+  verifier contracts first; records that fail validation are reported as
+  issues (exit code 1). Unverified or partial trajectories are excluded from
+  the tournament by design.
+- Tests: `tests/benchmark/workloadPolicyTournament.test.ts`,
+  `tests/tools/workloadCli.test.ts` (policy-tournament cases).
+
 ## [2.19.0] - 2026-12-27
 
 ### Added (LLMRouterBench multi-slice measurement programme)

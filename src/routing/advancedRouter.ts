@@ -1153,9 +1153,11 @@ export function computeLegacyEligibility(input: LegacyEligibilityInput): LegacyE
     .map((p) => (p.cost_per_1k_input + p.cost_per_1k_output) / 2);
   const budgetReference = candidateAvgCosts.length > 0 ? Math.max(...candidateAvgCosts) : 0;
   const budgetCap = budgetMultiplier * budgetReference;
-  const withinBudget = (name: string) =>
-    profiles[name].pricing_known &&
-    (profiles[name].cost_per_1k_input + profiles[name].cost_per_1k_output) / 2 <= budgetCap + 1e-12;
+  const withinBudget = (name: string) => {
+    const profile = profiles[name];
+    if (profile === undefined || !profile.pricing_known) return false;
+    return (profile.cost_per_1k_input + profile.cost_per_1k_output) / 2 <= budgetCap + 1e-12;
+  };
 
   const structurallyEligible = candidateNames.filter((n) => !exclusion.has(n));
   const budgetEnforced = budgetMultiplier < 1;

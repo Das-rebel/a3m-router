@@ -58,6 +58,11 @@ import {
   validateWorkloadEvidenceRecord,
   type WorkloadEvidenceRecord,
 } from './learning/workloadLedger';
+import {
+  runWorkloadPolicyTournament,
+  type WorkloadTournamentOptions,
+  type WorkloadTournamentResult,
+} from './benchmark/workloadPolicyTournament';
 
 interface ServeFlags {
   port?: number;
@@ -124,6 +129,11 @@ function printHelp(): void {
     a3m-router workload import --file PATH --dir PATH [--json]
                                               Validate and import workload evidence
                                               into <dir>/workload-evidence.jsonl
+    a3m-router workload policy-tournament --file PATH [--json]
+                                              Replay workload evidence through the
+                                              decision-policy tournament (challenger
+                                              policies vs legacy/cheapest/random
+                                              controls on a locked holdout)
 
   The verifier receipt secret is read from A3M_VERIFIER_RECEIPT_SECRET only (it
   is never accepted as a command-line argument). Without it, records with a
@@ -719,6 +729,114 @@ function homeDir(): string {
 }
 
 /**
+ * `a3m-router workload policy-tournament` — replay workload evidence
+ * through the decision-policy tournament.
+ *
+ * Reads a workload evidence ledger, validates each record against its
+ * verifier contract, then runs the workload policy tournament adapter
+ * (ADR-013 step 6, ADR-015): challenger policies are compared against
+ * fixed controls on a locked holdout.
+ *
+ * Options: --file PATH (required), --json, --holdout-fraction N,
+ * --split-mode grouped|chronological_grouped, --seed N,
+ * --bootstrap-samples N.
+ * Exit code is 1 when any record fails validation; unverified or partial
+ * trajectories are excluded from the tournament by design.
+ */
+function runWorkloadPolicyTournamentCommand(args: string[]): number {
+  const file = flagValue(args, '--file');
+  if (!file) {
+    console.error('a3m-router: workload policy-tournament requires --file PATH');
+    return 1;
+  }
+  const json = args.includes('--json');
+  const receiptSecret = receiptSecretFrom();
+  if (!receiptSecret) {
+    console.error(
+      'a3m-router: A3M_VERIFIER_RECEIPT_SECRET must be set in the environment to authenticate verifier receipts'
+    );
+    return 1;
+  }
+  const { records, lineErrors } = readWorkloadEvidenceFile(file);
+  const contracts = workloadContracts();
+  const recordErrors: string[] = [];
+  const valid: WorkloadEvidenceRecord[] = [];
+  for (const record of records) {
+    const contract = contracts.get(String(record?.contractId));
+    const errors = validateWorkloadEvidenceRecord(record, { contract, receiptSecret });
+    if (errors.length > 0) {
+      for (const e of errors) recordErrors.push(`${record?.recordId ?? '<unknown>'}: ${e}`);
+    } else {
+      valid.push(record);
+    }
+  }
+
+  const options: WorkloadTournamentOptions = { receiptSecret };
+  const holdoutFractionRaw = flagValue(args, '--holdout-fraction');
+  if (holdoutFractionRaw !== undefined) {
+    const value = Number(holdoutFractionRaw);
+    if (!Number.isFinite(value) || value <= 0 || value >= 1) {
+      console.error('a3m-router: --holdout-fraction must be a number strictly between 0 and 1');
+      return 1;
+    }
+    options.holdoutFraction = value;
+  }
+  const splitModeRaw = flagValue(args, '--split-mode');
+  if (splitModeRaw !== undefined) {
+    if (splitModeRaw !== 'grouped' && splitModeRaw !== 'chronological_grouped') {
+      console.error('a3m-router: --split-mode must be "grouped" or "chronological_grouped"');
+      return 1;
+    }
+    options.splitMode = splitModeRaw;
+  }
+  const seedRaw = flagValue(args, '--seed');
+  if (seedRaw !== undefined) {
+    if (!/^\d+$/.test(seedRaw)) {
+      console.error('a3m-router: --seed must be an integer');
+      return 1;
+    }
+    options.splitSeed = parseInt(seedRaw, 10);
+  }
+  const bootstrapRaw = flagValue(args, '--bootstrap-samples');
+  if (bootstrapRaw !== undefined) {
+    if (!/^\d+$/.test(bootstrapRaw) || parseInt(bootstrapRaw, 10) < 1) {
+      console.error('a3m-router: --bootstrap-samples must be a positive integer');
+      return 1;
+    }
+    options.bootstrapSamples = parseInt(bootstrapRaw, 10);
+  }
+
+  let result: WorkloadTournamentResult;
+  try {
+    result = runWorkloadPolicyTournament(valid, options);
+  } catch (err: unknown) {
+    console.error(`a3m-router: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+
+  const issues = [...lineErrors, ...recordErrors];
+  const ok = issues.length === 0;
+  if (json) {
+    console.log(JSON.stringify({
+      schemaVersion: 'workload-policy-tournament-v1',
+      file,
+      ok,
+      issues,
+      result,
+    }, null, 2));
+  } else {
+    console.log('A3M workload policy tournament');
+    console.log(`  file: ${file}`);
+    console.log(`  ok: ${ok}`);
+    if (ok) console.log('  result: no issues');
+    for (const issue of issues) console.log(`  issue: ${issue}`);
+    console.log(`  tasks: ${result.trainingTaskIds.length + result.holdoutTaskIds.length}`);
+    console.log(`  trajectories: ${result.trajectoryCount}`);
+  }
+  return ok ? 0 : 1;
+}
+
+/**
  * `a3m-router workload report` — the AI coding model audit report.
  *
  * Reads workload evidence, authenticates it, and emits a reproducible report
@@ -889,8 +1007,9 @@ function main(): void {
       else if (sub === 'verify') code = runWorkloadVerify(args.slice(2));
       else if (sub === 'report') code = runWorkloadReport(args.slice(2));
       else if (sub === 'policy') code = runWorkloadPolicy(args.slice(2));
+      else if (sub === 'policy-tournament') code = runWorkloadPolicyTournamentCommand(args.slice(2));
       else {
-        console.error('a3m-router: unknown workload subcommand (use audit, import, report, verify or policy)');
+        console.error('a3m-router: unknown workload subcommand (use audit, import, report, verify policy or policy-tournament)');
         code = 1;
       }
       if (code !== 0) process.exit(code);

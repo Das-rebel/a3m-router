@@ -35,6 +35,8 @@ interface ChatRequest {
   /** OpenAI-style function-calling definitions — forwarded to the provider. */
   tools?: any[];
   tool_choice?: any;
+  /** Optional caller-supplied session/conversation id (opaque). */
+  session_id?: string;
 }
 
 // ============================================================
@@ -60,6 +62,26 @@ function jsonResponse(res: http.ServerResponse, statusCode: number, body: object
 
 function errorResponse(res: http.ServerResponse, statusCode: number, message: string, errorType = 'server_error'): void {
   jsonResponse(res, statusCode, { error: { message, type: errorType, code: statusCode } });
+}
+
+/**
+ * The caller's session/conversation id, when supplied.
+ *
+ * Only an explicit, opaque identifier is used — a header or a body field.
+ * The gateway never derives a session id from message content, because that
+ * would mean hashing user text into durable memory.
+ */
+function sessionIdOf(req: http.IncomingMessage, request: { session_id?: unknown }): string | null {
+  const header = req.headers['x-a3m-session-id'];
+  const fromHeader = Array.isArray(header) ? header[0] : header;
+  if (typeof fromHeader === 'string' && fromHeader.trim().length > 0) {
+    return fromHeader.trim().slice(0, 200);
+  }
+  const fromBody = request?.session_id;
+  if (typeof fromBody === 'string' && fromBody.trim().length > 0) {
+    return fromBody.trim().slice(0, 200);
+  }
+  return null;
 }
 
 // ============================================================
@@ -123,7 +145,7 @@ export async function handleChatCompletions(
       // structured JSON error response before the SSE headers).
       const usedMapping = await streamProviderResponse(res, mapping, request.messages,
         { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice },
-        requestId, { requestId, endpoint: '/v1/chat/completions' });
+        requestId, { requestId, endpoint: '/v1/chat/completions', sessionId: sessionIdOf(req, request) });
       const latencyMs = Date.now() - startTime;
       if (usedMapping) {
         recordRequest({ endpoint: '/v1/chat/completions', provider: usedMapping.providerId, status: 'success', durationMs: latencyMs, model });
@@ -149,7 +171,7 @@ export async function handleChatCompletions(
       model, request.messages,
       { temperature: request.temperature, max_tokens: request.max_tokens, stop: request.stop, tools: request.tools, tool_choice: request.tool_choice },
       promptForRouting,
-      { requestId, endpoint: '/v1/chat/completions' }
+      { requestId, endpoint: '/v1/chat/completions', sessionId: sessionIdOf(req, request) }
     );
 
     const latencyMs = Date.now() - startTime;

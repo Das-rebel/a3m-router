@@ -641,3 +641,41 @@ describe('a3m-router workload report', () => {
     expect(res.stderr).toContain('--file');
   });
 });
+
+describe('a3m-router workload policy-tournament CLI', () => {
+  it.skipIf(!hasDist)('replays evidence and emits the tournament result', () => {
+    const file = join(dir, 'pt-evidence.jsonl');
+    writeJsonl(file, [validRecord('r1', 't1', 'success'), validRecord('r2', 't2', 'success'), validRecord('r3', 't3', 'unverified')]);
+    const res = spawnSync(
+      process.execPath,
+      [CLI, 'workload', 'policy-tournament', '--file', file, '--json'],
+      { encoding: 'utf8', env: withSecret() }
+    );
+    expect(res.status, res.stderr).toBe(0);
+    const parsed = JSON.parse(res.stdout);
+    expect(parsed.schemaVersion).toBe('workload-policy-tournament-v1');
+    expect(parsed.ok).toBe(true);
+    expect(parsed.issues).toEqual([]);
+    expect(Array.isArray(parsed.result.byPolicy)).toBe(true);
+    // unverified record excluded by design
+    expect(parsed.result.exclusions.length).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!hasDist)('requires the receipt secret', () => {
+    const file = join(dir, 'pt-evidence.jsonl');
+    writeJsonl(file, [validRecord('r1', 't1', 'success')]);
+    const res = spawnSync(
+      process.execPath,
+      [CLI, 'workload', 'policy-tournament', '--file', file, '--json'],
+      { encoding: 'utf8', env: withoutSecret }
+    );
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain('A3M_VERIFIER_RECEIPT_SECRET');
+  });
+
+  it.skipIf(!hasDist)('requires --file', () => {
+    const res = spawnSync(process.execPath, [CLI, 'workload', 'policy-tournament', '--json'], { encoding: 'utf8', env: withSecret() });
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain('--file');
+  });
+});

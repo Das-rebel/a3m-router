@@ -257,6 +257,18 @@ quality and cost:
   them — never zero.
 - Caller-supplied `verifierConfidence` is rejected.
 
+## Decision-policy tournament over workload evidence
+
+`a3m-router workload policy-tournament --file <evidence.jsonl> [--json]
+[--holdout-fraction N] [--split-mode grouped|chronological_grouped]
+[--seed N] [--bootstrap-samples N]` replays a workload evidence ledger
+through the decision-policy tournament (`src/benchmark/workloadPolicyTournament.ts`,
+ADR-013 step 6, ADR-015). Records are validated against their verifier contracts
+first; records that fail validation are reported as issues (exit code 1).
+Unverified or partial trajectories are excluded from the tournament by design.
+The command reads the verifier receipt secret from
+`A3M_VERIFIER_RECEIPT_SECRET`.
+
 ## Tests
 
 - `tests/evaluation/workloadContract.test.ts` — contract profiles, validation,
@@ -274,12 +286,14 @@ quality and cost:
   challenger discrimination, unverified exclusion, coding-only profile,
   adversarial cases, pre-registration enforcement, legacy comparator,
   determinism.
+- `tests/benchmark/workloadPolicyTournament.test.ts` — trajectory grouping,
+  cost summing, exclusion criteria, task building and tournament runs.
 - `tests/benchmark/workloadReport.test.ts` — trajectory accounting, duplicates,
   matched comparisons, explicit incumbent/challenger pre-registration, timing,
   cache/cost unavailable handling, power planning, markdown formatting.
 - `tests/tools/workloadCli.test.ts` — `workload policy lock/validate`,
   `workload verify` (policy-based, env-only secret), `workload audit`,
-  `workload import`, `workload report`.
+  `workload import`, `workload report`, `workload policy-tournament`.
 
 ## Dogfood pilot
 
