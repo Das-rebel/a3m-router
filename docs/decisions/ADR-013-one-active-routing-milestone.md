@@ -76,6 +76,14 @@ The active milestone is complete only when all of the following hold:
 
 If the challenger fails, the next task is to diagnose the measured failure (eligibility, evidence quality, coverage, retrieval, calibration or economics). **Do not respond to a failed result by adding another algorithm or benchmark.** Revisit the product hypothesis only when the evidence shows the current one is wrong.
 
+### 5.1 The challenger is a hypothesis, not a protected conclusion
+
+The memory policy remains the only active challenger, but its continued investment is conditional on evidence. Use the simplest valid first comparison: a complete matched candidate-outcome matrix where all outcomes were actually observed, or randomised live assignment of logical tasks to pre-registered policy arms. Do not implement off-policy estimators in the first milestone. An unselected candidate's outcome is unknown, never an inferred counterfactual.
+
+Pre-register the primary estimand, common eligible pool, task/holdout manifest, policy versions, quality non-inferiority margin, minimum economically meaningful improvement, cost/latency measurement, sample-size rationale, confidence method, exclusions, stopping rule and maximum spend before execution. The best-fixed control is selected on training/validation data only; do not duplicate it under a second name.
+
+A valid failure permits one bounded root-cause repair followed by a fresh holdout. A second valid failure pauses memory-policy optimisation and triggers a review of the product hypothesis. An underpowered or invalid run is `insufficient_evidence`, not a failure and not a win. ADR-016 defines the binding protocol.
+
 ### 6. Add a scope gate to every new work item
 
 A proposal enters active work only when it states:
