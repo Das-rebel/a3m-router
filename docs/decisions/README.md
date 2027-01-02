@@ -21,6 +21,11 @@ names the artifact that justifies it.
 | [ADR-008](ADR-008-model-version-provenance.md) | Model-version provenance is explicit, classified and never inferred | Accepted | 2026-12-29 | informs ADR-001, ADR-004 |
 | [ADR-009](ADR-009-verified-workload-evaluation.md) | A verified workload evaluation is judged by an independent verifier, not by transport success | Accepted | 2026-12-29 | informs ADR-001, ADR-008 |
 | [ADR-010](ADR-010-litellm-evidence-layer.md) | A3M can record execution evidence alongside LiteLLM as an optional evidence layer | Accepted | 2026-12-29 | informs ADR-001, ADR-009 |
+| [ADR-011](ADR-011-evidence-first-routing-decision-model.md) | Use an evidence-first, pluggable routing decision model; do not reintroduce Jev | Accepted (architecture; rollout gated) | 2026-12-31 | refines ADR-001, informs ADR-002, ADR-003, ADR-005, ADR-008, ADR-009 |
+| [ADR-012](ADR-012-preserve-router-execution-product.md) | Preserve A3M's routing and execution product; memory is its compounding intelligence layer | Accepted (strategic architecture; rollout gated) | 2026-12-31 | refines ADR-001 and ADR-011; informs ADR-002, ADR-005, ADR-009, ADR-010 |
+| [ADR-013](ADR-013-one-active-routing-milestone.md) | One active routing milestone; scope follows evidence | Accepted (delivery policy) | 2027-01-01 | refines ADR-001, ADR-011, ADR-012 |
+| [ADR-014](ADR-014-isolated-verifier-execution.md) | Isolated and reproducible verifier execution; the signing key never enters the sandbox | Accepted | 2026-12-31 | refines ADR-009 and ADR-015; informs ADR-001 |
+| [ADR-015](ADR-015-typed-evidence-and-trajectory-learning.md) | Typed evidence and trajectory-level learning; one verified trajectory is one quality observation | Accepted | 2026-12-31 | refines ADR-009 and ADR-011; informs ADR-001 |
 
 ## Graph shape
 
@@ -39,15 +44,36 @@ names the artifact that justifies it.
                             |
                         ADR-010  optional LiteLLM evidence layer
                             |
-                   measured outcome (2026-12-28)
-        memory routing shows a small, not-yet-significant lift
-            on a heterogeneous pool, shadow-only
+                        ADR-011  evidence-first decision model
+                            |
+               pluggable policies, hard gates, session-aware
+               economics; Jev remains a deprecated alias only
+                            |
+               ADR-012 preserves gateway, routing, fallback,
+               ensemble and framework-adapter surfaces
+                            |
+               production remains legacy until independent
+               matched-task evidence passes the rollout gate
+                            |
+                        ADR-013 one active milestone
+                            |
+               one challenger, one proving workload,
+               one end-to-end evidence-to-decision loop
+                            |
+               ADR-015 typed evidence; one trajectory =
+               one quality observation; hierarchical identity
+                            |
+               ADR-014 isolated verifier execution;
+               sandbox boundary, signer outside the sandbox
 ```
 
 ## Findings ledger
 
-The findings that produced these decisions, and the artifact that backs each one. All numbers are
-measured; none are projected.
+The findings that produced these decisions, and the artifact that backs each one. Each row
+identifies its evidence class: reproducible internal measurement, independent automated
+benchmark evaluation, submitter-reported claim, simulation, or repository adoption status.
+These classes are not interchangeable; an author-reported number or simulation is not treated
+as independently verified benchmark performance.
 
 | Finding | Evidence artifact | Decision |
 |---|---|---|
@@ -72,6 +98,43 @@ measured; none are projected.
 | Cost was per-request only and a missing cost was silently treated as zero | `src/learning/workloadLedger.ts`, `src/benchmark/workloadEvaluation.ts` | ADR-009 (updated) |
 | A3M had no way to gather execution evidence from a gateway the customer already runs (LiteLLM); evidence could only come from A3M's own proxy | `python/a3m/litellm_evidence.py`, `tests/python/test_litellm_evidence.py` | ADR-010 |
 | There was no CLI to run the trusted coding verifier and record a receipt-backed outcome for a real repository task | `src/cli.ts` (`workload verify`), `examples/coding-pilot/run_dogfood.mjs`, `tests/tools/workloadCli.test.ts` | ADR-009 |
+| A verifier identity string was not proof a verifier ran: caller-supplied commands and outcomes could become verified evidence | `src/evaluation/verifierPolicy.ts`, `src/evaluation/codingVerifier.ts`, `src/evaluation/verifierReceipt.ts` | ADR-009 (updated) |
+| Request records were counted as completed tasks: one task with four requests could count as four successes | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 (updated) |
+| The recommendation could infer an incumbent and compare several alternatives without correction; the 1970 placeholder pre-registration and caller-supplied confidence were accepted | `src/benchmark/workloadReport.ts`, `src/evaluation/workloadContract.ts` | ADR-009 (updated) |
+| There was no report turning audited workload evidence into the six audit answers | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 |
+| There was no common decision-policy interface: the legacy heuristic, Monte Carlo shadow policy and memory challenger used different inputs and constraints | `src/routing/decisionPolicy.ts`, `tests/routing/decisionPolicy.test.ts` | ADR-011 |
+| There was no direct estimate of verified task success from task-level outcomes; posteriors were process-local and fed by unauthenticated signals | `src/learning/authenticatedOutcomeLearning.ts`, `src/learning/taskSuccessEstimator.ts`, `tests/learning/` | ADR-011 |
+| There was no report turning audited workload evidence into the six audit answers (completion per task, acceptance/regression, cost per passing task, cost drivers, cheaper-model trade-off, recommendation) | `src/benchmark/workloadReport.ts`, `tests/benchmark/workloadReport.test.ts` | ADR-009 |
+| The production `auto` route still depends on hand-tuned feature/tier/strength rules; JEV is already removed and `jev-auto` is only a compatibility alias | `src/routing/advancedRouter.ts`, `README.md` | ADR-011 |
+| A3M has accepted upstream baseline contributions in RouterEval and MMR-Bench, and accepted community resource listings; these are adoption/integration outcomes, not independent ranking claims. MMR-Bench PR text reports 67% / 63.5% / 0.86 but no independent run artifact was attached | `docs/ECOSYSTEM_ADOPTION_HISTORY.md`, RouterEval #4, MMR-Bench #4 | ADR-012 |
+| RouterArena #152 produced a genuine free-tier automated score (50.59%, 0.5234, $0.0381/1K) but robustness was 0.0000 and malformed; the PR was closed without merge. RouterArena #189's 96.77% / 0.9404 was rejected for ground-truth synchronisation on 8,015 rows and placeholders. PR #204 is incomplete | `docs/ECOSYSTEM_ADOPTION_HISTORY.md`, RouterArena #152/#189/#204 evaluation threads | ADR-012 |
+| Browser Use, CrewAI and AutoGPT upstream integration proposals were closed without merge; fork-level integrations and A3M-owned adapters must not be called upstream adoption | `docs/ECOSYSTEM_ADOPTION_HISTORY.md`, upstream PR records | ADR-012 |
+| The local 200-query tier benchmark stores 67 as a percentage, not a count; its confusion matrix contains 134/200 exact and 192/200 within-one-tier classifications | `benchmark-results.json`, `docs/BENCHMARK.md` | ADR-012 |
+| The router product must preserve deterministic tier routing, failover and optional parallel execution; memory is the customer-specific intelligence layer, not a replacement for the gateway | `src/ensemble/parallelExecutor.ts`, `integrations/browser-use/`, `docs/PRODUCT_VISION.md` | ADR-012 |
+| The Monte Carlo shadow posterior is process-local and no verified outcome update path was found in the routing flow; it must not be described as adaptive learning until evidence ingestion and persistence are wired | `src/routing/shadowDecision.ts`, `src/decision/posteriorStore.ts` | ADR-011 |
+| Memory and Monte Carlo shadow routes must not rank candidates that legacy eligibility removed; memory shadow also previously asserted tool and streaming support without evidence | `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 (implemented on PR #85 branch) |
+| Runtime provider registration previously defaulted an omitted price to `{0,0}`, making unknown pricing indistinguishable from free; the batch route could select the first low-input-price catalogue entry without respecting per-prompt eligibility | `src/providers/providerConfig.ts`, `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 (implemented on PR #85 branch) |
+| The legacy `updateModelProfile()` helper could change routing quality priors from caller-supplied ratings without verifier provenance | `src/routing/advancedRouter.ts`, `tests/routing/routerScoring.test.ts` | ADR-011 |
+| RouterArena selection-only used MiniMax-M3 for 93.3–95.2% of predictions; this is a legacy-stateless selection distribution, not an official score or a memory-policy result | `docs/BENCHMARK_STRATEGY_V1.md` §10.5 | ADR-011 |
+| LLMRouterBench offline sweep showed -7.36 pp mean selected-only lift against a training-split best-fixed comparator across 21 comparable slices; all-split reuse makes it exploratory rather than an independent generalisation test | `docs/BENCHMARK_STRATEGY_V1.md` §10.4 | ADR-011
+
+## Active delivery decision (ADR-013)
+
+**One active milestone:** close the evidence-to-decision loop on the existing coding workload pilot. Coding is the first objective-verification proving ground, not A3M's product boundary.
+
+| Role | Current decision |
+|---|---|
+| Production incumbent | Legacy deterministic router |
+| Active challenger | A3M evidence/memory policy only |
+| Evaluation controls | Best fixed eligible, cheapest eligible and random eligible |
+| Preserved, not expanded | Gateway, bounded failover, optional ensemble, resilience modules and existing adapters |
+| Deferred | New router/classifier implementations, Monte Carlo/Thompson/ecological expansion, semantic vector retrieval, new agent topologies and broad benchmark adapters |
+
+The next implementation sequence is: (1) one canonical runtime decision context and eligible pool, (2) correctly scoped and once-per-trajectory authenticated task evidence, then (3) a pre-registered matched coding-workload comparison with full-workflow economics. The legacy route remains authoritative until the rollout gate passes.
+
+A new paper, benchmark, integration or brainstorm is not automatically roadmap work. It must identify a measured blocker in this milestone and pass ADR-013's scope gate. ADR-012's preservation decision means compatibility, not a commitment to expand every optional capability.
+
+| Several accepted policy alternatives and preserved execution modes had no single active delivery milestone; the product sequence and PR scope allowed independent workstreams to compete | `docs/decisions/ADR-011-evidence-first-routing-decision-model.md`, `docs/decisions/ADR-012-preserve-router-execution-product.md`, `docs/PRODUCT_VISION.md` §9, PR #85 (98 commits / 74 changed files at ADR-013 adoption) | ADR-013 |
 
 ## What the graph does not yet contain
 
@@ -80,3 +143,4 @@ measured; none are projected.
   not been evaluated, so no canary is permitted. Legacy routing stays authoritative (ADR-001).
 - No decision authorises an npm publish from a web-login session token; npm's policy requires a
   granular/automation token with 2FA bypass (ADR-006).
+- No decision authorises a replacement classifier/router or production activation. ADR-011 accepts the architecture and policy-comparison programme, not an implementation winner. Legacy remains authoritative until a pre-registered matched-task evaluation passes.

@@ -1,4 +1,4 @@
-# A3M Router — Independent Benchmark
+# A3M Router — Benchmark Scorecard and External Adoption
 
 > **Provenance labels used in this document:**
 > **[artifact]** — number is backed by a file committed in this repo; you can check it.
@@ -16,11 +16,10 @@ A3M Router is evaluated on three dimensions:
 
 1. **Latency** [external] — gateway overhead measured with the third-party
    `llm-gateway-bench` tool (methodology below; raw run output is not committed).
-2. **Routing accuracy** [artifact] — committed in
-   [`benchmark-results.json`](../benchmark-results.json) (v2.14.26, 2026-06-03,
-   200 queries). See section 2.
-3. **RouterArena** [not currently established] — a historical submission was attempted in
-   PR #144 but was closed unmerged. No current A3M leaderboard position is claimed.
+2. **Tier routing** [artifact] — the local 200-query artifact in
+   [`benchmark-results.json`](../benchmark-results.json) (v2.14.26, 2026-06-03). This measures agreement with routing-tier labels, not the correctness of model answers. See section 2.
+3. **External benchmark/adoption contributions** — A3M has merged baseline contributions to RouterEval and MMR-Bench, as well as community resource listings. These are integration milestones, not performance rankings; see [Ecosystem Adoption History](ECOSYSTEM_ADOPTION_HISTORY.md).
+4. **RouterArena** [not currently established] — the previous proposals were closed without merge. Resubmission #204 is open as of 2026-12-31. No official A3M leaderboard position is claimed.
 
 ---
 
@@ -107,24 +106,54 @@ Methodology: RouteLLM-inspired (arXiv:2404.06035), 4-tier classification.
 
 | Metric | Score | Source |
 |:-------|:-----:|:--------------|
-| Exact-tier routing accuracy | 33.5% (67/200) | benchmark-results.json |
-| Adjacent-tier accuracy | 48.0% (96/200) | benchmark-results.json |
+| Exact-tier routing accuracy | **67.0% (134/200)** | benchmark-results.json |
+| Within-one-tier accuracy | **96.0% (192/200)** | benchmark-results.json |
 | Cost savings vs all-premium | **62.9%** | benchmark-results.json |
 | Over-routing (waste) | 6.5% (13/200) | benchmark-results.json |
 | Under-routing (risk) | 26.5% (53/200) | benchmark-results.json |
 | Free tier recall | 96.0% (48/50) | benchmark-results.json |
 
-These are historical routing-tier metrics, not a RouterArena ranking and not verified task-success
-measurements.
+The artifact stores `exact_accuracy: 67` and `adjacent_accuracy: 96` as percentages, not raw counts. The per-tier correct counts sum to 134/200; recomputing the confusion matrix for an exact or adjacent tier yields 192/200 within one tier. The old table incorrectly interpreted 67 and 96 as counts.
+
+These are historical, locally measured routing-tier metrics. They are not answer accuracy, independently verified task success, an official RouterArena score or a comparison against current frontier routers. The 62.9% savings figure is based on the artifact's configured all-premium cost model, not billed spend from a controlled live trial.
 
 ---
 
-## 3. RouterArena: next official evaluation
+## 3. External baseline contributions and RouterArena status
+
+A3M's upstream contribution record is broader than RouterArena:
+
+| Project | PR | Status | Meaning |
+|---|---|---|---|
+| RouterEval | [#4](https://github.com/MilkThink-Lab/RouterEval/pull/4) | Merged 2026-06-03 | Custom baseline router contribution; no rank implied. |
+| MMR-Bench | [#4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) | Merged 2026-06-28 | The PR body reported 67% accuracy, 63.5% savings and 0.86 robustness; no independent run artifact was attached, so treat these as author-reported submission figures, not a verified benchmark result. |
+| Awesome LLM Robotics | [#117](https://github.com/GT-RIPL/Awesome-LLM-Robotics/pull/117) | Merged 2026-06-16 | Community listing, not a software integration. |
+| Awesome LLM Gateways | [#1](https://github.com/wauputr4/awesome-llm-gateways/pull/1) | Merged 2026-06-06 | Community listing, not a benchmark. |
+
+Browser Use/CrewAI/AutoGPT upstream integration proposals were closed without merge, despite adapter prototypes and fork-level code. LLMRouterBench #3 was closed without merge. The exact statuses are in [Ecosystem Adoption History](ECOSYSTEM_ADOPTION_HISTORY.md).
+
+## 4. RouterArena: next official evaluation
+
+### RouterArena automated evaluation history
+
+| Submission | Automated full-track result | Review outcome |
+|---|---|---|
+| [PR #152](https://github.com/RouteWorks/RouterArena/pull/152) | **50.59% accuracy**, Arena score **0.5234**, about **$0.0381/1K**, robustness **0.0000**, 1 abnormal row / 8,400 | Main predictions were acknowledged by maintainers as genuine free-tier inference, but the robustness file was malformed and the PR was later closed as superseded/overlapping. A real measured result, not an accepted leaderboard entry. |
+| [PR #189](https://github.com/RouteWorks/RouterArena/pull/189) | Evaluator returned **96.77% accuracy**, score **0.9404**, robustness **1.0000** | **Invalid/withdrawn.** Maintainers found 8,015/8,400 answers marked `routerarena_ground_truth_sync`, 260 placeholders, and fabricated token stubs. Do not use this number as A3M performance. |
+| [PR #170](https://github.com/RouteWorks/RouterArena/pull/170) | 5.60% accuracy, score 0.0612, robustness 1.0000 | Free-tier experiment, closed unmerged; not a competitive result. |
+| [PR #204](https://github.com/RouteWorks/RouterArena/pull/204) | No complete score established | Still open but incomplete in the latest maintainer review: full 8,400 prediction file, 420 robustness file, router config and actual model outputs/token usage were requested. |
+
+The earlier 96.77% result was not merely "unmerged"; it was explicitly closed for an integrity-policy violation. The 50.59% result is the honest historical reference for real free-tier model calls. Neither is an accepted current leaderboard placement.
 
 The current benchmark plan is in [BENCHMARK_STRATEGY_V1.md](BENCHMARK_STRATEGY_V1.md) and
 the upstream integration audit is in [BENCHMARK_INTEGRATION_AUDIT.md](BENCHMARK_INTEGRATION_AUDIT.md).
 
-The first step is to create and validate official RouterArena `sub_10` route predictions
-without model inference. A full result requires the official inference and scoring stages.
-No paid inference should start until the candidate pool, dated prices, expected API-call count
-and spend estimate are reviewed and explicitly approved.
+The **decision-only adapter stage is complete**: the legacy-stateless A3M adapter generated
+and schema-validated `sub_10` (809), `full` (8,400) and `robustness` (420) prediction files in a
+local RouterArena worktree. This involved no model inference and produced no official score.
+
+The remaining stage is a complete, integrity-compliant submission with real model-generated
+responses, real token usage, a pinned candidate/pricing manifest and the correct 420-row
+robustness file. PR #204 is still incomplete in the latest maintainer review. No paid inference
+should start until the candidate pool, dated prices, expected API-call count and spend estimate
+are reviewed and explicitly approved.

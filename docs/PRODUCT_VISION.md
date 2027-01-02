@@ -1,34 +1,45 @@
-# A3M Product Vision: The Evidence Layer for Multi-Model AI Operations
+# A3M Product Vision: Adaptive Multi-Model Routing with Customer-Owned Execution Memory
 
 Status: **strategic product direction**. This document defines the product thesis and differentiation we intend to earn. It is not a claim that every capability is already shipped.
 
-Last reviewed: 2026-12-27
+Last reviewed: 2027-01-01
 
 ## 1. North star
 
-**A3M should learn what works for each customer's AI workload from observed, verifiable execution outcomes, then make routing decisions that are explainable and remain under that customer's control.**
+**A3M should route and execute AI work across model providers and agent workflows, then learn from observed, verified outcomes so each customer's future routing becomes more successful and economical under that customer's control.**
 
-The product ambition is bigger than choosing a model for the next API call. A3M should build a trustworthy record of which provider and exact model version completes which kinds of work, under which constraints, at what cost and with what evidence.
+A3M is first a router and execution surface. Its memory is the compounding intelligence layer behind that surface, not a reason to turn the gateway into a passive telemetry product.
 
 ### Positioning
 
-**The evidence layer for multi-model AI operations.**
+**A self-hosted, adaptive multi-model router and execution layer for AI workflows.**
 
-A3M is a self-hosted, customer-controlled gateway and learning system. It is designed to connect task-specific success criteria to real model/provider attempts, verified outcomes and explainable routing decisions.
+A3M gives applications and agents one interface to multiple model providers. It can choose a model, apply cost and capability constraints, fail over when providers fail, and optionally execute independent candidates in parallel when the task justifies the extra cost.
 
 ### Core USP
 
-**Customer-owned, version-aware execution memory that learns from what actually completes the work.**
+**Customer-owned, version-aware execution memory that improves routing from what actually completes the work.**
 
-The intended differentiation combines five properties:
+The product combines four layers:
 
-1. **Task-specific outcome contracts.** Teams can define what successful completion means: tests pass, extracted fields validate, a tool executes correctly, a schema is satisfied or a human accepts the result.
-2. **Evidence tied to real execution.** Requests, provider attempts, retries, fallbacks, exact model versions, costs, latency and verifier outcomes are connected rather than reduced to a generic model rating.
-3. **Evidence provenance and uncertainty.** Each observation retains its source, scope, verifier, reliability, freshness and status. Unknown remains unknown; unverified is not success.
-4. **Customer-controlled memory.** The workload's accumulated evidence is designed to remain self-hosted, inspectable, exportable and deletable under customer policy.
-5. **Explainable routing.** A decision should show which candidates were eligible, which experiences mattered, what was verified, how uncertain the evidence is and why a fallback was chosen.
+1. **Routing surface.** An OpenAI-compatible, self-hosted gateway and provider adapters that make multi-model routing easy to adopt in applications and agent frameworks.
+2. **Execution strategies.** Single-model routing, bounded failover, optional parallel ensemble/consensus, and eventually session- and stage-aware agent execution. These are selectable operating modes, not one universal strategy.
+3. **Verified experience memory.** A durable connection between tasks, provider attempts, retries, fallbacks, exact model versions, task outcomes, actual cost and latency.
+4. **Customer control and explanation.** Memory remains inspectable, exportable, deletable and governed by customer policy. Decisions explain eligibility, evidence, uncertainty and the reason for a route or fallback.
 
-The gateway is the distribution and execution surface. The compounding product asset is the customer's useful, validated workload memory.
+The router and integrations are the distribution and execution surface. The customer's validated workload memory is the compounding product asset.
+
+### Product layers and the job each performs
+
+| Layer | Customer value | Rule |
+|---|---|---|
+| Gateway and integrations | Adopt A3M without rewriting the application or agent | Keep the request/response contract stable |
+| Task-aware routing | Choose a capable model at an acceptable cost and latency | Preserve deterministic routing as the fast incumbent |
+| Execution orchestration | Recover from failures or improve reliability with parallel candidates | Run ensembles only when the quality/latency value justifies their full cost |
+| Experience memory | Learn which exact model versions work for which workload | Learn only from attributable, appropriately verified outcomes |
+| Decision policy | Turn context and memory into a route | Keep policies replaceable; do not let one opaque judge bypass hard constraints |
+
+A3M is not merely an evidence collector. A passive evidence mode can be useful beside an existing gateway, but the main product remains the router and execution layer.
 
 ## 2. The problem we want to solve
 
@@ -122,6 +133,11 @@ The initial wedge should favour tasks with objectively checkable outcomes. Gener
 
 ### Initial use-case wedges
 
+**Browser and computer-use agents**
+- Success evidence: a completed browser task, validated page state, correct form submission or downstream postcondition, not merely a successful model response.
+- Useful measures: task completion, tool-call correctness, retries, total trajectory cost and time to completion.
+- A3M contains a Browser Use integration prototype; upstream Browser Use PRs have not been merged. Treat this as an integration path to validate, not an upstream endorsement.
+
 **Coding and engineering agents**
 - Success evidence: tests, builds, static checks, sandbox results and task completion.
 - Useful measures: verified task success, cost per successful task, retries and time to completion.
@@ -171,33 +187,50 @@ A3M must beat or safely match a simple global baseline on the customer's relevan
 
 ## 8. Product maturity: current versus intended
 
-The implementation branch contains substantial V4 foundations, but the product promise must remain ahead of neither the evidence nor the shipped behaviour.
+The implementation contains a real routing/gateway surface and optional execution strategies, alongside a more recent evidence-memory foundation. The memory challenger remains shadow-only. Keep these facts visible together: routing capability exists today; customer-specific learned improvement is still a hypothesis to prove.
 
-| Capability | Current implementation status on the V4 branch |
+| Capability | Current implementation status |
 |---|---|
-| Self-hosted OpenAI-compatible gateway and heuristic routing | Existing gateway behaviour |
-| Durable privacy-safe request/attempt memory | Implemented and wired into the HTTP gateway |
-| Canonical provider/model/version identity and versioned events | Implemented |
-| Provenance-bearing evidence and deterministic contract checks | Implemented for supported structured contracts |
-| Structured, lexical and fuzzy retrieval | Implemented as a library |
+| Self-hosted OpenAI-compatible gateway | Implemented |
+| Deterministic task/complexity and provider-tier routing | Implemented as the production incumbent; historical local tier benchmark is documented separately |
+| Provider availability, retries and failover | Implemented, with provider-specific coverage limitations |
+| Optional parallel execution and answer consensus | Implemented in the ensemble modules; not the default route and not proof of better outcomes by itself |
+| Shapley-style ensemble contribution analysis | Implemented as an optional ensemble component; its estimates are not an independently verified quality signal |
+| Ecosystem resilience (ALC + pheromone + EXP3) | Implemented behind `A3M_ECOSYSTEM_ROUTING=1`, disabled by default; transport health and verified task-quality signals remain separate |
+| Framework adapters | Multiple TypeScript/Python adapters are present in this repository; support must be assessed per framework/version |
+| Browser Use adapter | Prototype code is present in `integrations/browser-use`; official upstream Browser Use PRs were closed unmerged |
+| Durable privacy-conscious request/attempt memory | Implemented and wired into gateway instrumentation |
+| Canonical provider/model/version identity and evidence provenance | Implemented; many live catalogue entries may still have unknown version metadata |
+| Signed, locked-policy coding verification | Implemented for the initial coding pilot |
+| Pluggable decision-policy registry | Exported and test-covered with a shared eligibility gate plus legacy, memory, cheapest and random policies; not yet the central request-time path |
 | Memory-driven challenger | Implemented in logging-only shadow mode; legacy decision is still returned |
+| Monte Carlo / Thompson / niche ecological memory | Experimental decision-policy challengers; no authenticated, durable production learning loop is wired to them |
 | Semantic vector retrieval | Not implemented |
 | General independent verification of free-form answers | Not implemented |
-| Broad default provider model-version metadata | Not configured; many records may retain `unknown` |
 | Proven improvement on representative real customer workloads | Not established |
 | Memory-driven production selection | Not active |
+| Official RouterArena leaderboard placement | Not established; earlier proposals were closed without merge |
+| External benchmark integrations | RouterEval and MMR-Bench baseline contributions were merged upstream; see [Ecosystem Adoption History](ECOSYSTEM_ADOPTION_HISTORY.md). Merging a baseline does not certify an A3M score. |
 
-See [the V4 implementation report](IMPLEMENTATION_REPORT_V4.md) and [Router Memory Architecture](ROUTER_MEMORY_ARCHITECTURE.md) for technical detail. This table must be updated as implementation and evidence change.
+See [Router Memory Architecture](ROUTER_MEMORY_ARCHITECTURE.md), [the decision graph](decisions/README.md), and [Ecosystem Adoption History](ECOSYSTEM_ADOPTION_HISTORY.md) for technical and external-status detail. This table must be updated as implementation and evidence change.
 
 ## 9. Strategic sequence
 
-1. **Make memory trustworthy:** lifecycle completeness, concurrency, replay, retention, deletion, privacy and exact model-version attribution.
-2. **Make success measurable:** task outcome contracts and a verifier/feedback interface with explicit provenance and limits.
-3. **Make evidence useful:** improve task signatures, retrieval relevance, deduplication, calibration and decision explanations.
-4. **Prove customer-specific lift:** compare against legacy and global baselines on real representative workloads, using locked holdouts and selection-bias-aware evaluation.
-5. **Earn controlled autonomy:** introduce low-risk canaries only after pre-registered quality, cost, latency and safety gates pass.
-6. **Make memory portable:** export/import, inspectability and customer-controlled lifecycle become first-class product features.
-7. **Consider aggregate learning only by opt-in:** any cross-customer benchmark or shared prior must be privacy-preserving, explicit and independently useful. It is not assumed in the moat.
+The strategy is intentionally staged. The list below is a dependency order, not permission to run parallel workstreams.
+
+### Active milestone: prove one evidence-to-decision loop
+
+1. **Canonical runtime decision:** build one immutable decision context containing the actual eligible candidate pool, exact model/version identity, request constraints and price snapshot. Route the incumbent and shadow challenger through the same policy contract without changing production behaviour.
+2. **Truthful trajectory evidence:** connect each logical task to candidate trajectories and provider attempts. Keep transport, format validity, tool execution and task postconditions distinct. Only authenticated evidence for the registered task property updates task-quality memory, once per candidate-task trajectory.
+3. **One objective-verification workload:** use the existing coding pilot as the first proving ground. Keep the verifier isolated and trusted; a git worktree alone is not a sandbox for untrusted repositories.
+4. **One matched evaluation:** compare legacy and the memory challenger against best-fixed, cheapest-eligible and random controls on an authorised, pre-registered, leakage-resistant holdout. Separate offline outcome-table results from live agent execution. Report verified completion, full-workflow cost, time, coverage and uncertainty.
+5. **Gate, then decide:** keep production on legacy unless the challenger meets the registered quality/non-inferiority floor and economic hurdle. A failed result triggers diagnosis of the measured bottleneck, not another algorithm.
+
+### Parked until the active milestone is complete
+
+New classifier or LLM judge; RouteLLM/RouterDC policy implementations; Monte Carlo/Thompson/ecological expansion; semantic vector retrieval; new agent-stage controllers; expanded parallel ensemble/consensus; new framework integrations; and additional benchmark adapters. Existing implementations remain available for compatibility, baselines and necessary bug fixes, but do not receive roadmap investment by default.
+
+After the first loop is trustworthy, choose the next workload from customer evidence. Do not assume that the next benchmark, paper or integration is the next product milestone.
 
 ## 10. What success looks like
 

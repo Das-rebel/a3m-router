@@ -131,11 +131,35 @@ export type EvidenceStatus = (typeof EVIDENCE_STATUSES)[number];
 export const EVIDENCE_TYPES = [
   'transport',
   'usability',
+  // Response-contract / format validity (JSON valid, tool name offered, tool
+  // arguments are valid JSON, finish_reason not truncated). This is NOT proof
+  // that the task was completed, so it can never update task-quality posteriors.
+  'schema',
+  // A tool actually executed (but its postconditions are not yet verified).
+  'tool_execution',
   'deterministic',
   'model',
   'human',
   'user_feedback',
 ] as const;
+
+/**
+ * Evidence types that can never update the task-quality posterior on their own:
+ * they say nothing about whether the user's task was completed.
+ */
+export const NON_QUALITY_EVIDENCE_TYPES = [
+  'transport',
+  'usability',
+  'schema',
+  'tool_execution',
+] as const;
+
+/** True only for evidence types that may represent verified task quality. */
+export function isQualityBearingEvidenceType(t: EvidenceType | undefined): boolean {
+  // Legacy events without an evidenceType keep their previous behaviour.
+  if (t === undefined) return true;
+  return !(NON_QUALITY_EVIDENCE_TYPES as readonly string[]).includes(t);
+}
 export type EvidenceType = (typeof EVIDENCE_TYPES)[number];
 
 export const VERIFIER_KINDS: readonly VerifierKind[] = [
@@ -153,6 +177,21 @@ export interface LearningEvent {
   requestId: string;
   /** Optional link grouping many requests into one logical agent workflow. */
   workflowId?: string;
+  /**
+   * One complete piece of user work (ADR-013).
+   * A task run may contain several strategy runs, each of which may contain
+   * several candidate trajectories.
+   */
+  taskRunId?: string;
+  /**
+   * One execution strategy and policy version being evaluated (ADR-013).
+   * A strategy run groups the candidate trajectories that composed it, so a
+   * strategy-level outcome can be attributed without crediting every model in
+   * the strategy with full success.
+   */
+  strategyRunId?: string;
+  /** One model-selection or orchestration decision. */
+  decisionId?: string;
   attemptId?: string;
   /** Retry/fallback parent: the attempt this one retried or fell back from. */
   parentAttemptId?: string;

@@ -72,6 +72,12 @@ export interface WorkloadEvidenceRecord {
   schemaVersion: typeof WORKLOAD_EVIDENCE_SCHEMA_VERSION;
   recordId: string;
   taskId: string;
+  /**
+   * One candidate's attempt to complete one logical task. A trajectory may
+   * contain several provider requests, retries and tool attempts. Required for
+   * any verified outcome.
+   */
+  trajectoryId?: string;
   /** Logical session / trajectory this attempt belongs to, when known. */
   sessionId?: string;
   profile: string;
@@ -87,7 +93,13 @@ export interface WorkloadEvidenceRecord {
   cost?: WorkloadEvidenceCost;
   retries: number;
   latencyMs: number;
-  /** Time until the first successful completion, when it succeeded. */
+  /** Agent start / completion timestamps (ISO), when known. */
+  agentStartedAt?: string | null;
+  agentCompletedAt?: string | null;
+  /** Verifier start / completion timestamps (ISO), when known. */
+  verifierStartedAt?: string | null;
+  verifierCompletedAt?: string | null;
+  /** Per-request time until completion, when known. Never the sum of test-command durations. */
   timeToSuccessMs?: number | null;
   /** True when the model changed inside the same session before this attempt. */
   modelChangedInSession?: boolean | null;
@@ -174,6 +186,32 @@ export function validateWorkloadEvidenceRecord(
       errors.push('timeToSuccessMs');
     }
   }
+  if (r.trajectoryId !== undefined && !isNonEmptyString(r.trajectoryId)) {
+    errors.push('trajectoryId');
+  }
+  for (const field of [
+    'agentStartedAt',
+    'agentCompletedAt',
+    'verifierStartedAt',
+    'verifierCompletedAt',
+  ] as const) {
+    const v = r[field];
+    if (v !== undefined && v !== null && !isIsoTimestamp(v)) errors.push(field);
+  }
+  if (
+    isIsoTimestamp(r.agentStartedAt) &&
+    isIsoTimestamp(r.agentCompletedAt) &&
+    Date.parse(r.agentCompletedAt as string) < Date.parse(r.agentStartedAt as string)
+  ) {
+    errors.push('agentCompletedAt (must not precede agentStartedAt)');
+  }
+  if (
+    isIsoTimestamp(r.verifierStartedAt) &&
+    isIsoTimestamp(r.verifierCompletedAt) &&
+    Date.parse(r.verifierCompletedAt as string) < Date.parse(r.verifierStartedAt as string)
+  ) {
+    errors.push('verifierCompletedAt (must not precede verifierStartedAt)');
+  }
 
   const cost = r.cost as WorkloadEvidenceCost | undefined;
   if (cost != null) {
@@ -244,10 +282,17 @@ export function validateWorkloadEvidenceRecord(
       errors.push('receipt (cannot be authenticated without a receipt secret)');
     } else {
       const expectedCandidateId = `${String(r.provider)}/${String(r.model)}@${String(r.modelVersion)}`;
+      if (isVerifiedOutcome && !isNonEmptyString(r.trajectoryId)) {
+        errors.push('trajectoryId (required for a verified outcome)');
+      }
       const receiptErrors = validateVerifierReceipt(receipt, {
         secret: opts.receiptSecret,
         expectedTaskId: String(r.taskId),
         expectedCandidateId,
+        ...(isNonEmptyString(r.trajectoryId)
+          ? { expectedTrajectoryId: String(r.trajectoryId) }
+          : {}),
+        expectedAttemptId: String(r.recordId),
         ...(opts.contract
           ? {
               expectedVerifierId: opts.contract.verifier.id,
@@ -266,6 +311,10 @@ export function validateWorkloadEvidenceRecord(
               receiptSecret: opts.receiptSecret,
               taskId: String(r.taskId),
               candidateId: expectedCandidateId,
+              ...(isNonEmptyString(r.trajectoryId)
+                ? { trajectoryId: String(r.trajectoryId) }
+                : {}),
+              attemptId: String(r.recordId),
             }
           );
           for (const e of against) errors.push(e);
@@ -323,6 +372,8 @@ export function replayWorkloadRecord(
       secret: opts.receiptSecret,
       expectedTaskId: record.taskId,
       expectedCandidateId: candidateId,
+      ...(record.trajectoryId ? { expectedTrajectoryId: record.trajectoryId } : {}),
+      expectedAttemptId: record.recordId,
       expectedVerifierId: contract.verifier.id,
       expectedVerifierVersion: contract.verifier.version,
     });
@@ -335,7 +386,13 @@ export function replayWorkloadRecord(
       contract,
       record.verification,
       record.receipt,
-      { receiptSecret: opts.receiptSecret, taskId: record.taskId, candidateId }
+      {
+        receiptSecret: opts.receiptSecret,
+        taskId: record.taskId,
+        candidateId,
+        ...(record.trajectoryId ? { trajectoryId: record.trajectoryId } : {}),
+        attemptId: record.recordId,
+      }
     );
     if (against.length > 0) {
       throw new Error(`Cannot replay record ${record.recordId}: ${against.join('; ')}`);

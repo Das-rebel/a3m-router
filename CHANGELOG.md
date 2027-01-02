@@ -2,6 +2,414 @@
 
 ## [Unreleased]
 
+### Added (typed evidence, trajectory-level learning, execution identity, verifier sandbox)
+
+- **ADR-015 — typed evidence and trajectory-level learning.**
+  - `src/learning/eventLedger.ts`: `EVIDENCE_TYPES` gains `'schema'` and
+    `'tool_execution'`; new `NON_QUALITY_EVIDENCE_TYPES` and
+    `isQualityBearingEvidenceType()`. Transport, usability, schema and
+    tool-execution evidence can no longer update the task-quality posterior.
+  - `src/learning/posteriorUpdater.ts`: the `verification_completed` branch
+    refuses non-quality evidence types.
+  - `src/evaluation/gatewayVerifiers.ts`: contract verifiers tag their
+    verification with `evidenceType: 'schema'`, so response-contract validity
+    is never read as task completion.
+  - `src/learning/durableMemory.ts`: the persisted evidence type comes from the
+    verification when present.
+  - `src/learning/authenticatedOutcomeLearning.ts`: authenticated workload
+    evidence is grouped by trajectory (`taskId` + `trajectoryId`) and produces
+    exactly ONE quality observation per verified trajectory; trajectories that
+    mix candidates or contradict themselves are rejected.
+  - `AuthenticatedOutcomeLearningOptions.verifierReliability`: measurement
+    reliability is now separate from receipt authenticity and is configurable
+    (default 1 for the deterministic coding contract).
+  - `src/learning/executionIdentity.ts`: `taskRunId` / `strategyRunId` /
+    `decisionId` identity, `summarizeStrategyRun()` and `strategyAttribution()`.
+    A multi-model strategy is credited per candidate trajectory, never to the
+    final verifier alone, and a provider call is never counted as a completed
+    task.
+  - `src/learning/eventLedger.ts`: `LearningEvent` gains `taskRunId`,
+    `strategyRunId` and `decisionId`.
+  - `src/benchmark/groupedHoldoutSplit.ts`: grouped and chronological holdout
+    splits that never separate a source/family/trajectory group and, in
+    chronological mode, take the holdout as the newest time suffix. Wired into
+    the decision-policy tournament (`splitMode: 'grouped' | 'chronological_grouped'`).
+- **ADR-014 — isolated and reproducible verifier execution.**
+  - `src/evaluation/verifierSandbox.ts`: the `VerifierSandboxBackend` interface
+    and a docker/podman container backend (no network, read-only root
+    filesystem, non-root user, memory/cpu/pids limits, tmpfs HOME).
+  - The `sandboxed` profile FAILS CLOSED when no container backend is
+    available; it never falls back to unsandboxed execution.
+  - `src/evaluation/verifierPolicy.ts`: the manifest declares its `isolation`
+    profile and sandbox limits, and the profile is bound into the locked policy
+    digest so a locked policy cannot be silently downgraded.
+  - `src/evaluation/verifierReceipt.ts` and `src/evaluation/codingVerifier.ts`:
+    the receipt records the isolation profile, backend, image, image digest and
+    resource limits.
+  - `A3M_VERIFIER_REQUIRE_SANDBOX=1` forces the sandboxed profile regardless of
+    the manifest.
+- `src/routing/advancedRouter.ts`: `computeLegacyEligibility()` is now a pure,
+  exported function shared by the production router and the decision-policy
+  registry, so the registry receives the SAME eligible set the production
+  router uses. `buildDecisionInput()` marks candidates with that authoritative
+  availability and now carries the task signature, the durable episodes and the
+  derived query-neighbour index.
+- `src/decision/utilityEstimator.ts`: transport reliability is charged exactly
+  once, as the delivery probability `quality * transport`. The risk term is now
+  the task's risk severity (`riskSeverityForClass()`), not `1 - transport`.
+- `src/routing/ecosystemRouter.ts`: `PheromoneField.record()` no longer decays
+  the successful provider twice.
+- Tests: `tests/benchmark/groupedHoldoutSplit.test.ts`,
+  `tests/learning/executionIdentity.test.ts`,
+  `tests/evaluation/verifierSandbox.test.ts`,
+  `tests/decision/transportAndDecayAudit.test.ts`, plus trajectory-grouping
+  regression tests in `tests/learning/authenticatedOutcomeLearning.test.ts` and
+  runtime-input tests in `tests/routing/routeQueryPolicyIntegration.test.ts`.
+
+### Added (pinned price snapshots, durable decision receipts, attempt economics)
+
+- `src/routing/priceSnapshot.ts`: a deterministic, hashable snapshot of the prices in force for
+  a decision — per-model input/output/cache prices, the price source, the verification timestamp
+  when known, the currency, and a SHA-256 content hash. Attached to every decision as
+  `DecisionInput.priceSnapshot`. An unknown price is recorded as unknown, never as zero, and a
+  cost computed against an unknown price is `null`.
+- `src/routing/decisionReceipt.ts`: a durable, outcome-linkable decision receipt per decision
+  (`decisionId`, candidate, task key, task fingerprint, price-snapshot id). `linkDecisionOutcomes()`
+  links receipts to verified outcomes by the caller's correlation key AND the candidate; a
+  receipt whose key never receives an outcome stays pending rather than being closed or failed.
+  In-memory and JSONL sinks.
+- `src/learning/episodeStore.ts` and `src/learning/durableMemory.ts`: `AttemptEconomics` —
+  observed session id, previous model, model-switch flag, prompt/completion/reasoning tokens,
+  cache read/write/miss tokens, cold-cache rebuild flag, and the price snapshot id and source
+  that priced the attempt. Unknown values are null, never zero.
+- `src/routing/advancedRouter.ts`: `ModelProfile` now carries the price source, the price
+  verification timestamp and the per-1K cache read/write prices.
+- The verifier policy's `isolation` profile is now **mandatory**: `createVerifierPolicyManifest`
+  throws when it is missing, `a3m-router workload policy lock` refuses to lock a manifest without
+  an explicit `--trust-profile trusted_local|sandboxed`, and the profile is bound into the locked
+  digest. There is no implicit default (ADR-014).
+- The container sandbox backend is verified end-to-end against real Docker (exit-code
+  propagation, image-digest resolution); the integration test skips when no backend is present.
+
+### Documentation
+- New decision records `ADR-015` (typed evidence and trajectory-level learning)
+  and `ADR-014` (isolated and reproducible verifier execution), added to the
+  decision graph index.
+- `ADR-005` reconciled with ADR-011's quality-constrained lexicographic
+  objective; `ADR-006` updated for npm Trusted Publishing (OIDC);
+  `ADR-009` amended for typed evidence and one quality update per trajectory;
+  `ADR-011` updated for registry status, runtime-input limitations, holdout
+  protocol and benchmark-snapshot reporting; `ADR-012` updated to make clear
+  that topology proposals are not orchestration.
+- `docs/IMPLEMENTATION_AUDIT_V4.md`: dated status refresh recording which
+  findings are outdated, which remain open, and which have been fixed.
+
+### Added (decision-policy shadow recorder and scoreboard)
+- `src/routing/decisionPolicyShadow.ts`:
+  - `recordDecisionPolicyShadow()` evaluates the shadow-only policy named by
+    `A3M_DECISION_POLICY` side by side with the production (legacy) choice and
+    records `agreement`, topology, reason codes, evidence ids and estimated
+    probability/cost. No prompt/completion text is stored.
+  - `InMemoryDecisionPolicyShadowSink` (default) and `JsonlDecisionPolicyShadowSink`
+    (via `A3M_POLICY_SHADOW_LOG`); `setDecisionPolicyShadowSink()` /
+    `resetDecisionPolicyShadowSinkForTests()`.
+  - `summarizeDecisionPolicyShadow()`: per-policy decisions, agreements,
+    agreement rate, candidate counts, topology counts, reason-code counts.
+  - Wired into `routeQuery()` (shadow policy never changes the returned decision);
+    `legacy_heuristic` is not recorded as a shadow, and a throwing policy is
+    swallowed and logged once.
+- `tests/routing/decisionPolicyShadow.test.ts` (12 tests).
+
+### Added (decision-policy tournament, ADR-011/ADR-012)
+- `src/benchmark/decisionPolicyTournament.ts`: `runDecisionPolicyTournament()` compares
+  any set of `DecisionPolicy` implementations on the same candidate pool and the same
+  locked holdout.
+  - Training tasks are the only evidence policies see (success estimates, neighbour tasks,
+    episodes, best fixed model); holdout outcomes never leak into selections.
+  - unverified (`null`) outcomes are excluded from the denominator; missing cost is null;
+    a throwing policy is counted in `errorTrials` without affecting the others.
+  - Reports per policy: verified successes/failures/rate, total and per-success cost,
+    selection counts, distinct/effective number of models, and paired 95% bootstrap
+    `liftVsBestFixed` / `liftVsLegacy` with task counts.
+  - Exported from `src/index.ts`; 12 tests in
+    `tests/benchmark/decisionPolicyTournament.test.ts`.
+
+### Added (coding-agent stage controller and success-estimate bridge, ADR-011/ADR-012)
+- `DecisionPolicy` `stage_controller` (shadow-only): routes by coding-agent stage —
+  `plan`/`repair` choose the highest estimated verified-success probability,
+  `act`/`unknown` minimise full-workflow cost per estimated verified completion,
+  `observe` picks the cheapest request above a floor, `verify` prefers a candidate
+  different from the previous session model (independent cross-model verification);
+  proposes the execution topology per stage.
+- `successEstimatesFromWorkloadEvidence(records, {receiptSecret, candidates?,
+  taskFamily?, priorWeight?})` bridges authenticated workload evidence to
+  `DecisionInput.successEstimates`: validates receipts, drops unverified/partial
+  outcomes, rejects forged receipts, returns the conservative 90% lower bound per
+  candidate (null for candidates with only a broad prior or no evidence).
+- Registry now has 7 policies (`legacy_heuristic` is still the only non-shadow one).
+- Tests: `tests/routing/decisionPolicy.test.ts` (stage controller cases),
+  `tests/learning/taskSuccessEstimator.test.ts` (bridge cases); docs updated.
+
+### Added (session and cache economics, ADR-011 P1)
+- `src/routing/sessionEconomics.ts`: `estimateSessionEconomics()` estimates the full
+  workflow cost of one candidate for one request: prompt tokens, completion + reasoning
+  tokens, cached context at a configurable `cacheReadMultiplier` (default 1.0, no
+  assumed discount), expected retries and repair attempts (each priced as one extra
+  request), and the model-switch penalty (lost prompt cache -> cached context at full
+  input price, reported once as `modelSwitchCostUsd`).
+  - Unknown prices / token estimates return `costKnown: false` and `null` costs.
+  - `costPerVerifiedCompletionUsd(economics, probability)` returns full-workflow cost
+    per verified completion or `null`.
+- `DecisionInput.costAssumptions` (`reasoningTokens`, `cacheReadMultiplier`,
+  `expectedRetries`, `expectedRepairAttempts`) wired into the shadow-only `stage_aware`
+  policy, which now ranks by full workflow cost per estimated verified completion.
+- `tests/routing/sessionEconomics.test.ts` (14 tests); `docs/DECISION_POLICY_INTERFACE.md`
+  updated.
+
+### Added (evidence calibration on chronological holdouts, ADR-011)
+- `src/learning/evidenceCalibration.ts`:
+  - `calibrateEvidence(observations)` splits by time (earliest = calibration,
+    latest = holdout), fits a linear confidence recalibration by minimising Brier
+    score on the calibration period, builds an empirical retrieval-relevance table
+    over similarity bins (weak matches get less than full weight), and reports
+    Brier / log loss / ECE before and after calibration on the holdout.
+  - `applyEvidenceCalibration(model, predicted, {similarity, ageMs})` returns the
+    calibrated probability plus retrieval and freshness weights; unknown similarity
+    yields retrieval weight 0.
+  - `retrievalRelevanceWeight()` (0 at/below 0.1, 1 at/above 0.6, linear between)
+    and `freshnessWeight()` (exponential half-life, default 30 days).
+  - `tests/learning/evidenceCalibration.test.ts` (20 tests).
+
+### Added (execution topology and stage-aware policy, ADR-012)
+- `src/routing/executionTopology.ts`: `decideExecutionTopology()` returns a
+  deterministic `ExecutionTopologyDecision` — `single`, `sequential_fallback` or
+  `bounded_parallel_ensemble` — with `maxCalls`, the ordered candidate ids, reason
+  codes and reasoning. Rules: single by default; sequential fallback when a fallback
+  exists and the provider is degraded, risk is high, or the coding stage is
+  `repair`/`verify`; bounded parallel ensemble only when >= 2 viable candidates,
+  cap >= 2, expected ensemble benefit >= 0.6, and known call cost + budget afford
+  >= 2 calls. Unknown budget/cost never authorizes an ensemble. `maxParallelCalls`
+  is clamped to [1, 5].
+- `DecisionOutput.executionTopology` is always present (computed by `finalize()` if
+  the policy did not set one). `DecisionInput` gained `successEstimates`,
+  `expectedEnsembleBenefit` and `maxParallelCalls`.
+- New shadow-only `stage_aware` decision policy: filters by estimated verified-success
+  probability, selects the lowest cost per estimated verified completion including
+  the cached-context re-read cost on a model switch, and proposes the execution
+  topology from stage/risk/budget.
+- `tests/routing/executionTopology.test.ts` (18 tests) and stage-aware cases in
+  `tests/routing/decisionPolicy.test.ts`; `docs/DECISION_POLICY_INTERFACE.md` updated.
+
+### Added (policy registry is the routeQuery decision path; RouterEval-style neighbour challenger)
+- `src/routing/advancedRouter.ts`: `routeQuery()` now goes through the pluggable
+  `DecisionPolicyRegistry`. `legacy_heuristic` is the sole production policy (wrapping
+  `routeQueryLegacy`); any non-legacy `A3M_DECISION_POLICY` is reported and ignored.
+  `getDecisionPolicyRegistry()` / `setDecisionPolicyRegistry()` /
+  `productionDecisionPolicyId()` are exported. The policy's raw `legacyDecision` is returned
+  unchanged, so parity with the previous path is exact and diversity state updates once; a
+  failing policy falls back to `routeQueryLegacy`.
+- `src/learning/queryNeighbourChallenger.ts`: RouterEval-style query-neighbour challenger
+  (ADR-012) — top-k similar historical tasks by privacy-safe signature terms, similarity-
+  weighted verified-success rate, explicit support threshold and backoff. Registered as the
+  shadow-only `query_neighbour` policy.
+- `tests/routing/routeQueryPolicyIntegration.test.ts` (10 parity/integration tests) and
+  `tests/learning/queryNeighbourChallenger.test.ts` (10 tests); decision policy tests updated
+  (34).
+- `docs/DECISION_POLICY_INTERFACE.md` updated.
+
+### Added (direct task-success estimation with hierarchical shrinkage, ADR-011)
+- `src/learning/taskSuccessEstimator.ts`:
+  - `observationsFromWorkloadEvidence()` turns only receipt-authenticated workload evidence
+    into success/failure observations (unverified/partial excluded).
+  - `estimateTaskSuccess()` returns a Beta posterior point estimate and 90% bounds plus the
+    evidence level: `exact` (candidate + task family, shrunk toward the family prior with
+    `priorWeight` pseudo-counts, default 4), `candidate` (all families), `broad_prior`
+    (family across other candidates, explicitly labelled and not customer-specific proof), or
+    `unavailable` (null).
+  - Exact candidate versions are separate keys, so `@unknown` never inherits a known
+    version's evidence.
+  - Dimensions stay separate: transport usability, cost and latency are not inputs and are
+    never multiplied into the success probability.
+- `estimateCandidateSuccess()` single-candidate helper.
+- `docs/DECISION_POLICY_INTERFACE.md` documents the estimator; 13 tests in
+  `tests/learning/taskSuccessEstimator.test.ts`.
+
+### Changed (router/execution product alignment, ADR-012)
+- Reaffirmed A3M as a self-hosted multi-model router and execution layer; customer-owned
+  verified execution memory is the compounding intelligence layer, not a passive-only product.
+- Recorded accepted upstream baseline contributions in RouterEval (#4) and MMR-Bench (#4),
+  plus community resource listings, separately from leaderboard/performance claims.
+- Corrected the historical 200-query tier-routing scorecard: 67.0% exact tier agreement
+  (134/200), 96.0% within one tier (192/200), and 62.9% modeled savings. These are local
+  routing-tier metrics, not answer accuracy or independent task success.
+- Clarified that Browser Use/CrewAI/AutoGPT proposals were not merged upstream; A3M-owned
+  adapters and fork-level prototypes remain distinct from official framework adoption.
+- Clarified that the decision-policy registry is exported and test-covered but is not yet
+  the central `routeQuery()` request path; candidate selection and execution topology remain
+  separate integration seams.
+- Added ADR-012, the ecosystem adoption ledger and updated product, architecture and benchmark
+  strategy documentation. No production routing policy was activated.
+
+### Added (durable posterior learning from authenticated outcomes, ADR-011)
+- `src/learning/authenticatedOutcomeLearning.ts`:
+  - `learningEventsFromWorkloadEvidence()` turns signed workload evidence records into
+    deterministic `verification_completed` LearningEvents (validated receipts only,
+    `unverified` skipped, verifier id/version from the receipt, no prompt/completion
+    content).
+  - `applyAuthenticatedOutcomeLearning()` applies them to a `LearningProjection`;
+    deterministic and idempotent (re-applying reports duplicates and changes no posterior).
+  - `exportLearningProjectionState()` / `restoreLearningProjectionState()` snapshot and
+    restore posterior state.
+- `PosteriorStore.importState()` added (validates schema version, deep-copies values);
+  `PosteriorStore.exportState()` now returns copies so callers cannot mutate the store
+  through a snapshot.
+- `docs/DECISION_POLICY_INTERFACE.md` documents the bridge; 16 tests in
+  `tests/learning/authenticatedOutcomeLearning.test.ts`.
+
+### Added (pluggable evidence-first decision-policy interface, ADR-011)
+- `src/routing/decisionPolicy.ts`: common `DecisionInput` / `DecisionOutput` /
+  `DecisionPolicy` contracts, a shared eligibility gate (`evaluateDecisionEligibility`),
+  a `DecisionPolicyRegistry`, and built-in policies:
+  - `legacy_heuristic` (production default, non-shadow) wrapping `routeQueryLegacy`
+    (now exported);
+  - `memory_challenger` (shadow-only) wrapping `selectWithMemoryChallenger`;
+  - `cheapest_eligible` and `random_eligible` (shadow-only stateless baselines).
+- Shared gate enforces: explicit candidate pool, availability, required capabilities
+  (unknown capability is ineligible), minimum context window, known-price cost estimate,
+  per-request budget ceiling (unknown price never satisfies a budget).
+- Every decision reports policy id/version/config hash, selected candidate, ranked
+  candidates, reason codes, reasoning, estimated cost (null when unknown), evidence ids,
+  shadow-only flag, fell-back-to-legacy flag, eligibility table and latency.
+- The registry enforces the safety invariant: a policy can never select a candidate the
+  shared gate marked ineligible (cleared with `eligibility_gate_rejected_selection`).
+- `docs/DECISION_POLICY_INTERFACE.md` documents the contracts and how to add RouteLLM,
+  RouterDC or a stage-aware policy.
+- 22 tests in `tests/routing/decisionPolicy.test.ts`.
+
+### Fixed (batch fail-closed reasoning wording)
+- `src/routing/advancedRouter.ts`: the batch cost-ceiling fail-closed reasoning now says
+  "known-price estimate", matching the tested wording (this was the only failing test on
+  the branch head).
+
+### Added / Changed (ADR-011 evidence-first routing architecture)
+- Added `docs/decisions/ADR-011-evidence-first-routing-decision-model.md`: confirms that Jev is
+  not an active A3M decision head (`jev-auto` remains a deprecated compatibility alias), and
+  defines a pluggable evidence-first routing stack. No replacement decision model is promoted.
+- The `auto` production route remains legacy-authoritative. Memory and Monte Carlo policies
+  remain shadow-only pending independent, powered, matched-task evidence.
+- Shadow and memory challengers now receive only candidates that passed the legacy selector's
+  eligibility diagnostics; unsupported tool/streaming capability is no longer asserted.
+- Provider price provenance is explicit: a default `{0,0}` placeholder is not treated as proof
+  of free service. Unknown price receives no free-tier advantage and cannot satisfy an explicit
+  batch cost ceiling. Built-in and user-configured prices remain estimates unless verified.
+- `routeBatch` now supports an explicit shared candidate pool, intersects per-prompt eligibility
+  for `same_model`, and fails closed when an explicit price ceiling has no eligible candidate
+  with a configured price estimate.
+- Added routing regression tests for shadow candidate-pool parity, unknown pricing, batch limits
+  and same-model pool intersection. CI validation for the latest branch head is pending.
+- Deprecated unverified quality-rating updates in `updateModelProfile()`; the compatibility helper retains latency EWMA only. Routing quality priors must come from audited workload evidence, not unauthenticated caller ratings.
+
+### Added (benchmark attestation CLI and completed RouterArena tracks)
+- `a3m-router benchmark report --file PATH [--json]` validates and aggregates official
+  benchmark verifier attestations (one JSON per line), using
+  `A3M_BENCHMARK_ATTESTATION_SECRET` from the environment only. Counts one outcome per
+  candidate-task trajectory and exits 1 when any attestation is rejected.
+- RouterArena selection-only runs completed for all three tracks (`sub_10`, `full`,
+  `robustness`): 809 / 8400 / 420 predictions, top-model share 0.943 / 0.952 / 0.933,
+  effective number of models 1.293 / 1.254 / 1.323. All three passed the official
+  selection-only checks. Not an official score; the adapter is legacy-stateless only.
+- `docs/BENCHMARK_STRATEGY_V1.md` §10.5 updated; `comparison-table.md` and the
+  RouterArena selection report regenerated; 5 CLI tests in
+  `tests/tools/benchmarkCli.test.ts`.
+
+### Added (benchmark programme and official-verifier attestation)
+- `src/evaluation/benchmarkAttestation.ts`: the signed attestation that a trusted
+  benchmark controller (outside the agent/candidate container) emits for an official
+  benchmark verifier result, plus validation and trajectory-level aggregation.
+  - Binds benchmark name and release, official task id, candidate identity,
+    `trajectoryId`, exact `attemptIds`, result commit/patch digest, official verifier
+    id/version/verified property, official result, agent/verifier timestamps,
+    request-level token and cost records, retries/fallback/model-switch info.
+  - Rejects forged, incomplete, mismatched and modified attestations; rejects raw
+    prompt/completion fields; counts one outcome per candidate-task trajectory;
+    treats missing cost as `null` (never zero).
+  - `requiredSharedTasksForNonInferiority()` provides a sample-size planning estimate
+    (documented as an approximation, not a power guarantee).
+- `src/benchmark/modelTournament.ts`: added the stateless `random_eligible` and
+  `cheapest_eligible` baseline policies, `selectedSelectionCounts`,
+  `comparisonVsRandomEligible` / `comparisonVsCheapestEligible`, and a
+  `bootstrapSamples` option.
+- `eval/run_llmrouterbench_eval.js`: `--split-seed` and `--bootstrap-samples` flags.
+- `scripts/run_llmrouterbench_benchmark.mjs`: offline LLMRouterBench scorecard over every
+  adequately covered slice, writing JSON + Markdown reports.
+- `docs/BENCHMARK_STRATEGY_V1.md` section 10 records the actual executed benchmarks,
+  commands, artifact SHA-256 hashes, real outcome tables and limitations.
+- `.gitignore`: ignores `artifacts/` (local benchmark artifacts are never committed).
+- 27 attestation tests in `tests/evaluation/benchmarkAttestation.test.ts`.
+
+### Fixed (coding audit trust boundary and accounting, ADR-009 updated)
+- **Verifier policy**: new `src/evaluation/verifierPolicy.ts` — a versioned
+  `VerifierPolicyManifest` fixing the verifier id/version, the exact approved argv
+  for build/test/acceptance/regression, the acceptance/regression suite identities
+  and digests, required artifact paths and expected digests, environment
+  constraints and a digest. The policy must be locked before use; the receipt
+  embeds `policyDigest`.
+- **Trusted runner**: `runCodingVerifier()` no longer accepts caller-supplied
+  commands. It enforces `HEAD == resultSha`, `baseSha` ancestry and a clean
+  working tree, runs the policy commands in an isolated temporary git worktree at
+  `resultSha`, uses a restricted child environment (allowlist only — the HMAC
+  secret and provider API keys are excluded), verifies suite/artifact digests and
+  signs the receipt in the parent process. CLI `workload verify` takes `--policy`
+  and no longer accepts `--build/--test/--acceptance/--regression`.
+- **Receipt binding**: receipts now bind `trajectoryId` and the exact `attemptIds`.
+- **CLI secret handling**: the verifier receipt secret is read only from
+  `A3M_VERIFIER_RECEIPT_SECRET`; `--receipt-secret` was removed from every
+  workload command.
+- **Trajectory-level accounting**: the report groups request records into
+  candidate-task trajectories (one successful trajectory = one completed task),
+  sums trajectory costs across requests, ignores duplicate records, and excludes
+  contradictory trajectories.
+- **Explicit pre-registration** for the report: `createWorkloadReportPreregistration`
+  with incumbent, primary challenger, registration timestamp and hash. Quality and
+  cost are compared on the same matched task ids; other candidates are exploratory
+  only; missing cost yields no positive recommendation; sample-size planning is
+  reported as a floor, not a power guarantee.
+- **Honest timing and telemetry**: agent completion time from
+  `agentStartedAt`/`agentCompletedAt` only; cache misses / cold-cache rebuilds
+  remain `null` until instrumented; caller-supplied `verifierConfidence` is
+  rejected.
+- **Coding-only pilot**: the report rejects the structured-tool contract and the
+  unconditional contract filter was removed.
+- New `workload policy lock|validate` CLI commands and new `workload report`
+  subcommand.
+- Dogfood runner requires `A3M_VERIFIER_RECEIPT_SECRET` and locks a policy for
+  the run; the public fallback secret was removed.
+- Tests: `tests/evaluation/verifierReceipt.test.ts` (44),
+  `tests/benchmark/workloadReport.test.ts` (29),
+  `tests/tools/workloadCli.test.ts` (22),
+  `tests/python/test_litellm_evidence.py` (39).
+
+### Added (AI coding model audit report)
+- `src/benchmark/workloadReport.ts`: `buildWorkloadReport()` and
+  `formatWorkloadReportMarkdown()` turn authenticated workload evidence into a
+  reproducible report that answers: which model completed each task, which
+  passed the acceptance and regression checks, cost per passing task, the cost
+  drivers (retries, model switches, fallbacks, cache tokens/misses/rebuilds),
+  the cheaper-model quality/time trade-off, and whether the evidence supports
+  recommending a different model.
+  - Records that fail validation or receipt authentication are excluded and
+    listed.
+  - Missing cost/cache data is reported as `null` (unavailable), never zero,
+    and the report lists its own limitations.
+  - Recommendations require a baseline incumbent (`baselineCandidateId`, CLI
+    `--baseline`; defaults to the most-observed candidate), at least
+    `minSharedTasks` (default 20) shared verified tasks, a paired 95% CI lower
+    bound above zero, and a cost ratio at most `maxCostRatio` (default 1.25).
+- New CLI: `a3m-router workload report --file PATH [--receipt-secret S]
+  [--json] [--baseline ID] [--min-shared-tasks N] [--max-cost-ratio X]`.
+- 16 new report tests (`tests/benchmark/workloadReport.test.ts`) and 4 new CLI
+  tests (`tests/tools/workloadCli.test.ts`).
+
 ### Added (dogfood pilot runner)
 - `a3m-router workload verify` runs the trusted coding verifier for one task/candidate,
   signs the receipt, derives the verification from the receipt's exit codes, writes
@@ -167,6 +575,24 @@
 - 22 unit/integration tests in `tests/identity/modelVersionProvenance.test.ts` plus 4 CLI tests
   in `tests/tools/memoryInspectCli.test.ts` covering version drift, unknown versions, alias
   changes, migration, candidate identity isolation, and invalid sources.
+
+### Added (workload policy tournament CLI)
+
+- `src/benchmark/workloadPolicyTournament.ts`: `runWorkloadPolicyTournament()`
+  adapts workload evidence records into decision-policy tournament tasks
+  (ADR-013 step 6, ADR-015): trajectories are grouped (one observation per
+  completed trajectory), costs are summed across requests, unverified or
+  partial trajectories are excluded, and challenger policies are compared
+  against the fixed controls (legacy, cheapest_eligible, random_eligible) on
+  a locked holdout split (`grouped` or `chronological_grouped`).
+- New CLI: `a3m-router workload policy-tournament --file PATH [--json]
+  [--holdout-fraction N] [--split-mode grouped|chronological_grouped]
+  [--seed N] [--bootstrap-samples N]`. Records are validated against their
+  verifier contracts first; records that fail validation are reported as
+  issues (exit code 1). Unverified or partial trajectories are excluded from
+  the tournament by design.
+- Tests: `tests/benchmark/workloadPolicyTournament.test.ts`,
+  `tests/tools/workloadCli.test.ts` (policy-tournament cases).
 
 ## [2.19.0] - 2026-12-27
 

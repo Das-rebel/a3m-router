@@ -25,7 +25,7 @@ import { getDefaultRetryHandler, ProviderHttpError, ProviderRetryHandler } from 
 import { routeQuery } from '../routing/advancedRouter';
 import { UNKNOWN_MODEL_VERSION, candidateIdentity } from '../identity/candidateIdentity';
 import { getGatewayMemory, type AttemptInput } from '../learning/durableMemory';
-import type { RequestRecord } from '../learning/episodeStore';
+import type {RequestRecord, AttemptEconomics } from '../learning/episodeStore';
 import { calculateCost, findRatesForModel } from '../utils/costCalc';
 import type { TransportOutcome } from '../learning/eventLedger';
 import { extractRequestedToolNames, verifyGatewayResponse, MAX_GATEWAY_VERIFICATION_CHARS, unverifiedGatewayVerification } from '../evaluation/gatewayVerifiers';
@@ -85,10 +85,84 @@ function jsonResponse(res: http.ServerResponse, statusCode: number, body: any): 
 interface ProviderCallResult {
   content: string;
   model: string;
-  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    /** Tokens served from the provider's prompt cache, when reported. */
+    cache_read_tokens?: number | null;
+    /** Tokens written into the provider's prompt cache, when reported. */
+    cache_write_tokens?: number | null;
+    /** Hidden reasoning tokens, priced as output tokens by most providers. */
+    reasoning_tokens?: number | null;
+  };
   finish_reason: string;
   /** OpenAI-style function/tool calls, forwarded verbatim when the model emits them. */
   tool_calls?: any[];
+}
+
+/**
+ * Extract token usage from a provider payload, across provider shapes.
+ *
+ * Cache and reasoning tokens are reported inconsistently: OpenAI reports
+ * cached prompt tokens in `prompt_tokens_details.cached_tokens`, Anthropic
+ * reports `cache_read_input_tokens` / `cache_creation_input_tokens`, Gemini
+ * reports `cachedContentTokenCount`, and DeepSeek reports
+ * `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`.
+ *
+ * Anything a provider does not report is left undefined, never zero: a
+ * missing cache-read count must not be recorded as "no cache hit".
+ */
+export function extractProviderUsage(raw: any): {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cache_read_tokens?: number | null;
+  cache_write_tokens?: number | null;
+  reasoning_tokens?: number | null;
+} {
+  const usage = raw?.usage ?? raw?.usageMetadata ?? raw ?? {};
+  const num = (v: any): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+  const promptTokens =
+    num(usage.prompt_tokens) ??
+    num(usage.input_tokens) ??
+    num(usage.promptTokenCount) ??
+    num(usage.prompt_eval_count) ??
+    0;
+  const completionTokens =
+    num(usage.completion_tokens) ??
+    num(usage.output_tokens) ??
+    num(usage.candidatesTokenCount) ??
+    num(usage.eval_count) ??
+    0;
+
+  const cacheRead =
+    num(usage.prompt_tokens_details?.cached_tokens) ??
+    num(usage.cache_read_input_tokens) ??
+    num(usage.cachedContentTokenCount) ??
+    num(usage.prompt_cache_hit_tokens);
+
+  const cacheWrite =
+    num(usage.cache_creation_input_tokens) ??
+    num(usage.prompt_cache_miss_tokens);
+
+  const reasoning =
+    num(usage.completion_tokens_details?.reasoning_tokens) ??
+    num(usage.thoughtsTokenCount);
+
+  const total =
+    num(usage.total_tokens) ?? promptTokens + completionTokens;
+
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: total,
+    ...(cacheRead !== undefined ? { cache_read_tokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cache_write_tokens: cacheWrite } : {}),
+    ...(reasoning !== undefined ? { reasoning_tokens: reasoning } : {}),
+  };
 }
 
 /** Shared call options — tools/tool_choice forwarded for function-calling support. */
@@ -213,11 +287,7 @@ async function callOpenAICompatibleProvider(
     content: data.choices?.[0]?.message?.content || "",
     tool_calls: data.choices?.[0]?.message?.tool_calls || undefined,
     model: data.model || model,
-    usage: data.usage || {
-      prompt_tokens: 0,
-      completion_tokens: 0,
-      total_tokens: 0,
-    },
+    usage: extractProviderUsage(data),
     finish_reason: data.choices?.[0]?.finish_reason || "stop",
   };
 }
@@ -273,17 +343,10 @@ async function callAnthropicProvider(
   }
 
   const content = data.content?.[0]?.text || "";
-  const inputTokens = data.usage?.input_tokens || 0;
-  const outputTokens = data.usage?.output_tokens || 0;
-
   return {
     content,
     model: data.model || model,
-    usage: {
-      prompt_tokens: inputTokens,
-      completion_tokens: outputTokens,
-      total_tokens: inputTokens + outputTokens,
-    },
+    usage: extractProviderUsage(data),
     finish_reason: data.stop_reason || "stop",
   };
 }
@@ -374,18 +437,11 @@ async function callGoogleProvider(
     }));
   }
 
-  const tokensIn = data.usageMetadata?.promptTokenCount || 0;
-  const tokensOut = data.usageMetadata?.candidatesTokenCount || 0;
-
   return {
     content,
     tool_calls: toolCalls,
     model,
-    usage: {
-      prompt_tokens: tokensIn,
-      completion_tokens: tokensOut,
-      total_tokens: tokensIn + tokensOut,
-    },
+    usage: extractProviderUsage(data),
     finish_reason: toolCalls ? "tool_calls" : (data.candidates?.[0]?.finishReason || "stop"),
   };
 }
@@ -427,7 +483,7 @@ async function callLocalProvider(
       content: data.message?.content || "",
       tool_calls: data.message?.tool_calls || undefined,
       model,
-      usage: { prompt_tokens: data.prompt_eval_count || 0, completion_tokens: data.eval_count || 0, total_tokens: (data.prompt_eval_count || 0) + (data.eval_count || 0) },
+      usage: extractProviderUsage(data),
       finish_reason: "stop",
     };
   }
@@ -452,7 +508,7 @@ async function callLocalProvider(
   return {
     content: data.choices?.[0]?.message?.content || "",
     model: data.model || model,
-    usage: data.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    usage: extractProviderUsage(data),
     finish_reason: data.choices?.[0]?.finish_reason || "stop",
   };
 }
@@ -522,6 +578,22 @@ interface StreamAttemptResult {
    * The response was still delivered; verification is explicitly unverified.
    */
   verificationOverflow?: boolean;
+  /**
+   * Token usage observed in the stream, when the provider reported it.
+   *
+   * Streaming providers report usage in a final chunk (OpenAI), in
+   * `message_start` / `message_delta` (Anthropic), or in `usageMetadata`
+   * (Gemini). Without this, a streamed request recorded no token economics
+   * at all, even though streamed requests dominate agent workflows.
+   */
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    cache_read_tokens?: number | null;
+    cache_write_tokens?: number | null;
+    reasoning_tokens?: number | null;
+  };
 }
 
 /**
@@ -705,6 +777,8 @@ async function streamFromProvider(
     let verificationOverflow = false;
     let finishReason: string | undefined;
     const toolCallParts = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
+    /** Token usage accumulated across the stream's usage-bearing chunks. */
+    let streamUsage: StreamAttemptResult['usage'] | undefined;
 
     /** Append to a verification buffer only while under the cap. */
     const appendBounded = (current: string, piece: string): string => {
@@ -748,6 +822,13 @@ async function streamFromProvider(
 
           try {
             const parsed = JSON.parse(payload);
+
+            // Accumulate token usage wherever the provider reports it.
+            const usagePayload =
+              parsed.usage ?? parsed.message?.usage ?? parsed.usageMetadata;
+            if (usagePayload) {
+              streamUsage = mergeStreamUsage(streamUsage, extractProviderUsage(usagePayload));
+            }
 
             // Normalize the chunk to OpenAI format
             const normalizedChunk: any = {
@@ -869,6 +950,7 @@ async function streamFromProvider(
       finishReason,
       toolCalls: assembledToolCalls,
       verificationOverflow,
+      ...(streamUsage ? { usage: streamUsage } : {}),
     };
   } catch (err: any) {
     if (res.headersSent) {
@@ -1046,6 +1128,12 @@ export async function streamProviderResponse(
           responseUsability: 'usable',
           latencyMs,
           verification: verification ?? undefined,
+          economics: attemptEconomicsFor({
+            sessionId: execOpts?.sessionId ?? null,
+            model: candidate.model,
+            previousModel: null,
+            usage: attempt.usage,
+          }),
           completedAt: new Date().toISOString(),
         });
         memory.recordStreamTerminal({
@@ -1135,6 +1223,14 @@ export interface FallbackExecOptions {
   requestId?: string;
   /** HTTP endpoint label for memory records (default '/v1/chat/completions'). */
   endpoint?: string;
+  /**
+   * The caller's session/conversation id, when supplied.
+   *
+   * Used only to group a session's attempts so that model switches and cache
+   * effects are observable. It is an opaque identifier supplied by the
+   * caller; the gateway never derives one from message content.
+   */
+  sessionId?: string | null;
   /** Cap on streamed characters assembled for verification (default 1,000,000). */
   maxVerificationChars?: number;
 }
@@ -1189,6 +1285,88 @@ function attemptCostUsd(
     rates
   );
   return cost.known ? cost.total : undefined;
+}
+
+/**
+ * Build the observed economics for one provider attempt.
+ *
+ * Every field is optional and defaults to null/undefined, never zero: an
+ * unreported cache-read count must not be recorded as "no cache hit".
+ *
+ * `coldCacheRebuild` is true when the provider wrote to its prompt cache but
+ * served nothing from it — the operational signature of a cold cache.
+ */
+function attemptEconomicsFor(input: {
+  sessionId: string | null;
+  model: string;
+  previousModel: string | null;
+  usage:
+    | {
+        prompt_tokens: number;
+        completion_tokens: number;
+        cache_read_tokens?: number | null;
+        cache_write_tokens?: number | null;
+        reasoning_tokens?: number | null;
+      }
+    | undefined;
+}): AttemptEconomics {
+  const usage = input.usage;
+  const cacheRead = usage?.cache_read_tokens ?? null;
+  const cacheWrite = usage?.cache_write_tokens ?? null;
+  return {
+    sessionId: input.sessionId,
+    previousModel: input.previousModel,
+    modelChangedInSession: input.previousModel !== null && input.previousModel !== input.model,
+    promptTokens: usage ? usage.prompt_tokens : null,
+    completionTokens: usage ? usage.completion_tokens : null,
+    reasoningTokens: usage?.reasoning_tokens ?? null,
+    cacheReadTokens: cacheRead,
+    cacheWriteTokens: cacheWrite,
+    cacheMissTokens: null,
+    coldCacheRebuild:
+      cacheWrite !== null && cacheWrite > 0 && (cacheRead === null || cacheRead === 0),
+  };
+}
+
+/**
+ * Merge a newly observed usage payload into the accumulated stream usage.
+ *
+ * Providers report usage across several chunks and different fields, so the
+ * merge takes the last KNOWN value for each field. A field the provider never
+ * reports stays undefined rather than becoming zero.
+ */
+export function mergeStreamUsage(
+  current: StreamAttemptResult['usage'],
+  next: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    cache_read_tokens?: number | null;
+    cache_write_tokens?: number | null;
+    reasoning_tokens?: number | null;
+  }
+): NonNullable<StreamAttemptResult['usage']> {
+  const pick = (
+    a: number | null | undefined,
+    b: number | null | undefined
+  ): number | undefined => {
+    if (typeof b === 'number' && Number.isFinite(b)) return b;
+    if (typeof a === 'number' && Number.isFinite(a)) return a;
+    return undefined;
+  };
+  const prompt = pick(current?.prompt_tokens, next.prompt_tokens) ?? 0;
+  const completion = pick(current?.completion_tokens, next.completion_tokens) ?? 0;
+  const cacheRead = pick(current?.cache_read_tokens, next.cache_read_tokens ?? undefined);
+  const cacheWrite = pick(current?.cache_write_tokens, next.cache_write_tokens ?? undefined);
+  const reasoning = pick(current?.reasoning_tokens, next.reasoning_tokens ?? undefined);
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: pick(current?.total_tokens, next.total_tokens) ?? prompt + completion,
+    ...(cacheRead !== undefined ? { cache_read_tokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cache_write_tokens: cacheWrite } : {}),
+    ...(reasoning !== undefined ? { reasoning_tokens: reasoning } : {}),
+  };
 }
 
 /** Health-manager key for a concrete provider/model pair. */
@@ -1343,6 +1521,9 @@ export async function callWithFallback(
   // attempt separately. Recording is optional and never affects selection.
   const memoryRequestId = execOpts?.requestId;
   const memory = memoryRequestId ? getGatewayMemory() : null;
+  const memorySessionId = execOpts?.sessionId ?? null;
+  /** The model that served the previous attempt in this chain. */
+  let previousServedModel: string | null = null;
   let memoryRequest: RequestRecord | null = null;
   if (memory && memoryRequestId) {
     const candidateIds = chain.map(canonicalCandidateIdOf);
@@ -1438,8 +1619,15 @@ export async function callWithFallback(
             latencyMs,
             actualCost: attemptCostUsd(mapping, result.usage),
             verification: verification ?? undefined,
+            economics: attemptEconomicsFor({
+              sessionId: memorySessionId,
+              model: mapping.model,
+              previousModel: previousServedModel,
+              usage: result.usage,
+            }),
             completedAt: new Date().toISOString(),
           });
+          previousServedModel = mapping.model;
         }
         const isFallback = key !== primaryKey;
         console.log(

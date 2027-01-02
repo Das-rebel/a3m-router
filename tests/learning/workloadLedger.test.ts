@@ -90,6 +90,46 @@ describe('workload evidence record validation', () => {
     expect(errors.join(' ')).toContain('taskId (does not match the task)');
   });
 
+  it('rejects a receipt bound to a different trajectory', () => {
+    const rec = makeRecord();
+    rec.receipt = makeReceipt({
+      taskId: rec.taskId,
+      trajectoryId: 'some-other-trajectory',
+      attemptIds: [rec.recordId],
+    });
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('trajectoryId (does not match the trajectory)');
+  });
+
+  it('rejects a receipt that does not bind this attempt id', () => {
+    const rec = makeRecord();
+    rec.receipt = makeReceipt({
+      taskId: rec.taskId,
+      trajectoryId: rec.trajectoryId!,
+      attemptIds: ['some-other-record-id'],
+    });
+    const errors = validateWorkloadEvidenceRecord(rec, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('attemptIds (do not include this attempt)');
+  });
+
+  it('rejects one receipt being applied to several records outside its attemptIds', () => {
+    // A receipt for record r1 attached to record r2 (same task and candidate).
+    const r1 = makeRecord({ recordId: 'r1', taskId: 't1' });
+    const r2 = makeRecord({ recordId: 'r2', taskId: 't1' });
+    r2.receipt = r1.receipt;
+    const errors = validateWorkloadEvidenceRecord(r2, {
+      contract: CODING_WORKLOAD_CONTRACT,
+      receiptSecret: TEST_SECRET,
+    });
+    expect(errors.join(' ')).toContain('attemptIds (do not include this attempt)');
+  });
+
   it('rejects a record whose verification was edited after the receipt was signed', () => {
     const rec = makeRecord();
     rec.verification = {

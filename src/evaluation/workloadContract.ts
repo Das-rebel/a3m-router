@@ -96,8 +96,6 @@ export interface WorkloadVerification {
   evidence?: string;
   timestamp: string;
   llmJudgeUsed?: boolean;
-  /** Confidence reported by an external verifier, 0..1 (optional). */
-  verifierConfidence?: number;
   /**
    * Id of the signed verifier receipt this verification was derived from.
    * Required for any verified (non-`unverified`) outcome.
@@ -396,14 +394,12 @@ export function validateWorkloadVerification(
   if (v.llmJudgeUsed === true && !contract.allowLlmJudge) {
     errors.push('llmJudgeUsed (contract forbids an LLM judge)');
   }
-  if (
-    v.verifierConfidence !== undefined &&
-    (typeof v.verifierConfidence !== 'number' ||
-      !Number.isFinite(v.verifierConfidence) ||
-      v.verifierConfidence < 0 ||
-      v.verifierConfidence > 1)
-  ) {
-    errors.push('verifierConfidence (must be a number in [0, 1])');
+  // A caller-supplied confidence is not authenticated by the verifier policy,
+  // so it is rejected rather than trusted.
+  if (v.verifierConfidence !== undefined) {
+    errors.push(
+      'verifierConfidence (not accepted: caller-supplied confidence is not authenticated by the verifier policy)'
+    );
   }
   if (v.receiptId !== undefined && (typeof v.receiptId !== 'string' || v.receiptId.trim() === '')) {
     errors.push('receiptId (must be a non-empty string when present)');

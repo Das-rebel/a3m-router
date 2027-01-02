@@ -7,9 +7,9 @@ gates are satisfied.
 
 | Phase | Scope | Exit condition |
 |---|---|---|
-| 0. Truth and identity | CI coverage, canonical candidate identity, event/task/evidence schemas, production lifecycle audit | Tests execute; all identity and lifecycle invariants are explicit |
-| 1. Durable episodes | Request/attempt event wiring, persistent ledger, idempotency, concurrency, replay, privacy and retention | Real gateway attempts reconstruct identical state after restart |
-| 2. Retrieval memory | Structured/lexical search, duplicate suppression, optional embeddings/vector search, adaptive retrieval weights | Relevant episodes retrieved with measured relevance and bounded latency |
+| 0. Truth, policy port and identity | CI coverage, canonical candidate identity, event/task/evidence schemas, production lifecycle audit, central request-path integration of the exported DecisionPolicyRegistry with legacy as the only production policy | Tests execute; shared eligibility gate is used by the request path; identity and lifecycle invariants are explicit |
+| 1. Durable episodes | Request/attempt/trajectory event wiring, persistent ledger, idempotency, concurrency, replay, privacy and retention | Real gateway attempts reconstruct identical state after restart |
+| 2. Retrieval memory | Structured/lexical search, duplicate suppression, optional local embeddings/vector search, RouterEval-style top-k neighbour retrieval and adaptive retrieval weights | Relevant episodes retrieved with measured relevance and bounded latency; query-neighbour challenger is reproducible on permitted training data |
 | 3. Evidence graph | Verifier provenance/reliability, scoped claims, contradictions, staleness, task/model capability relationships | Every capability estimate can be traced to scoped evidence |
 | 4. Memory policy | Evidence aggregation, uncertainty, fallback/backoff, decision explanation, derived capability projection | Held-out repeated evaluation safely matches or beats baselines |
 | 5. Controlled rollout | Low-risk randomized canary, propensity logging, monitoring, rollback | Pre-registered success, calibration, cost and safety gates pass |
@@ -36,6 +36,7 @@ non-blocking diagnostic. Production routing remains legacy-authoritative.
 8. Add evidence-aware aggregation and a memory-backed shadow policy.
 9. Run offline repeated candidate-by-task evaluation with locked task-family/source holdouts.
 10. Only then enable controlled low-risk canary traffic.
+11. Add a separate execution-topology contract (single, fallback, bounded parallel ensemble, staged agent) and account for full trajectory cost before any topology policy can influence the gateway.
 
 ## Benchmark programme: external ranking before activation
 
@@ -46,9 +47,11 @@ router-selection quality from end-to-end agent-work quality and operational reli
 
 | Priority | Benchmark | Purpose | Planned integration |
 |---|---|---|---|
-| P0 | [RouterArena](https://github.com/RouteWorks/RouterArena) | External router comparison across accuracy, cost, optimality, robustness and latency | Add A3M adapter; run full and robustness tracks; obey evaluation-only/no-tuning rules |
+| P0 | [RouterArena](https://github.com/RouteWorks/RouterArena) | External router comparison across accuracy, cost, optimality, robustness and latency | **Decision-only adapter implemented and schema-validated locally** (sub_10/full/robustness); remaining work is a complete real-inference submission with correct token/pricing provenance and robustness file. Obey evaluation-only/no-tuning rules. |
 | P0 | [LLMRouterBench](https://github.com/ynulihao/LLMRouterBench) | Broad standardized performance and performance-cost routing comparison, multiple datasets/model pools/baselines | Add adapter; report in-domain and out-of-domain splits against common model pools |
 | P0 | [AutoBench Router Benchmark](https://www.autobench.org/reports) | Independent cost-aware sanity audit on long, open-ended prompts and billed prices | Reproduce protocol/data where access permits; compare against best fixed model with paired resampling |
+| P0 | [RouterEval](https://github.com/MilkThink-Lab/RouterEval) | Reproduce A3M's merged query-neighbour baseline as the first learned, common-pool router challenger | Implement/port the top-k embedding neighbour scorer using permitted training episodes only; evaluate on the same locked holdout and model/version manifest as legacy and memory policies |
+| P1 | [MMR-Bench V2](https://github.com/Hunter-Wrynn/MMR-Bench) | Multimodal routing accuracy/cost/generalization | Re-run the merged A3M baseline against the current normalized release and report benchmark-native metrics |
 | P1 | [Terminal-Bench 3.0](https://www.tbench.ai/news/terminal-bench-3-0) | Full terminal/agent workflow success, cost and trajectory efficiency | Keep agent harness fixed; route each model invocation through A3M |
 | P1 | [SWE-Bench Pro V2](https://labs.scale.com/leaderboard/swe_bench_pro_public_v2) | Long-horizon software engineering with refreshed public tasks and locked evaluation | Integrate supported harness; use pristine verifier and report residual verifier risks |
 | P1 | [BFCL V4](https://gorilla.cs.berkeley.edu/leaderboard) | Function/tool-call correctness, multi-turn and agentic tool use | Evaluate exact tool-call outcomes through the same tool schema and verifier |
@@ -62,25 +65,25 @@ state its remaining verifier attack surface. See benchmark strategy for source a
 
 ## New implementation sequence
 
-11. Build a common benchmark result schema, model-pool manifest, price snapshot, runtime
+12. Build a common benchmark result schema, model-pool manifest, price snapshot, runtime
     manifest and immutable experiment registry entry for every run.
-12. Implement the RouterArena A3M adapter and a compliance/reproducibility check. RouterArena
+13. Implement the RouterArena A3M adapter and a compliance/reproducibility check. RouterArena
     data is evaluation-only: never train, fit, calibrate or tune A3M on its prompts, labels or
     config/template metadata.
-13. Implement LLMRouterBench ingestion/adapters and baseline comparisons. Enforce identical
+14. Implement LLMRouterBench ingestion/adapters and baseline comparisons. Enforce identical
     candidate pools for all compared routers wherever possible; surface missing candidates and
     per-prompt coverage rather than silently changing the denominator.
-14. Reproduce the AutoBench cost-vs-quality protocol with actual billed spend and paired
+15. Reproduce the AutoBench cost-vs-quality protocol with actual billed spend and paired
     bootstrap intervals. Always include the best fixed-model baseline.
-15. Add agent-work adapters in this order: BFCL V4, Terminal-Bench 3.0, SWE-Bench Pro V2,
+16. Add agent-work adapters in this order: BFCL V4, Terminal-Bench 3.0, SWE-Bench Pro V2,
     then tau-bench 2.0. Hold agent scaffolding, tools, context, turn budget and task
     environment constant while changing only routing policy.
-16. Build a private, consented A3M/Pi workload evaluation set as a separate track. Keep private
+17. Build a private, consented A3M/Pi workload evaluation set as a separate track. Keep private
     tasks out of public submissions and do not treat unverified Pi turns as successful tasks.
-17. Add routing-learning experiments only after external and agent-work baseline harnesses are
+18. Add routing-learning experiments only after external and agent-work baseline harnesses are
     reproducible. Keep a locked test set and report sample-efficiency curves, drift response
     and cold-start performance.
-18. Keep the production selector on legacy until benchmark and rollout gates pass on
+19. Keep the production selector on legacy until benchmark and rollout gates pass on
     representative, independently verified tasks.
 
 ## Explicitly deferred
@@ -88,12 +91,12 @@ state its remaining verifier attack surface. See benchmark strategy for source a
 - Thompson sampling as the default policy.
 - EXP3 or additional exploration layers.
 - Ecology/pheromone influencing production decisions.
-- Multi-model ensembles.
+- Automatic ensemble/topology selection in the request path (the optional ensemble implementation remains available and must be evaluated separately).
 - Full adaptive execution harness.
 - Copying or embedding Sfoltire AGPL source.
 
-These can return as challengers only when they show incremental value over the memory-driven
-policy on held-out customer-representative workloads.
+These can return as challengers only when they show incremental value over the legacy
+incumbent and memory policy on held-out customer-representative workloads.
 
 
 ## External benchmark implementation sequence

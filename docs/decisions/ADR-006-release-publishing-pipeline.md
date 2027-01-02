@@ -22,8 +22,24 @@ metadata.
 
 Separately, npm's policy means a web-login session token cannot publish at all: the registry
 answers `E403` and asks for a granular access token with 2FA bypass, and the legacy token
-stored in the repository secret answers `E404`. Publishing requires an **Automation** token with
-the package in scope.
+stored in the repository secret answers `E404`. npm's current policy also deprecates direct
+publishing with long-lived bypass-2FA tokens.
+
+**Amendment (2026-12-31): publishing uses npm Trusted Publishing (GitHub Actions OIDC).**
+PR #81 replaced the stored `npm_token` secret with OIDC Trusted Publishing in
+`.github/workflows/npm-publish.yml` (and `.github/workflows/dist-tag-fix.yml`):
+
+- `permissions: contents: read` + `id-token: write`;
+- triggers on `release: published` and `workflow_dispatch`;
+- upgrades to npm >= 11.5.1 (`npm install -g npm@11`, because Node 22 ships npm 10.x),
+  the npm minimum for Trusted Publishing;
+- `NODE_AUTH_TOKEN` / the `npm_token` secret is **no longer used** — no long-lived npm
+  credential is stored in the repository.
+
+The npm-side Trusted Publisher entry (npmjs.com -> package settings -> Trusted publishing:
+GitHub Actions / `Das-rebel` / `a3m-router` / workflow `npm-publish.yml`, allowed actions
+`npm publish` and `npm dist-tag`) still has to be created by the account owner while logged in.
+As of 2026-12-31 the npm registry still serves 2.17.0 while `package.json` is 2.19.0.
 
 ## Decision
 
@@ -31,8 +47,12 @@ the package in scope.
   gate in the publish path is the same gate that passes in CI.
 - **`npm-publish.yml` accepts `workflow_dispatch`**, so a version that failed to publish can be
   republished without recreating the release.
-- **npm publishing happens from CI** using the repository secret, not from a developer machine.
-  A local publish is not a supported path.
+- **npm publishing happens from CI using GitHub Actions OIDC Trusted Publishing**, not from a
+  developer machine and without a stored long-lived npm token. A local publish is not a supported
+  path.
+- **The trusted publisher identity is configured on npmjs.com by the account owner** (GitHub
+  Actions; owner `Das-rebel`; repository `a3m-router`; workflow filename `npm-publish.yml`;
+  allowed actions `npm publish` and `npm dist-tag`).
 - `main` is protected: every change reaches it through a pull request with required status
   checks.
 
@@ -40,12 +60,13 @@ the package in scope.
 
 - The publish path is reproducible from the same commit the release points at.
 - A failed publish is recoverable without touching the release.
-- The npm credential requirement is recorded so it is not rediscovered at release time: the
-  repository secret must hold an Automation token for `adaptive-memory-multi-model-router`.
+- No long-lived npm token exists in the repository; the OIDC token is short-lived and scoped to
+  the workflow run.
 - Version numbers cannot be reused once published, so a version bumped but never published (2.18.0)
-  must not be assumed to be released.
+  must not be assumed to be released. npm still serves 2.17.0 until the Trusted Publisher entry is
+  created and the workflow is dispatched.
 
 ## Non-goals
 
-- Automating npm credential creation. A token must be created by the account owner.
+- Automating npm Trusted Publisher configuration. The entry must be created by the account owner.
 - Changing the release-notes format or the versioning scheme.

@@ -2,6 +2,10 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
+    // Subprocess-heavy integration tests (git worktrees, CLI spawns) can take
+    // longer than the 5s default when several test files run in parallel.
+    testTimeout: 60000,
+    hookTimeout: 60000,
     // Canonical test runner for the repo. TypeScript tests import
     // extensionless src paths (vite resolution), so vitest is the runner.
     exclude: [

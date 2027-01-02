@@ -1,5 +1,12 @@
 # A3M Router Enterprise Integrations
 
+> **Retrospective status correction (2026-12-31):** this is an archival inventory of A3M-owned
+> prototype repositories pushed on 2026-08-03. "Pushed" does not mean accepted by the named
+> platform, installed by customers, or commercially deployed. The use-case cost/savings table
+> below contains scenario estimates without committed billed-usage evidence; do not treat it as
+> measured customer savings. See [the current adoption ledger](../docs/ECOSYSTEM_ADOPTION_HISTORY.md)
+> for independently merged submissions and verified PR states.
+
 ## Summary (2026-08-03)
 
 **19 integration repositories created**
@@ -56,8 +63,8 @@
 
 | PR | Repo | Stars | Status |
 |----|------|-------|--------|
-| [#5378](https://github.com/browser-use/browser-use/pull/5378) | browser-use | 108k | Open |
-| [#6794](https://github.com/crewAIInc/crewAI/pull/6794) | CrewAI | 57k | Open |
+| [#5378](https://github.com/browser-use/browser-use/pull/5378) | browser-use | 108k | Open in 2026-08-03 snapshot; later closed unmerged upstream |
+| [#6794](https://github.com/crewAIInc/crewAI/pull/6794) | CrewAI | 57k | Open in 2026-08-03 snapshot; later closed unmerged upstream |
 
 ---
 
@@ -77,9 +84,8 @@
 
 ## Next Steps
 
-### Immediate
-1. Get browser-use PR merged (108k stars)
-2. Get crewAI PR merged (57k stars)
+### Immediate (historical 2026-08-03 plan; superseded)
+1. Browser Use and CrewAI upstream proposals were later closed without merge. Related A3M-maintained fork PRs did merge; see the current adoption ledger.
 
 ### Short-term
 3. n8n community node verification

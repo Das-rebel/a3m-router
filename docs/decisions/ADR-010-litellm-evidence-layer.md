@@ -48,6 +48,22 @@ external execution events, and the Python SDK only had a client for the proxy.
     and replays every record, and `a3m-router workload import` appends valid
     records into the memory directory's `workload-evidence.jsonl`.
 
+## Update (2026-12-31): trajectory-bound receipts
+
+Following the ADR-009 trust-boundary update:
+
+- Every record carries a `trajectoryId` (from `metadata["a3m_trajectory_id"]`,
+  defaulting to `trajectory:<task_id>:<provider>/<model>@<version>`).
+- `record_task_outcome(task_id, receipt=...)` attaches a signed receipt only to
+  the records of that exact trajectory, and only when the receipt's `attemptIds`
+  equal the trajectory's record ids. Ambiguous trajectories, a receipt for another
+  trajectory, and reuse of a receipt for a different trajectory are rejected.
+  Re-attaching the same receipt is idempotent.
+- The caller-supplied `verifier_confidence` argument was removed, because
+  confidence must be authenticated and calibrated by the verifier policy.
+- The receipt secret is accepted only through `A3M_VERIFIER_RECEIPT_SECRET`, never
+  as a CLI flag.
+
 ## Consequences
 
 - A customer can keep LiteLLM and still accumulate A3M evidence, with no

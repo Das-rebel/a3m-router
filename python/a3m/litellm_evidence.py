@@ -393,6 +393,10 @@ def validate_workload_verification(
         errors.append("timestamp")
     if verification.get("llmJudgeUsed") is True and not contract.get("allowLlmJudge", False):
         errors.append("llmJudgeUsed (contract forbids an LLM judge)")
+    if verification.get("verifierConfidence") is not None:
+        errors.append(
+            "verifierConfidence (not accepted: caller-supplied confidence is not authenticated by the verifier policy)"
+        )
 
     criteria = verification.get("criteria")
     if not isinstance(criteria, list):
@@ -475,6 +479,10 @@ def validate_verifier_receipt(
     expected_candidate_id: Optional[str] = None,
     expected_verifier_id: Optional[str] = None,
     expected_verifier_version: Optional[str] = None,
+    expected_trajectory_id: Optional[str] = None,
+    expected_attempt_id: Optional[str] = None,
+    expected_attempt_ids: Optional[List[str]] = None,
+    expected_policy_digest: Optional[str] = None,
 ) -> List[str]:
     """Validate completeness, binding and signature of a verifier receipt."""
     if not isinstance(receipt, dict):
@@ -486,6 +494,18 @@ def validate_verifier_receipt(
         v = receipt.get(field)
         if not isinstance(v, str) or not v.strip():
             errors.append(field)
+    if not isinstance(receipt.get("trajectoryId"), str) or not receipt.get("trajectoryId").strip():
+        errors.append("trajectoryId")
+    attempt_ids = receipt.get("attemptIds")
+    if (
+        not isinstance(attempt_ids, list)
+        or len(attempt_ids) == 0
+        or not all(isinstance(a, str) and a.strip() for a in attempt_ids)
+    ):
+        errors.append("attemptIds (must be a non-empty array of attempt record ids)")
+    policy_digest = receipt.get("policyDigest")
+    if not isinstance(policy_digest, str) or not re.match(r"^[0-9a-f]{64}$", policy_digest):
+        errors.append("policyDigest (must be a 64-char lowercase hex SHA-256)")
     repo = receipt.get("repository")
     if not isinstance(repo, dict):
         errors.append("repository")
@@ -567,6 +587,25 @@ def validate_verifier_receipt(
         and (verifier or {}).get("version") != expected_verifier_version
     ):
         errors.append("verifier.version (does not match the contract)")
+    if (
+        expected_trajectory_id is not None
+        and receipt.get("trajectoryId") != expected_trajectory_id
+    ):
+        errors.append("trajectoryId (does not match the trajectory)")
+    if expected_attempt_id is not None:
+        actual = receipt.get("attemptIds") if isinstance(receipt.get("attemptIds"), list) else []
+        if expected_attempt_id not in actual:
+            errors.append("attemptIds (do not include this attempt)")
+    if expected_attempt_ids is not None:
+        expected = sorted(expected_attempt_ids)
+        actual = sorted(receipt.get("attemptIds") or [])
+        if actual != expected:
+            errors.append("attemptIds (do not match the trajectory attempts)")
+    if (
+        expected_policy_digest is not None
+        and receipt.get("policyDigest") != expected_policy_digest
+    ):
+        errors.append("policyDigest (does not match the locked policy)")
 
     if not verify_verifier_receipt_signature(receipt, secret):
         errors.append("signature (does not verify: receipt was forged or modified)")
@@ -686,6 +725,8 @@ def validate_workload_evidence_record(
             expected_candidate_id=expected_candidate_id,
             expected_verifier_id=expected_verifier_id,
             expected_verifier_version=expected_verifier_version,
+            expected_trajectory_id=record.get("trajectoryId"),
+            expected_attempt_id=record.get("recordId"),
         )
         for e in receipt_errors:
             errors.append("receipt." + e)
@@ -898,6 +939,8 @@ class A3MLiteLLMEvidenceLogger:
 
         self._records: Dict[str, Dict[str, Any]] = {}
         self._task_contract: Dict[str, str] = {}
+        # receiptId -> trajectoryId: a receipt may only be used for its own trajectory.
+        self._used_receipts: Dict[str, str] = {}
         self._errors = 0
         self._error_messages: List[str] = []
 
@@ -1034,10 +1077,20 @@ class A3MLiteLLMEvidenceLogger:
             timestamp=self._clock(),
         )
 
+        candidate_id = candidate_identity(
+            identity["provider"], identity["model"], identity["modelVersion"]
+        )
+        trajectory_id = (
+            metadata.get("a3m_trajectory_id")
+            or litellm_params.get("a3m_trajectory_id")
+            or f"trajectory:{task_id}:{candidate_id}"
+        )
+
         record: Dict[str, Any] = {
             "schemaVersion": WORKLOAD_EVIDENCE_SCHEMA_VERSION,
             "recordId": f"{task_id}:{uuid.uuid4().hex[:12]}",
             "taskId": task_id,
+            "trajectoryId": trajectory_id,
             "profile": contract["profile"],
             "contractId": contract["contractId"],
             "provider": identity["provider"],
@@ -1110,27 +1163,27 @@ class A3MLiteLLMEvidenceLogger:
         self,
         task_id: str,
         receipt: Optional[Dict[str, Any]] = None,
-        candidate_id: Optional[str] = None,
+        trajectory_id: Optional[str] = None,
         receipt_secret: Optional[str] = None,
-        verifier_confidence: Optional[float] = None,
-        evidence: Optional[str] = None,
-        timestamp: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Attach an externally verified task outcome, backed by a signed receipt.
 
-        Under ADR-009 a verified outcome must come from the trusted verifier
-        runner (``runCodingVerifier`` in the Node package). This validates the
-        receipt's HMAC-SHA256 signature and binding, derives the criterion
-        results from the receipt's command exit codes, and attaches the
-        resulting verification to the matching attempts.
+        A verified outcome requires a signed verifier receipt issued by the
+        trusted coding verifier (``runCodingVerifier`` in the Node package).
+        The receipt must bind exactly one task, candidate and trajectory,
+        including the precise attempt ids. The outcome is derived from the
+        receipt's command exit codes.
 
-        A verified outcome **without** a signed receipt is rejected: a verifier
-        identity string is not evidence that a verifier ran.
+        Rules:
+          - no receipt -> rejected;
+          - the receipt's ``trajectoryId`` must match the trajectory being
+            updated; if several trajectories exist for the same task+candidate
+            the attachment is ambiguous and rejected;
+          - the receipt's ``attemptIds`` must equal the record ids of that
+            trajectory;
+          - a receipt can never be reused for a different trajectory;
+          - re-attaching the same receipt to the same trajectory is idempotent.
         """
-        if verifier_confidence is not None and (
-            not isinstance(verifier_confidence, (int, float)) or not (0 <= verifier_confidence <= 1)
-        ):
-            raise ValueError("verifier_confidence must be a number in [0, 1]")
         if receipt is None:
             raise ValueError(
                 "a verified outcome requires a signed verifier receipt "
@@ -1146,12 +1199,23 @@ class A3MLiteLLMEvidenceLogger:
                 "the trusted verifier runner only issues receipts for the coding profile"
             )
 
-        # The receipt names the candidate it verified. Use that when the caller
-        # did not specify one, so a receipt for one model never attaches to an
-        # attempt from a different model.
-        if candidate_id is None:
-            candidate_id = receipt.get("candidateId")
-        targets = [
+        effective_trajectory_id = trajectory_id or receipt.get("trajectoryId")
+        if not isinstance(effective_trajectory_id, str) or not effective_trajectory_id.strip():
+            raise ValueError("the receipt has no trajectoryId")
+
+        candidate_id = receipt.get("candidateId")
+
+        # A receipt may never be reused for a different trajectory. This check
+        # runs before target resolution so reuse is reported as reuse.
+        previous = self._used_receipts.get(str(receipt.get("receiptId")))
+        if previous is not None and previous != effective_trajectory_id:
+            raise ValueError(
+                f"receipt '{receipt.get('receiptId')}' was already used for trajectory "
+                f"'{previous}' and cannot be reused for '{effective_trajectory_id}'"
+            )
+
+        # All records for this task + candidate, across trajectories.
+        same_task_candidate = [
             r
             for r in self._records.values()
             if r["taskId"] == task_id
@@ -1160,10 +1224,24 @@ class A3MLiteLLMEvidenceLogger:
                 or f"{r['provider']}/{r['model']}@{r['modelVersion']}" == candidate_id
             )
         ]
-        if not targets:
+        trajectories = {r.get("trajectoryId") for r in same_task_candidate}
+        if len(trajectories) > 1:
+            raise ValueError(
+                f"ambiguous: {len(trajectories)} trajectories exist for task '{task_id}' and "
+                f"candidate '{candidate_id}'; cannot attach one receipt"
+            )
+        if not same_task_candidate:
             raise ValueError(
                 f"no recorded attempt for task '{task_id}' matches the receipt's "
                 f"candidateId '{candidate_id}'"
+            )
+        targets = [
+            r for r in same_task_candidate if r.get("trajectoryId") == effective_trajectory_id
+        ]
+        if not targets:
+            raise ValueError(
+                f"no recorded attempt for task '{task_id}' belongs to trajectory "
+                f"'{effective_trajectory_id}'"
             )
 
         receipt_errors = validate_verifier_receipt(
@@ -1171,6 +1249,8 @@ class A3MLiteLLMEvidenceLogger:
             secret,
             expected_task_id=task_id,
             expected_candidate_id=candidate_id,
+            expected_trajectory_id=effective_trajectory_id,
+            expected_attempt_ids=sorted(r["recordId"] for r in targets),
             expected_verifier_id=contract["verifier"]["id"],
             expected_verifier_version=contract["verifier"]["version"],
         )
@@ -1181,30 +1261,28 @@ class A3MLiteLLMEvidenceLogger:
         verification = evaluate_workload_contract(
             contract,
             criteria,
-            timestamp=timestamp or receipt.get("executedAt") or self._clock(),
-            evidence=evidence or f"receipt {receipt.get('receiptId')}",
+            timestamp=receipt.get("executedAt") or self._clock(),
+            evidence=f"receipt {receipt.get('receiptId')}",
         )
         verification["receiptId"] = receipt.get("receiptId")
         verification["receiptDigest"] = verifier_receipt_digest(receipt)
-        if verifier_confidence is not None:
-            verification["verifierConfidence"] = float(verifier_confidence)
         errors = validate_workload_verification(contract, verification)
         if errors:
             raise ValueError("Invalid workload verification: " + ", ".join(errors))
 
-        updated = 0
         for record in targets:
             record["contractId"] = contract["contractId"]
             record["profile"] = contract["profile"]
-            record["verification"] = dict(verification)
+            record["verification"] = json.loads(json.dumps(verification))
             record["taskOutcome"] = verification["outcome"]
             record["receipt"] = json.loads(json.dumps(receipt))
-            updated += 1
+        self._used_receipts[str(receipt.get("receiptId"))] = effective_trajectory_id
         self._persist()
         return {
             "taskId": task_id,
             "candidateId": candidate_id,
-            "updated": updated,
+            "trajectoryId": effective_trajectory_id,
+            "updated": len(targets),
             "verification": verification,
         }
 

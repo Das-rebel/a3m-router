@@ -1,14 +1,22 @@
 # A3M Router Integration Progress
 
+> **Retrospective status correction (2026-12-31):** this file is an **2026-08-03 campaign snapshot**.
+> Here, "Completed" meant the integration proposal/code was prepared or submitted, not that an
+> independent upstream repository merged it. The official Browser Use PRs #5378/#5474/#5587 and
+> CrewAI PR #6794 were later closed without merge. Browser Use PR #1 and CrewAI PR #1 merged only
+> into the A3M-maintained forks. See [the current adoption ledger](../../docs/ECOSYSTEM_ADOPTION_HISTORY.md)
+> for verified merge status. Repositories marked "Pushed" below are A3M-owned prototypes, not
+> official framework adoption.
+
 ## Overview
 Tracking the top 20 integration opportunities for A3M Router.
 
-## Completed ✅
+## Campaign outputs (2026-08-03 snapshot; not all upstream-merged)
 
 | # | Integration | Repo | PR/Status | Stars | Impact |
 |---|-------------|------|-----------|-------|--------|
-| 1 | browser-use | browser-use/browser-use | ✅ PR #5378 | 108k | HIGH |
-| 2 | CrewAI | crewAIInc/crewAI | ✅ PR #6794 | 57k | HIGH |
+| 1 | browser-use | browser-use/browser-use | Proposal submitted: PR #5378 (later closed unmerged) | 108k | HIGH |
+| 2 | CrewAI | crewAIInc/crewAI | Proposal submitted: PR #6794 (later closed unmerged) | 57k | HIGH |
 | 3 | n8n nodes | Das-rebel/n8n-nodes-a3m-router | ✅ Pushed | 55k | HIGH |
 | 4 | AutoGen | Das-rebel/a3m-autogen | ✅ Pushed | 35k | HIGH |
 | 5 | LangChain | a3m-router/integrations/langchain | ✅ Existed | 35k | HIGH |
@@ -56,7 +64,7 @@ Tracking the top 20 integration opportunities for A3M Router.
 
 ## PRs Submitted
 
-### Open PRs
+### PRs open at the 2026-08-03 snapshot (later status changed)
 
 | PR | Repo | Stars | Description |
 |----|------|-------|-------------|

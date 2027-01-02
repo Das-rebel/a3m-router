@@ -23,7 +23,7 @@ function argValue(flag) {
 }
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log(
-    'Usage: node eval/run_llmrouterbench_eval.js --outcomes <outcomes.jsonl> --tasks <tasks.jsonl> [--dataset aime] [--split hybrid] [--models a,b] [--repeats 1] [--out <result.json>] [--pretty]'
+    'Usage: node eval/run_llmrouterbench_eval.js --outcomes <outcomes.jsonl> --tasks <tasks.jsonl> [--dataset aime] [--split hybrid] [--models a,b] [--repeats 1] [--split-seed N] [--bootstrap-samples N] [--out <result.json>] [--pretty]'
   );
   process.exit(0);
 }
@@ -35,6 +35,10 @@ const split = argValue('--split') || 'hybrid';
 const modelsArg = argValue('--models');
 const models = modelsArg ? modelsArg.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
 const repeats = Number.parseInt(argValue('--repeats') || '1', 10) || 1;
+const splitSeedArg = argValue('--split-seed');
+const splitSeed = splitSeedArg ? Number.parseInt(splitSeedArg, 10) : undefined;
+const bootstrapArg = argValue('--bootstrap-samples');
+const bootstrapSamples = bootstrapArg ? Number.parseInt(bootstrapArg, 10) : undefined;
 const outPath = argValue('--out');
 const pretty = process.argv.includes('--pretty');
 
@@ -78,6 +82,8 @@ if (rows.length === 0 || tasks.length === 0) {
     split,
     models,
     repeats,
+    ...(splitSeed !== undefined ? { splitSeed } : {}),
+    ...(bootstrapSamples !== undefined ? { bootstrapSamples } : {}),
   });
   console.log('\n' + formatTournamentReport(res.tournament));
 

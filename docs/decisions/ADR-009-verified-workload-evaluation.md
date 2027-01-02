@@ -72,11 +72,46 @@ verifier provenance beyond a free-form id.
     cost gate is `insufficient_evidence` rather than a spuriously perfect
     ratio.
 
+## Update (2026-12-31): the trust boundary is enforced by locked policies and receipts
+
+A follow-up review found that `evaluateWorkloadContract` accepted caller-supplied
+criterion booleans and stamped the configured verifier identity on the result, and
+the evaluator accepted caller-supplied `taskOutcome` labels. A verifier identity
+string was therefore not evidence that a verifier ran.
+
+The following now hold:
+
+- **Locked verifier policy** (`src/evaluation/verifierPolicy.ts`):
+  `VerifierPolicyManifest` fixes the verifier id/version, the exact approved argv
+  for build/test/acceptance/regression, the acceptance/regression suite identities
+  and digests, required artifact paths and expected digests, environment
+  constraints and a digest. The policy must be locked; the receipt embeds its
+  `policyDigest`.
+- **Trusted runner** (`runCodingVerifier`): accepts no caller-supplied commands;
+  checks `HEAD == resultSha`, `baseSha` ancestry and a clean working tree; runs
+  the policy commands in an isolated temporary git worktree at `resultSha`; passes
+  only an allowlisted environment (the HMAC secret and provider API keys are
+  excluded); verifies suite and artifact digests; signs the receipt in the parent
+  process.
+- **Receipt binding**: the receipt binds `trajectoryId` and the exact
+  `attemptIds` of the candidate-task trajectory.
+- **Trajectory-level accounting** (`workloadReport.ts`): request-level records
+  are grouped into candidate-task trajectories; one successful trajectory is one
+  completed task, not one per request; costs sum across the trajectory; duplicate
+  records are ignored; contradictory trajectories are excluded.
+- **Pre-registration** of an explicit incumbent and one primary challenger with a
+  real timestamp and hash; matched-task quality and cost comparisons; exploratory
+  comparisons never select a winner; sample-size planning is reported as a floor,
+  not a power guarantee.
+- **Honest timing and telemetry**: agent completion time comes only from
+  `agentStartedAt`/`agentCompletedAt`; cache misses and cold-cache rebuilds stay
+  unavailable until instrumented; caller-supplied `verifierConfidence` is rejected.
+
 ## Consequences
 
 - Workload evidence can now be collected and audited end to end:
-  `evaluateWorkloadContract` → `WorkloadEvidenceLedger` → `auditWorkloadLedger`
-  → `evaluateWorkload`.
+  `runCodingVerifier` → `WorkloadEvidenceLedger` → `auditWorkloadLedger`
+  → `evaluateWorkload` → `buildWorkloadReport`.
 - The harness can be tested end to end on synthetic evidence (a two-family
   workload where one model is good at coding and another at structured tools):
   the memory challenger selects different models per family, while the best
@@ -85,6 +120,29 @@ verifier provenance beyond a free-form id.
   remains `false`.
 - Provider-reported exact versions, configured versions and model-version
   provenance from ADR-008 flow into every record.
+
+**Amendment (2026-12-31): typed evidence and one quality observation per trajectory.**
+
+- **Schema validity is not task success.** `EVIDENCE_TYPES` now distinguishes `'schema'`
+  (response-contract validity: JSON parse, tool name offered, valid tool arguments,
+  non-truncated) and `'tool_execution'` from task-quality evidence. Gateway contract verifiers
+  set `evidenceType: 'schema'` on their verification, and `applyLearningEvent` refuses to update
+  the task-quality posterior for non-quality evidence types
+  (`NON_QUALITY_EVIDENCE_TYPES = ['transport', 'usability', 'schema', 'tool_execution']`).
+  A valid tool-call JSON response can no longer raise a model's task-quality posterior.
+- **One candidate-task trajectory = one quality observation.**
+  `authenticatedOutcomeLearning.learningEventsFromWorkloadEvidence()` now groups authenticated
+  request-level records by trajectory (`taskId` + `trajectoryId`) and emits exactly one
+  `verification_completed` event per verified trajectory, with the constituent attempt ids in
+  `evidenceReferences`. Four requests for one task produce one posterior update, not four.
+  Trajectories with mixed candidates or contradictory outcomes are rejected.
+- **Verifier reliability is separate from receipt authenticity.** The reliability weight is
+  configurable (`AuthenticatedOutcomeLearningOptions.verifierReliability`, default 1 for the
+  deterministic coding contract) instead of assuming that a valid HMAC signature means perfect
+  measurement reliability.
+- Executable regression tests: `tests/learning/authenticatedOutcomeLearning.test.ts`
+  (trajectory grouping, 4 requests -> 1 update, contradictory trajectory rejection) and the
+  evidence-type gate tests in `tests/learning/`.
 
 ## Non-goals
 

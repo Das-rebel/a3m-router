@@ -366,3 +366,55 @@ ledger interface in the gateway without touching selection.
   - Modified `test/shadowDecision.test.ts` (canonical legacyCandidateId assertion)
 - **Tests run (exact commands and results):** see the final run in the engineering report
   (re-run after all edits).
+
+---
+
+## Addendum: status refresh (2026-12-31)
+
+This audit was written on 2026-12-21 against `implementation/router-memory-phase-0-1`. Several of
+its findings are now outdated. This addendum records what changed, so the audit is not read as
+a current description of the runtime.
+
+### Outdated findings
+
+- **"No live lifecycle learning path / no learning projection."** Outdated. `GatewayMemory` now
+  builds and incrementally updates a `LearningProjection`
+  (`src/learning/learningProjection.ts`) from the durable ledger, and can rebuild it from scratch
+  on startup. Opt out with `A3M_MEMORY_PROJECTION`.
+- **"`routeQuery` is a wrapper around `routeQueryLegacy`."** Outdated in structure. `routeQuery`
+  now evaluates the decision-policy registry and selects through it. `routeQueryLegacy` is the
+  exported legacy implementation that the `legacy_heuristic` policy wraps. `legacy_heuristic`
+  remains the only production-influencing policy; every other policy is shadow-only.
+- **"Shadow mode has no complete learning loop."** Partly outdated. Authenticated workload
+  evidence now flows into the durable posterior through
+  `src/learning/authenticatedOutcomeLearning.ts`, and shadow decisions are recorded by
+  `src/routing/decisionPolicyShadow.ts`.
+
+### Findings that remain open
+
+- **Runtime decision input was impoverished.** Fixed on 2026-12-31: `buildDecisionInput()` now
+  uses the authoritative legacy eligibility gate (`computeLegacyEligibility`), and carries the
+  task signature plus the customer memory (durable episodes and the derived query-neighbour
+  index). The token estimates, session affinity and cache state are still not supplied.
+- **Four loosely coordinated systems** (registry, legacy Monte Carlo shadow path, legacy
+  memory-challenger shadow path, durable projection) are still separate implementations.
+- **Storage ownership.** `GatewayMemory` (durable infrastructure) and `WorkloadEvidenceLedger`
+  (JSONL-oriented) remain two stores with different concurrency, retention and replay
+  behaviour.
+- **Pricing reproducibility.** The routing decision input still does not carry a price-source
+  snapshot, verified-at timestamp, currency/units or manifest hash.
+- **Benchmark split protocol.** Now implemented (`src/benchmark/groupedHoldoutSplit.ts`) and wired
+  into the decision-policy tournament, but no evaluation has yet been run under it, so no
+  published result rests on the new protocol.
+
+### Findings that were defects and are now fixed
+
+| Finding | Fix | Reference |
+|---|---|---|
+| Schema validity could update task-quality posteriors | Typed evidence types; non-quality evidence cannot move the quality posterior | ADR-015, `src/learning/eventLedger.ts` |
+| One trajectory could produce several quality observations | Trajectory-level grouping in the learning bridge | ADR-015, `src/learning/authenticatedOutcomeLearning.ts` |
+| Verifier reliability was hardcoded to 1 on an authenticated receipt | Reliability is now a separate, scoped, configurable attribute | ADR-015 |
+| Transport reliability was penalised twice in the utility function | Transport enters exactly once, via the delivery probability | `src/decision/utilityEstimator.ts` |
+| The legacy pheromone field decayed the successful provider twice | Decay is applied once per event to every trail | `src/routing/ecosystemRouter.ts` |
+| Verifier commands ran with the operator's full authority | Sandbox interface, container backend, fail-closed `sandboxed` profile | ADR-014, `src/evaluation/verifierSandbox.ts` |
+| No identity level for multi-model workflows | `taskRunId` / `strategyRunId` / `decisionId` with strategy-level attribution | ADR-015, `src/learning/executionIdentity.ts` |

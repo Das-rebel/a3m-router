@@ -6,6 +6,7 @@
 // ============================================================
 export {
   routeQuery,
+  routeQueryLegacy,
   routeBatch,
   recommendForTask,
   extractQueryFeatures,
@@ -13,6 +14,93 @@ export {
   updateModelProfile,
   getProviderHealth,
 } from './routing/advancedRouter';
+
+export {
+  DECISION_POLICY_SCHEMA_VERSION,
+  decisionPolicyConfigHash,
+  evaluateDecisionEligibility,
+  createLegacyHeuristicPolicy,
+  createMemoryChallengerPolicy,
+  createCheapestEligiblePolicy,
+  createRandomEligiblePolicy,
+  createDefaultDecisionPolicyRegistry,
+  DecisionPolicyRegistry,
+} from './routing/decisionPolicy';
+export type {
+  DecisionCandidate,
+  DecisionConstraints,
+  DecisionSessionContext,
+  DecisionInput,
+  DecisionEligibility,
+  DecisionContext,
+  DecisionOutput,
+  DecisionPolicy,
+  DecisionPolicyDescriptor,
+  LegacyHeuristicPolicyOptions,
+  MemoryChallengerPolicyOptions,
+  QueryNeighbourPolicyOptions,
+  StageAwarePolicyOptions,
+} from './routing/decisionPolicy';
+
+export {
+  DECISION_POLICY_SHADOW_SCHEMA_VERSION,
+  InMemoryDecisionPolicyShadowSink,
+  JsonlDecisionPolicyShadowSink,
+  setDecisionPolicyShadowSink,
+  resetDecisionPolicyShadowSinkForTests,
+  getDecisionPolicyShadowSink,
+  recordDecisionPolicyShadow,
+  summarizeDecisionPolicyShadow,
+} from './routing/decisionPolicyShadow';
+export type {
+  DecisionPolicyShadowRecord,
+  DecisionPolicyShadowSink,
+  DecisionPolicyShadowInput,
+  DecisionPolicyShadowPolicySummary,
+  DecisionPolicyShadowSummary,
+} from './routing/decisionPolicyShadow';
+
+export {
+  EXECUTION_TOPOLOGY_SCHEMA_VERSION,
+  EXECUTION_TOPOLOGIES,
+  CODING_STAGES,
+  EXECUTION_TOPOLOGY_DEFAULTS,
+  decideExecutionTopology,
+} from './routing/executionTopology';
+
+export {
+  SESSION_ECONOMICS_SCHEMA_VERSION,
+  estimateSessionEconomics,
+  costPerVerifiedCompletionUsd,
+} from './routing/sessionEconomics';
+export type {
+  SessionModelPrice,
+  SessionEconomicsInput,
+  SessionEconomicsEstimate,
+} from './routing/sessionEconomics';
+export type {
+  ExecutionTopology,
+  CodingStage,
+  ExecutionTopologyInput,
+  ExecutionTopologyDecision,
+} from './routing/executionTopology';
+
+export {
+  QUERY_NEIGHBOUR_SCHEMA_VERSION,
+  DEFAULT_NEIGHBOUR_K,
+  DEFAULT_MIN_SIMILARITY,
+  DEFAULT_MIN_WEIGHT,
+  selectWithQueryNeighbours,
+  queryNeighbourTaskFromSignature,
+} from './learning/queryNeighbourChallenger';
+export type {
+  QueryNeighbourOutcome,
+  QueryNeighbourTask,
+  QueryNeighbourNeighbour,
+  QueryNeighbourCandidateScore,
+  QueryNeighbourSelection,
+  QueryNeighbourOptions,
+} from './learning/queryNeighbourChallenger';
 
 // ============================================================
 // ROUTING
@@ -441,6 +529,134 @@ export type {
 } from './benchmark/workloadEvaluation';
 
 export {
+  WORKLOAD_REPORT_SCHEMA_VERSION,
+  WORKLOAD_REPORT_BOOTSTRAP_SEED,
+  WORKLOAD_REPORT_BOOTSTRAP_SAMPLES,
+  WORKLOAD_REPORT_PREREGISTRATION_SCHEMA_VERSION,
+  computeWorkloadReportPreregistrationHash,
+  createWorkloadReportPreregistration,
+  validateWorkloadReportPreregistration,
+  requiredSharedTasksForPower,
+  buildWorkloadReport,
+  formatWorkloadReportMarkdown,
+} from './benchmark/workloadReport';
+export type {
+  WorkloadReportPreregistration,
+  WorkloadReportPreregistrationInput,
+  WorkloadReportAttempt,
+  WorkloadReportTrajectory,
+  WorkloadReportTask,
+  WorkloadReportCandidate,
+  WorkloadMatchedComparison,
+  WorkloadReportCostDrivers,
+  WorkloadReportCheaperModelComparison,
+  WorkloadReportRecommendation,
+  WorkloadReport,
+  BuildWorkloadReportInput,
+} from './benchmark/workloadReport';
+
+export {
+  DECISION_POLICY_TOURNAMENT_SCHEMA_VERSION,
+  DECISION_POLICY_TOURNAMENT_BOOTSTRAP_SEED,
+  DECISION_POLICY_TOURNAMENT_BOOTSTRAP_SAMPLES,
+  runDecisionPolicyTournament,
+} from './benchmark/decisionPolicyTournament';
+export type {
+  PolicyTournamentCandidate,
+  PolicyTournamentTask,
+  PolicyTournamentLift,
+  PolicyTournamentPolicyResult,
+  PolicyTournamentResult,
+  PolicyTournamentInput,
+} from './benchmark/decisionPolicyTournament';
+
+export {
+  AUTHENTICATED_OUTCOME_SCHEMA_VERSION,
+  learningEventsFromWorkloadEvidence,
+  applyAuthenticatedOutcomeLearning,
+  exportLearningProjectionState,
+  restoreLearningProjectionState,
+} from './learning/authenticatedOutcomeLearning';
+
+export {
+  EVIDENCE_CALIBRATION_SCHEMA_VERSION,
+  EVIDENCE_CALIBRATION_DEFAULTS,
+  retrievalRelevanceWeight,
+  freshnessWeight,
+  calibrateEvidence,
+  applyEvidenceCalibration,
+} from './learning/evidenceCalibration';
+export type {
+  CalibrationObservation,
+  SimilarityBin,
+  EvidenceCalibrationModel,
+  EvidenceCalibrationOptions,
+  AppliedEvidenceCalibration,
+} from './learning/evidenceCalibration';
+export type {
+  AuthenticatedOutcomeLearningOptions,
+  RejectedEvidence,
+  AuthenticatedLearningExtraction,
+  AuthenticatedLearningApplication,
+} from './learning/authenticatedOutcomeLearning';
+
+export {
+  TASK_SUCCESS_ESTIMATOR_SCHEMA_VERSION,
+  observationsFromWorkloadEvidence,
+  estimateTaskSuccess,
+  estimateCandidateSuccess,
+  successEstimatesFromWorkloadEvidence,
+} from './learning/taskSuccessEstimator';
+export type {
+  TaskSuccessObservation,
+  TaskSuccessEvidenceLevel,
+  TaskSuccessEstimate,
+  TaskSuccessEstimatorOptions,
+  TaskSuccessEvidenceExtraction,
+  WorkloadSuccessEstimates,
+} from './learning/taskSuccessEstimator';
+
+export {
+  VERIFIER_POLICY_SCHEMA_VERSION,
+  computeVerifierPolicyDigest,
+  createVerifierPolicyManifest,
+  lockVerifierPolicyManifest,
+  validateVerifierPolicyManifest,
+  validateReceiptAgainstPolicy,
+} from './evaluation/verifierPolicy';
+export type {
+  VerifierPolicyArtifactSpec,
+  VerifierPolicySuiteIdentity,
+  VerifierPolicyEnvironmentConstraints,
+  VerifierPolicyManifest,
+  VerifierPolicyInput,
+} from './evaluation/verifierPolicy';
+
+export {
+  BENCHMARK_ATTESTATION_SCHEMA_VERSION,
+  BENCHMARK_ATTESTATION_NAMES,
+  BENCHMARK_ATTESTATION_OUTCOMES,
+  benchmarkAttestationSigningPayload,
+  signBenchmarkAttestation,
+  verifyBenchmarkAttestationSignature,
+  benchmarkAttestationDigest,
+  summarizeBenchmarkCost,
+  validateBenchmarkAttestation,
+  summarizeBenchmarkAttestations,
+  requiredSharedTasksForNonInferiority,
+} from './evaluation/benchmarkAttestation';
+export type {
+  BenchmarkAttestationName,
+  BenchmarkAttestationOutcome,
+  BenchmarkRequestCostRecord,
+  BenchmarkVerifierAttestation,
+  UnsignedBenchmarkVerifierAttestation,
+  ValidateBenchmarkAttestationOptions,
+  BenchmarkAttestationCandidateSummary,
+  BenchmarkAttestationSummary,
+} from './evaluation/benchmarkAttestation';
+
+export {
   VERIFIER_RECEIPT_SCHEMA_VERSION,
   VERIFIER_COMMAND_KINDS,
   signVerifierReceipt,
@@ -462,6 +678,10 @@ export type {
 export {
   CODING_VERIFIER_ID,
   CODING_VERIFIER_VERSION,
+  VERIFIER_ENV_ALLOWLIST,
+  VERIFIER_ENV_DENY_PATTERNS,
+  buildVerifierCommandEnv,
+  checkRepositoryState,
   hashVerifierArtifacts,
   runCodingVerifier,
   verificationFromReceipt,
@@ -470,8 +690,8 @@ export {
 } from './evaluation/codingVerifier';
 export type {
   CodingCommandArgv,
-  CodingVerifierCommands,
   CodingVerifierInput,
+  RepositoryState,
 } from './evaluation/codingVerifier';
 
 export {
@@ -485,6 +705,59 @@ export type {
   CorpusToTournamentOptions,
 } from './benchmark/corpusTournament';
 
+export {
+  createTaskRunId,
+  createStrategyRunId,
+  createDecisionId,
+  summarizeStrategyRun,
+  strategyAttribution,
+} from './learning/executionIdentity';
+export type {
+  ExecutionIdentity,
+  CandidateTrajectoryOutcome,
+  StrategyRunOutcome,
+} from './learning/executionIdentity';
+export {
+  DEFAULT_SANDBOX_LIMITS,
+  DEFAULT_SANDBOX_IMAGE,
+  SandboxUnavailableError,
+  createContainerSandboxBackend,
+  normalizeSandboxLimits,
+  resolveSandboxBackend,
+  runSandboxedCommand,
+} from './evaluation/verifierSandbox';
+export type {
+  SandboxLimits,
+  VerifierIsolationProfile,
+  VerifierSandboxBackend,
+} from './evaluation/verifierSandbox';
+export {
+  buildPriceSnapshot,
+  costUnderSnapshot,
+  priceFor,
+  priceSnapshotDigest,
+} from './routing/priceSnapshot';
+export type {
+  PriceSnapshot,
+  PriceSnapshotEntry,
+  PriceSnapshotInput,
+} from './routing/priceSnapshot';
+export {
+  DECISION_RECEIPT_SCHEMA_VERSION,
+  InMemoryDecisionReceiptSink,
+  JsonlDecisionReceiptSink,
+  appendDecisionReceipt,
+  getDecisionReceiptSink,
+  linkDecisionOutcomes,
+  resetDecisionReceiptSinkForTests,
+  resolveDecisionReceiptOutcomes,
+  setDecisionReceiptSink,
+} from './routing/decisionReceipt';
+export type {
+  DecisionReceipt,
+  DecisionReceiptOutcome,
+  LinkableOutcome,
+} from './routing/decisionReceipt';
 export { LearningProjection } from './learning/learningProjection';
 export type { LearningProjectionStats } from './learning/learningProjection';
 

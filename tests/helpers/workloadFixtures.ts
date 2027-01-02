@@ -5,6 +5,9 @@
  * receipt, exactly as production does.
  */
 
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   CODING_WORKLOAD_CONTRACT,
   evaluateWorkloadContract,
@@ -20,6 +23,11 @@ import {
   type VerifierReceipt,
 } from '../../src/evaluation/verifierReceipt';
 import { verificationFromReceipt } from '../../src/evaluation/codingVerifier';
+import {
+  createVerifierPolicyManifest,
+  lockVerifierPolicyManifest,
+  type VerifierPolicyManifest,
+} from '../../src/evaluation/verifierPolicy';
 import {
   WORKLOAD_EVIDENCE_SCHEMA_VERSION,
   type WorkloadEvidenceRecord,
@@ -38,11 +46,112 @@ export const ALL_PASS: Record<VerifierCommandKind, number> = {
   regression: 0,
 };
 
+/**
+ * A locked verifier policy for the tests. Its commands are the same argv the
+ * test receipts record, so `validateReceiptAgainstPolicy` accepts them.
+ */
+export const TEST_POLICY: VerifierPolicyManifest = lockVerifierPolicyManifest(
+  createVerifierPolicyManifest({
+    policyId: 'test/coding-policy',
+    createdAt: TEST_TS,
+    verifier: {
+      id: CODING_WORKLOAD_CONTRACT.verifier.id,
+      version: CODING_WORKLOAD_CONTRACT.verifier.version,
+    },
+    commands: {
+      build: ['node', '-e', 'process.exit(0)'],
+      test: ['node', '-e', 'process.exit(0)'],
+      acceptance: ['node', '-e', 'process.exit(0)'],
+      regression: ['node', '-e', 'process.exit(0)'],
+    },
+    acceptanceSuite: null,
+    regressionSuite: null,
+    requiredArtifacts: [],
+    environment: {},
+    dependencyLinks: [],
+    isolation: { profile: 'trusted_local' },
+  }),
+  TEST_TS
+);
+
+export const TEST_POLICY_DIGEST = TEST_POLICY.digest;
+
+/** Build a locked verifier policy with optional overrides. */
+export function makeTestPolicy(
+  overrides: Partial<Omit<VerifierPolicyManifest, 'schemaVersion' | 'locked' | 'lockedAt' | 'digest'>> = {}
+): VerifierPolicyManifest {
+  return lockVerifierPolicyManifest(
+    createVerifierPolicyManifest({
+      policyId: 'test/coding-policy',
+      createdAt: TEST_TS,
+      verifier: {
+        id: CODING_WORKLOAD_CONTRACT.verifier.id,
+        version: CODING_WORKLOAD_CONTRACT.verifier.version,
+      },
+      commands: {
+        build: ['node', '-e', 'process.exit(0)'],
+        test: ['node', '-e', 'process.exit(0)'],
+        acceptance: ['node', '-e', 'process.exit(0)'],
+        regression: ['node', '-e', 'process.exit(0)'],
+      },
+      acceptanceSuite: null,
+      regressionSuite: null,
+      requiredArtifacts: [],
+      environment: {},
+      dependencyLinks: [],
+      isolation: { profile: 'trusted_local' },
+      ...overrides,
+    }),
+    TEST_TS
+  );
+}
+
+export interface TestGitRepo {
+  dir: string;
+  baseSha: string;
+  resultSha: string;
+}
+
+/**
+ * Create a tiny git repository with a base commit and a result commit.
+ * Returns the two SHAs.
+ */
+export function createTestGitRepo(
+  dir: string,
+  opts: { files?: Record<string, string>; baseMessage?: string; resultMessage?: string } = {}
+): TestGitRepo {
+  mkdirSync(dir, { recursive: true });
+  const run = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  run('init', '-q');
+  run('config', 'user.email', 'test@example.com');
+  run('config', 'user.name', 'Test');
+  run('config', 'commit.gpgsign', 'false');
+  const files = opts.files ?? { 'README.md': 'base\n' };
+  for (const [rel, content] of Object.entries(files)) {
+    const full = join(dir, rel);
+    mkdirSync(join(full, '..'), { recursive: true });
+    writeFileSync(full, content, 'utf8');
+  }
+  run('add', '-A');
+  run('commit', '-q', '-m', opts.baseMessage ?? 'base');
+  const baseSha = run('rev-parse', 'HEAD');
+  writeFileSync(join(dir, 'CHANGED.txt'), 'result\n', 'utf8');
+  run('add', '-A');
+  run('commit', '-q', '-m', opts.resultMessage ?? 'result');
+  const resultSha = run('rev-parse', 'HEAD');
+  return { dir, baseSha, resultSha };
+}
+
 export interface ReceiptOptions {
   taskId: string;
   provider?: string;
   model?: string;
   modelVersion?: string;
+  /** One candidate's attempt to complete one logical task. */
+  trajectoryId?: string;
+  /** Attempt record ids bound into the receipt. Defaults to `[receipt-<taskId>]`. */
+  attemptIds?: string[];
   exitCodes?: Partial<Record<VerifierCommandKind, number>>;
   artifacts?: { path: string; sha256: string }[];
   secret?: string;
@@ -52,6 +161,7 @@ export interface ReceiptOptions {
   resultSha?: string;
   verifierId?: string;
   verifierVersion?: string;
+  policyDigest?: string;
 }
 
 export function makeReceipt(opts: ReceiptOptions): VerifierReceipt {
@@ -60,10 +170,13 @@ export function makeReceipt(opts: ReceiptOptions): VerifierReceipt {
   const modelVersion = opts.modelVersion ?? '1';
   const codes = { ...ALL_PASS, ...(opts.exitCodes ?? {}) };
   const kinds: VerifierCommandKind[] = ['build', 'test', 'acceptance', 'regression'];
+  const receiptId = opts.receiptId ?? `receipt-${opts.taskId}`;
   const unsigned: UnsignedVerifierReceipt = {
     schemaVersion: VERIFIER_RECEIPT_SCHEMA_VERSION,
-    receiptId: opts.receiptId ?? `receipt-${opts.taskId}`,
+    receiptId,
     taskId: opts.taskId,
+    trajectoryId: opts.trajectoryId ?? `trajectory:${opts.taskId}`,
+    attemptIds: [...new Set(opts.attemptIds ?? [`verify:${receiptId}`])].sort(),
     candidateId: `${provider}/${model}@${modelVersion}`,
     provider,
     model,
@@ -76,6 +189,7 @@ export function makeReceipt(opts: ReceiptOptions): VerifierReceipt {
       id: opts.verifierId ?? CODING_WORKLOAD_CONTRACT.verifier.id,
       version: opts.verifierVersion ?? CODING_WORKLOAD_CONTRACT.verifier.version,
     },
+    policyDigest: opts.policyDigest ?? TEST_POLICY_DIGEST,
     commands: kinds.map((kind) => ({
       kind,
       argv: ['node', '-e', `process.exit(${codes[kind]})`],
@@ -99,6 +213,8 @@ export function makeVerification(
     receiptSecret: secret,
     taskId: receipt.taskId,
     candidateId: receipt.candidateId,
+    trajectoryId: receipt.trajectoryId,
+    attemptIds: receipt.attemptIds,
   });
 }
 
@@ -108,6 +224,13 @@ export interface EvidenceOptions {
   provider?: string;
   model?: string;
   modelVersion?: string;
+  /** Trajectory the record belongs to. Defaults to `trajectory:<taskId>`. */
+  trajectoryId?: string;
+  /**
+   * When set, the record is part of a multi-request trajectory: the receipt is
+   * issued for the whole trajectory and its attemptIds are this list.
+   */
+  trajectoryAttemptIds?: string[];
   exitCodes?: Partial<Record<VerifierCommandKind, number>>;
   costUsd?: number | null;
   cacheReadTokens?: number | null;
@@ -117,6 +240,10 @@ export interface EvidenceOptions {
   retries?: number;
   latencyMs?: number;
   timeToSuccessMs?: number | null;
+  agentStartedAt?: string | null;
+  agentCompletedAt?: string | null;
+  verifierStartedAt?: string | null;
+  verifierCompletedAt?: string | null;
   modelChangedInSession?: boolean;
   fallbackUsed?: boolean;
   sessionId?: string;
@@ -131,11 +258,15 @@ export function makeEvidenceRecord(opts: EvidenceOptions): WorkloadEvidenceRecor
   const provider = opts.provider ?? 'acme';
   const model = opts.model ?? 'coder';
   const modelVersion = opts.modelVersion ?? '1';
+  const trajectoryId = opts.trajectoryId ?? `trajectory:${opts.taskId}`;
+  const attemptIds = opts.trajectoryAttemptIds ?? [opts.recordId];
   const receipt = makeReceipt({
     taskId: opts.taskId,
     provider,
     model,
     modelVersion,
+    trajectoryId,
+    attemptIds,
     exitCodes: opts.exitCodes,
     secret: opts.secret,
     receiptId: opts.receiptId ?? `receipt-${opts.recordId}`,
@@ -147,6 +278,7 @@ export function makeEvidenceRecord(opts: EvidenceOptions): WorkloadEvidenceRecor
     schemaVersion: WORKLOAD_EVIDENCE_SCHEMA_VERSION,
     recordId: opts.recordId,
     taskId: opts.taskId,
+    trajectoryId,
     profile: contract.profile,
     contractId: contract.contractId,
     provider,
@@ -168,6 +300,10 @@ export function makeEvidenceRecord(opts: EvidenceOptions): WorkloadEvidenceRecor
     },
     retries: opts.retries ?? 0,
     latencyMs: opts.latencyMs ?? 100,
+    ...(opts.agentStartedAt !== undefined ? { agentStartedAt: opts.agentStartedAt } : {}),
+    ...(opts.agentCompletedAt !== undefined ? { agentCompletedAt: opts.agentCompletedAt } : {}),
+    ...(opts.verifierStartedAt !== undefined ? { verifierStartedAt: opts.verifierStartedAt } : {}),
+    ...(opts.verifierCompletedAt !== undefined ? { verifierCompletedAt: opts.verifierCompletedAt } : {}),
     timeToSuccessMs: opts.timeToSuccessMs === undefined ? 100 : opts.timeToSuccessMs,
     ...(opts.modelChangedInSession !== undefined
       ? { modelChangedInSession: opts.modelChangedInSession }
@@ -204,7 +340,8 @@ export function makeUnverifiedRecord(
   taskId: string,
   provider = 'acme',
   model = 'coder',
-  modelVersion = '1'
+  modelVersion = '1',
+  trajectoryId?: string
 ): WorkloadEvidenceRecord {
   const verification = evaluateWorkloadContract(CODING_WORKLOAD_CONTRACT, [], {
     timestamp: TEST_TS,
@@ -213,6 +350,7 @@ export function makeUnverifiedRecord(
     schemaVersion: WORKLOAD_EVIDENCE_SCHEMA_VERSION,
     recordId,
     taskId,
+    ...(trajectoryId ? { trajectoryId } : {}),
     profile: 'coding',
     contractId: CODING_WORKLOAD_CONTRACT.contractId,
     provider,

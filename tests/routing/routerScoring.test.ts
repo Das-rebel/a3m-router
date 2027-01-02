@@ -17,10 +17,17 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { registerProvider, deregisterProvider } from '../../src/providers/providerConfig';
 import {
   routeQuery,
+  routeBatch,
+  updateModelProfile,
   invalidateProfileCache,
   resetDiversityState,
 } from '../../src/routing/advancedRouter';
 import { globalEcosystemRouter } from '../../src/routing/ecosystemRouter';
+import {
+  InMemoryMemoryChallengerShadowSink,
+  setMemoryChallengerShadowSink,
+  resetMemoryChallengerShadowSinkForTests,
+} from '../../src/routing/memoryChallengerShadow';
 
 const SIMPLE_QUERY = 'hi there';
 // Architecture/system-design prompt: complexity lands firmly > 0.65 (domain
@@ -67,7 +74,7 @@ function registerCheapPremium(): void {
 }
 
 afterEach(() => {
-  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier']) {
+  for (const id of ['cheap', 'premium', 'alpha', 'zeta', 'nokey', 'safemod', 'vis', 'textonly', 'midtier', 'outlier', 'unknownprice', 'declaredfree', 'ortest']) {
     deregisterProvider(id);
   }
   invalidateProfileCache();
@@ -486,5 +493,211 @@ describe('P1-A: diversity penalty boundaries', () => {
     expect(d.diagnostics!.candidates.find(c => c.model === 'premium/m')!.eligible).toBe(false);
     expect(d.primary_model).toBe('cheap/m');
     expect(d.diagnostics!.candidates.filter(c => c.eligible).map(c => c.model)).toEqual(['cheap/m']);
+  });
+});
+
+
+describe('memory shadow candidate-pool parity', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    resetMemoryChallengerShadowSinkForTests();
+    registerCheapPremium();
+    registerProvider('safemod', {
+      id: 'safemod',
+      name: 'SafeMod',
+      baseUrl: 'https://safemod.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['content-safety-guard'],
+      costPerK: { input: 0, output: 0 },
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 1,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+  });
+
+  afterEach(() => {
+    resetMemoryChallengerShadowSinkForTests();
+  });
+
+  it('passes only legacy-eligible models to the memory challenger', () => {
+    const previousMode = process.env.A3M_DECISION_ENGINE;
+    process.env.A3M_DECISION_ENGINE = 'memory';
+    const sink = new InMemoryMemoryChallengerShadowSink();
+    setMemoryChallengerShadowSink(sink);
+
+    try {
+      const decision = routeQuery(SIMPLE_QUERY, [
+        'cheap/m',
+        'premium/m',
+        'safemod/content-safety-guard',
+      ], 0.05);
+
+      expect(decision.primary_model).toBe('cheap/m');
+      const [record] = sink.all();
+      expect(record).toBeDefined();
+      // Premium is over budget and SafeMod is a safety classifier. Neither
+      // may enter the challenger pool after the legacy selector excludes it.
+      expect(record.excludedCandidateIds.some((id) => id.startsWith('cheap/m@'))).toBe(true);
+      expect(record.eligibleCandidateIds.some((id) => id.startsWith('premium/m@'))).toBe(false);
+      expect(record.excludedCandidateIds.some((id) => id.startsWith('premium/m@'))).toBe(false);
+      expect(record.eligibleCandidateIds.some((id) => id.includes('safemod'))).toBe(false);
+      expect(record.excludedCandidateIds.some((id) => id.includes('safemod'))).toBe(false);
+      expect(record.excludedCandidateIds).toHaveLength(1);
+    } finally {
+      if (previousMode === undefined) delete process.env.A3M_DECISION_ENGINE;
+      else process.env.A3M_DECISION_ENGINE = previousMode;
+    }
+  });
+});
+
+
+describe('batch routing eligibility and price enforcement', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    registerCheapPremium();
+    registerProvider('unknownprice', {
+      id: 'unknownprice',
+      name: 'UnknownPriceCo',
+      baseUrl: 'https://unknown.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      // Omitted price is defaulted internally to {0,0}; that is not a free-price declaration.
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 5,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+  });
+
+  it('enforces the batch cap only over eligible candidates with known prices', () => {
+    const [decision] = routeBatch([SIMPLE_QUERY], {
+      available_models: ['cheap/m', 'premium/m', 'unknownprice/m', 'safemod/content-safety-guard'],
+      max_cost_per_prompt: 0.00001,
+    });
+    expect(decision.primary_model).toBe('cheap/m');
+    expect(decision.estimated_cost_known).toBe(true);
+    expect(decision.estimated_cost).toBeLessThanOrEqual(0.00001);
+    expect(decision.fallback_models).not.toContain('safemod/content-safety-guard');
+    expect(decision.fallback_models).not.toContain('unknownprice/m');
+  });
+
+  it('fails closed when no eligible candidate has a known price under the cap', () => {
+    const [decision] = routeBatch([SIMPLE_QUERY], {
+      available_models: ['unknownprice/m'],
+      max_cost_per_prompt: 0.00001,
+    });
+    expect(decision.primary_model).toBeNull();
+    expect(decision.confidence).toBe(0);
+    expect(decision.reasoning).toContain('known-price estimate');
+    expect(decision.estimated_cost_known).toBe(false);
+  });
+
+  it('same_model chooses from the intersection of per-prompt eligible pools', () => {
+    const decisions = routeBatch([SIMPLE_QUERY, COMPLEX_QUERY], {
+      available_models: ['cheap/m', 'premium/m'],
+      same_model: true,
+    });
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0].primary_model).not.toBeNull();
+    expect(decisions[1].primary_model).toBe(decisions[0].primary_model);
+    expect(decisions.every((d) => d.fallback_models.includes(
+      decisions[0].primary_model === 'cheap/m' ? 'premium/m' : 'cheap/m'
+    ))).toBe(true);
+  });
+});
+
+
+describe('price provenance is not inferred from zero defaults', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    registerProvider('unknownprice', {
+      id: 'unknownprice',
+      name: 'UnknownPriceCo',
+      baseUrl: 'https://unknown.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 5,
+      maxTokens: 8192,
+    });
+    registerProvider('declaredfree', {
+      id: 'declaredfree',
+      name: 'DeclaredFreeCo',
+      baseUrl: 'https://free.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['m'],
+      costPerK: { input: 0, output: 0 },
+      tier: 'free',
+      format: 'openai',
+      type: 'api',
+      priority: 6,
+      maxTokens: 8192,
+    });
+    registerProvider('ortest', {
+      id: 'ortest',
+      name: 'OpenRouter',
+      baseUrl: 'https://openrouter.invalid',
+      apiKeyEnv: '',
+      apiKey: 'test-key-not-real',
+      models: ['paid-unknown', 'free-model:free'],
+      costPerK: { input: 0, output: 0 },
+      tier: 'mid',
+      format: 'openai',
+      type: 'api',
+      priority: 7,
+      maxTokens: 8192,
+    });
+    invalidateProfileCache();
+  });
+
+  it('keeps an omitted runtime price unknown instead of treating its zero default as free', () => {
+    const d = routeQuery(SIMPLE_QUERY, ['unknownprice/m']);
+    const candidate = d.diagnostics!.candidates.find((c) => c.model === 'unknownprice/m');
+    expect(candidate?.eligible).toBe(true);
+    expect(candidate?.pricing_known).toBe(false);
+    expect(d.estimated_cost_known).toBe(false);
+  });
+
+  it('distinguishes explicitly free runtime pricing from OpenRouter mixed-pool placeholders', () => {
+    const free = routeQuery(SIMPLE_QUERY, ['declaredfree/m']);
+    expect(free.diagnostics!.candidates.find((c) => c.model === 'declaredfree/m')?.pricing_known).toBe(true);
+
+    const openRouter = routeQuery(SIMPLE_QUERY, [
+      'ortest/paid-unknown',
+      'ortest/free-model:free',
+    ]);
+    expect(openRouter.diagnostics!.candidates.find((c) => c.model === 'ortest/paid-unknown')?.pricing_known).toBe(false);
+    expect(openRouter.diagnostics!.candidates.find((c) => c.model === 'ortest/free-model:free')?.pricing_known).toBe(true);
+  });
+});
+
+
+describe('unverified feedback cannot change routing quality priors', () => {
+  beforeEach(() => {
+    resetDiversityState();
+    registerCheapPremium();
+    invalidateProfileCache();
+  });
+
+  it('keeps the quality estimate unchanged when a caller supplies an unverified rating', () => {
+    const before = routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']);
+    const beforeQuality = before.diagnostics!.candidates.find((c) => c.model === 'premium/m')!.quality_score;
+
+    updateModelProfile('premium/m', 100, 999, 1);
+
+    const after = routeQuery(SIMPLE_QUERY, ['cheap/m', 'premium/m']);
+    const afterQuality = after.diagnostics!.candidates.find((c) => c.model === 'premium/m')!.quality_score;
+    expect(afterQuality).toBe(beforeQuality);
   });
 });

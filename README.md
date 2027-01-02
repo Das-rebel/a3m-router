@@ -1,6 +1,6 @@
-# A3M Router — Self-Hosted, Evidence-Driven AI Gateway
+# A3M Router — Adaptive Multi-Model Router for AI Workflows
 
-> A self-hosted, OpenAI-compatible gateway building toward the **evidence layer for multi-model AI operations**. A3M is designed to learn which provider and exact model versions complete your tasks, using customer-controlled execution memory and verifiable outcomes. Production selection remains heuristic; memory-driven routing is currently shadow-only.
+> A self-hosted, OpenAI-compatible multi-model router and execution layer for applications and AI agents. A3M provides task-aware model selection, provider failover and optional parallel ensemble execution. Its compounding intelligence layer is customer-owned, version-aware execution memory. Production `auto` routing remains deterministic; memory-driven selection is currently shadow-only.
 > MIT licensed.
 
 [![npm version](https://img.shields.io/npm/v/adaptive-memory-multi-model-router)](https://www.npmjs.com/package/adaptive-memory-multi-model-router)
@@ -9,17 +9,15 @@
 
 ---
 
-## 🎯 Why A3M: evidence from your workload
+## 🎯 Why A3M: route now, learn over time
 
-**Stop guessing which model is best. Learn what works for your workload.**
+**Connect once. Route across providers. Learn from completed work.**
 
-A3M's long-term aim is to become the **evidence layer for multi-model AI operations**: a self-hosted system that connects task-specific success criteria to real provider/model attempts, verified outcomes and explainable routing decisions.
+A3M is the router and execution surface: a stable gateway for multi-model applications and agents, with deterministic task-aware routing, cost/capability constraints, provider failover and optional parallel ensemble execution. The product's intended differentiator is **customer-owned, version-aware execution memory** that learns which exact provider/model versions complete each customer's tasks.
 
-The intended differentiator is not another routing formula. It is **customer-owned, version-aware execution memory**: a durable record of which provider and exact model version completed which kind of work, under which constraints, at what cost, and with what evidence. Customers should be able to inspect, export and delete that memory.
+The routing and integration surface creates immediate utility. Verified experience memory is designed to make future decisions better for that workload. Neither replaces the other. See [Product Vision](docs/PRODUCT_VISION.md) and [Ecosystem Adoption History](docs/ECOSYSTEM_ADOPTION_HISTORY.md).
 
-Provider breadth, price/latency routing, semantic classification and adaptive algorithms are useful capabilities, but they are not our moat. The product thesis and competitive boundaries are documented in [Product Vision](docs/PRODUCT_VISION.md).
-
-**Status today:** the gateway records privacy-safe request/attempt memory and includes a memory challenger, but the challenger is logging-only. The legacy heuristic remains the production selector. A3M has not yet demonstrated a memory-driven lift on representative real customer workloads.
+**Status today:** the legacy heuristic remains the production selector. Gateway memory and the memory challenger are implemented, but the challenger is logging-only. Parallel ensemble is an optional execution capability, not the default route. A3M has not yet demonstrated a memory-driven lift on representative real customer workloads.
 
 ## ⚡ What it does
 
@@ -35,6 +33,9 @@ Provider breadth, price/latency routing, semantic classification and adaptive al
 - **Health-aware failover** — a provider that fails is retried only for transient errors, then the
   fallback chain moves to the next eligible provider. The provider that actually served the request
   is reported back in the response.
+- **Optional ecosystem resilience** — set `A3M_ECOSYSTEM_ROUTING=1` to enable the ALC soft-derating,
+  verified-quality pheromone rescore and EXP3 anti-starvation floor. It is off by default and its
+  published resilience numbers are simulation results, not measured production lift.
 - **Authenticated by default for non-local deployments** — every route except `GET /health` requires
   `Authorization: Bearer $A3M_API_KEY` when a key is set, and the server refuses to start on a
   non-loopback bind without one.
@@ -142,6 +143,23 @@ Request ─▸ Authentication (A3M_API_KEY) ─▸ Body-size + schema validation
 unifies routing, circuit breaking and budget caps, but it is **not** reachable through the HTTP
 gateway yet.
 
+### Decision-model roadmap
+
+There is **no active Jev decision model** in A3M. `jev-auto` is compatibility only. The current
+production `auto` policy remains the heuristic selector; the memory challenger and Monte Carlo
+policy are experimental shadow paths and cannot change the production decision.
+
+The accepted architecture is an evidence-first, pluggable policy stack: hard eligibility and
+budget gates, task/workflow context, version-aware verified-outcome estimates and a replaceable
+decision policy. **The only active challenger is A3M's evidence/memory policy.** It is compared
+with the legacy production incumbent and simple best-fixed, cheapest-eligible and random controls.
+RouteLLM-style, RouterDC-style, classifier, Monte Carlo and agent-stage alternatives are parked
+research candidates, not active implementation work. No new judge is being selected to replace Jev.
+
+See [ADR-011](docs/decisions/ADR-011-evidence-first-routing-decision-model.md) for the architecture
+and [ADR-013](docs/decisions/ADR-013-one-active-routing-milestone.md) for the binding delivery
+scope, current proving-ground workload and rules for admitting new work.
+
 ---
 
 ## 🌐 HTTP API
@@ -180,12 +198,14 @@ routed model is a local one (Ollama, LM Studio, vLLM).
 
 ## 📊 Measured results
 
-Numbers stated here come from artifacts committed in this repo, so you can reproduce or contest them:
+Each figure below states its provenance: local committed artifacts are reproducible from this repository; external evaluator results link to their original submission threads and retain the review outcome.
 
-- **62.9% cost savings vs always routing to premium-tier models** — 200-query routing benchmark,
-  artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26, 2026-06-03). The same run
-  measured 33.5% exact-tier routing accuracy and 48% adjacent-tier accuracy, i.e. the router sometimes
-  picks a neighbouring tier.
+- **62.9% modeled cost savings vs always routing to premium-tier models** — local 200-query tier-routing
+  artifact [`benchmark-results.json`](benchmark-results.json) (v2.14.26, 2026-06-03). That run recorded
+  **67.0% exact-tier agreement (134/200)** and **96.0% within-one-tier agreement (192/200)**. These
+  are tier-classification/economic metrics, not model-answer accuracy, independently verified task
+  success or an external leaderboard score.
+- **RouterArena historical full-track run:** PR #152 recorded 50.59% genuine free-tier inference accuracy, Arena score 0.5234, about $0.0381/1K, but robustness was 0.0000 and the submission was not merged. The 96.77% / 0.9404 result in PR #189 was rejected by maintainers because 8,015/8,400 responses copied ground-truth labels and additional rows were placeholders; it is invalid and withdrawn. PR #204 remains incomplete. See [the detailed submission history](docs/ECOSYSTEM_ADOPTION_HISTORY.md).
 - Routing-quality evaluations live under [`eval/`](eval/) with their thresholds and baselines; see
   [`docs/CLAIMS_AND_EVIDENCE.md`](docs/CLAIMS_AND_EVIDENCE.md) for the claim → artifact mapping.
 

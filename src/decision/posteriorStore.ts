@@ -304,10 +304,44 @@ export class PosteriorStore {
   exportState(): { schemaVersion: string; quality: Record<string, BetaState>; transport: Record<string, BetaState>; latency: Record<string, RunningStats>; cost: Record<string, RunningStats> } {
     return {
       schemaVersion: POSTERIOR_SCHEMA_VERSION,
-      quality: Object.fromEntries(this.quality),
-      transport: Object.fromEntries(this.transport),
-      latency: Object.fromEntries(this.latency),
-      cost: Object.fromEntries(this.cost),
+      quality: Object.fromEntries([...this.quality].map(([k, v]) => [k, { ...v }])),
+      transport: Object.fromEntries([...this.transport].map(([k, v]) => [k, { ...v }])),
+      latency: Object.fromEntries([...this.latency].map(([k, v]) => [k, { ...v }])),
+      cost: Object.fromEntries([...this.cost].map(([k, v]) => [k, { ...v }])),
     };
+  }
+
+  /**
+   * Restore a snapshot produced by `exportState()`.
+   *
+   * Rejects an unknown schema version. Entries are copied so the caller cannot
+   * mutate the store through the snapshot object. Returns the number of entries
+   * restored across all maps.
+   */
+  importState(state: {
+    schemaVersion: string;
+    quality: Record<string, BetaState>;
+    transport: Record<string, BetaState>;
+    latency: Record<string, RunningStats>;
+    cost: Record<string, RunningStats>;
+  }): number {
+    if (!state || state.schemaVersion !== POSTERIOR_SCHEMA_VERSION) {
+      throw new Error(
+        `Unsupported posterior state schemaVersion: ${String(state?.schemaVersion)}`
+      );
+    }
+    this.quality = new Map(
+      Object.entries(state.quality ?? {}).map(([k, v]) => [k, { ...v }])
+    );
+    this.transport = new Map(
+      Object.entries(state.transport ?? {}).map(([k, v]) => [k, { ...v }])
+    );
+    this.latency = new Map(
+      Object.entries(state.latency ?? {}).map(([k, v]) => [k, { ...v }])
+    );
+    this.cost = new Map(
+      Object.entries(state.cost ?? {}).map(([k, v]) => [k, { ...v }])
+    );
+    return this.quality.size + this.transport.size + this.latency.size + this.cost.size;
   }
 }

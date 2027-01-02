@@ -1,4 +1,7 @@
-# LLMRouterBench Submission - A3M Router v2.14.41
+# Historical LLMRouterBench Submission Draft - A3M Router v2.14.41
+
+> **Status correction (2026-12-31):** upstream PR [#3](https://github.com/ynulihao/LLMRouterBench/pull/3) was closed without merge on 2026-08-26. This document is a historical proposal, not an accepted LLMRouterBench baseline or official ACL'26 result. The old tier-routing figures below were internal A3M measurements, not LLMRouterBench task-answer accuracy.
+
 
 ## ACL'26 Benchmark Submission
 
@@ -46,22 +49,25 @@ A3M Router (Adaptive Memory Multi-Model Router) is an open-source LLM gateway fe
 
 ### 3. Parallel Multi-LLM Execution (Core USP)
 
-Unlike all other routers (litellm, one-api, LibreChat, gpt-researcher) which use **sequential fallback** (try A → B → C), A3M executes **multiple providers in parallel** and merges results via confidence-weighted voting.
+A3M's v2.14.41 design included optional parallel multi-provider execution and confidence-weighted voting alongside sequential fallback. Parallel execution is an optional strategy because it increases total call cost; it is not the default behaviour of the current gateway.
 
 ---
 
-## Performance Metrics
+## Historical performance evidence (keep benchmark labels separate)
 
-| Metric | Value | Notes |
-|--------|-------|-------|
-| Exact Tier Accuracy | 67% | +2pp improvement |
-| ±1 Tier Accuracy | 96% | Top-tier routing |
-| Cost Savings | 62.9% | vs all-premium baseline |
-| Robustness Score | 0.8524 | Highest among submissions |
-| Premium Accuracy | 57.5% | +5.5pp improvement |
-| Routing Latency | ~6ms | 40% faster with Quickselect |
+| Metric | Value | Evidence class |
+|--------|-------|----------------|
+| Exact tier agreement | **67.0% (134/200)** | Local A3M tier-routing artifact, v2.14.26 (\`benchmark-results.json\`) |
+| Within-one-tier agreement | **96.0% (192/200)** | Same local 200-query artifact |
+| Modeled savings vs all-premium | **62.9%** | Same artifact; configured cost model, not billed live spend |
+| RouterArena free-tier run | **50.59% accuracy**, score **0.5234**, ~$0.0381/1K, robustness **0.0000** | Genuine model inference in PR #152, but malformed robustness file and no merge |
+| MMR-Bench PR #4 figures | 67% accuracy, 63.5% savings, 0.86 robustness | Submitter-reported in the merged PR body; no independent run artifact was attached |
 
----
+These local tier metrics are not model-answer accuracy. The RouterArena run is separate from the
+local tier benchmark and was not an accepted leaderboard entry. The 96.77% / 0.9404 RouterArena
+result in PR #189 is invalid and withdrawn because the maintainers found ground-truth-synchronised
+answers and placeholder rows. See the [verified adoption/evaluation ledger](../../docs/ECOSYSTEM_ADOPTION_HISTORY.md)
+and [benchmark scorecard](../../docs/BENCHMARK.md).
 
 ## Algorithm Improvements (v2.14.41)
 

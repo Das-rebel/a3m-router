@@ -58,6 +58,16 @@ export const TOURNAMENT_POLICIES = [
    * the memory policy itself.
    */
   'memory_plus_fallback',
+  /**
+   * Deterministic pseudo-random pick among the candidate pool, seeded per
+   * task. A stateless reference baseline.
+   */
+  'random_eligible',
+  /**
+   * Lowest mean observed cost on the training tasks. A stateless reference
+   * baseline.
+   */
+  'cheapest_eligible',
   'oracle',
 ] as const;
 export type TournamentPolicyName = (typeof TOURNAMENT_POLICIES)[number];
@@ -284,6 +294,8 @@ export interface TournamentPolicyMetrics {
    */
   fallbackRate: number | null;
   selectionCounts: Record<string, number>;
+  /** Selection counts excluding fallback (backoff) trials. */
+  selectedSelectionCounts: Record<string, number>;
   /**
    * Trials where the policy itself chose the candidate, excluding backoff
    * trials. Backoff trials reuse another policy's choice (legacy selector or
@@ -309,6 +321,10 @@ export interface TournamentPolicyMetrics {
   comparisonVsGlobalBaseline: PolicySubsetComparison | null;
   /** Same-task comparison against the historical model on the tasks this policy chose. */
   comparisonVsHistoricalModel: PolicySubsetComparison | null;
+  /** Same-task comparison against the stateless random baseline on the tasks this policy chose. */
+  comparisonVsRandomEligible: PolicySubsetComparison | null;
+  /** Same-task comparison against the stateless cheapest baseline on the tasks this policy chose. */
+  comparisonVsCheapestEligible: PolicySubsetComparison | null;
   /**
    * Full-workload comparison against the legacy A3M selector over the complete
    * holdout, including the tasks where this policy fell back. This is the
@@ -457,6 +473,8 @@ export interface RunTournamentInput {
   nowIso?: string;
   /** Include the training episodes in the result (diagnostics). */
   includeTrainingEpisodes?: boolean;
+  /** Bootstrap resamples for the reported lift intervals (default 2000). */
+  bootstrapSamples?: number;
 }
 
 const STRUCTURED_ONLY: Partial<ChallengerConstraints> = {
@@ -579,6 +597,7 @@ function emptyMetrics(policy: TournamentPolicyName, available = true): Tournamen
     backoffTrials: 0,
     fallbackRate: null,
     selectionCounts: {},
+    selectedSelectionCounts: {},
     selectedTrials: 0,
     selectedVerifiedSuccesses: 0,
     selectedVerifiedFailures: 0,
@@ -590,6 +609,8 @@ function emptyMetrics(policy: TournamentPolicyName, available = true): Tournamen
     selectionCoverage: null,
     comparisonVsGlobalBaseline: null,
     comparisonVsHistoricalModel: null,
+    comparisonVsRandomEligible: null,
+    comparisonVsCheapestEligible: null,
     comparisonVsLegacyFullWorkload: null,
   };
 }
@@ -942,6 +963,53 @@ export async function runModelTournament(
     globalChoice = best && best.rate >= 0 ? best.id : null;
   }
 
+  // ---- 3b. Additional stateless baselines from training observations only ----
+  // Cheapest: lowest mean observed cost on the training tasks.
+  let cheapestChoice: string | null = null;
+  {
+    let best: { id: string; meanCost: number } | null = null;
+    for (const cand of candidates) {
+      let cost = 0;
+      let denom = 0;
+      for (const task of split.training) {
+        for (let repeat = 0; repeat < repeats; repeat++) {
+          const o = observationOutcome(obsFor(task.taskId, cand.candidateId, repeat));
+          if (o.success === null) continue;
+          denom++;
+          cost += o.cost;
+        }
+      }
+      if (denom === 0) continue;
+      const meanCost = cost / denom;
+      if (
+        !best ||
+        meanCost < best.meanCost ||
+        (meanCost === best.meanCost && cand.candidateId < best.id)
+      ) {
+        best = { id: cand.candidateId, meanCost };
+      }
+    }
+    cheapestChoice = best ? best.id : null;
+  }
+
+  // Deterministic pseudo-random pick: a stable hash of task id + split seed.
+  const randomChoice = (taskId: string): string | null => {
+    if (candidates.length === 0) return null;
+    let h = 2166136261;
+    const s2 = `${taskId}|${splitSeed}|${repeats}`;
+    for (let i = 0; i < s2.length; i++) {
+      h ^= s2.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const idx = (h >>> 0) % candidates.length;
+    return candidates[idx].candidateId;
+  };
+
+  const bootstrapSamples =
+    typeof input.bootstrapSamples === 'number' && input.bootstrapSamples > 0
+      ? Math.floor(input.bootstrapSamples)
+      : BOOTSTRAP_SAMPLES;
+
   // ---- 4. Evaluate policies on the locked holdout ----
   interface TaskOutcomeSummary {
     successes: number;
@@ -963,8 +1031,14 @@ export async function runModelTournament(
       const choice = choose(task);
       const isBackoff = choice.backoff === true;
       if (isBackoff) metrics.backoffTrials++;
-      if (choice.candidateId) metrics.selectionCounts[choice.candidateId] =
-        (metrics.selectionCounts[choice.candidateId] ?? 0) + 1;
+      if (choice.candidateId) {
+        metrics.selectionCounts[choice.candidateId] =
+          (metrics.selectionCounts[choice.candidateId] ?? 0) + 1;
+        if (!isBackoff) {
+          metrics.selectedSelectionCounts[choice.candidateId] =
+            (metrics.selectedSelectionCounts[choice.candidateId] ?? 0) + 1;
+        }
+      }
       const summary: TaskOutcomeSummary = { successes: 0, failures: 0, costUsd: 0, backoff: isBackoff };
       // Unique decided tasks: repeated trials of the same task must not
       // inflate the count of tasks the policy actually decided.
@@ -1049,6 +1123,12 @@ export async function runModelTournament(
     // decision, so every task counts as decided. Reported separately from the
     // selected-only efficacy of the memory policy itself.
     memory_plus_fallback: emptyMetrics('memory_plus_fallback'),
+    random_eligible: evaluateChooser('random_eligible', (task) => ({
+      candidateId: randomChoice(task.taskId),
+    })),
+    cheapest_eligible: evaluateChooser('cheapest_eligible', () => ({
+      candidateId: cheapestChoice,
+    })),
     oracle: evaluateChooser('oracle', (task) => {
       // Best observed candidate for THIS task across repeats (reference only).
       let best: { id: string; rate: number; cost: number } | null = null;
@@ -1131,7 +1211,7 @@ export async function runModelTournament(
     // Seeded paired bootstrap over the same task subset, so the reported lift
     // carries an interval instead of a bare point estimate.
     const ci = bootstrapPairedCI(policyRates, baselineRates, {
-      samples: BOOTSTRAP_SAMPLES,
+      samples: bootstrapSamples,
       seed: BOOTSTRAP_SEED,
       confidence: 0.95,
     });
@@ -1157,6 +1237,12 @@ export async function runModelTournament(
       selectedOnly: true,
     });
     byPolicy[policy].comparisonVsHistoricalModel = compareTasks(policy, 'historical_model', {
+      selectedOnly: true,
+    });
+    byPolicy[policy].comparisonVsRandomEligible = compareTasks(policy, 'random_eligible', {
+      selectedOnly: true,
+    });
+    byPolicy[policy].comparisonVsCheapestEligible = compareTasks(policy, 'cheapest_eligible', {
       selectedOnly: true,
     });
     // Total policy impact: the memory policy including its fallbacks, against

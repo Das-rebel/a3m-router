@@ -1,4 +1,14 @@
-# LLMRouterBench Submission - A3M Router v2.14.19
+# Historical LLMRouterBench Proposal - A3M Router v2.14.19
+
+> **Withdrawn historical draft (2026-12-31):** this file is not an accepted LLMRouterBench
+> submission or an official RouterArena result. The A3M LLMRouterBench proposal
+> [PR #3](https://github.com/ynulihao/LLMRouterBench/pull/3) was closed without merge on
+> 2026-08-26. The tier labels and competitor table below were local/author-created comparisons,
+> not a common-pool benchmark evaluation; the quoted 99.5% / $0.0768 / tier-accuracy claims
+> are not validated by this file and must not be repeated as external scores.
+>
+> Use the corrected [benchmark scorecard](../../../docs/BENCHMARK.md) and
+> [adoption history](../../../docs/ECOSYSTEM_ADOPTION_HISTORY.md) for current evidence.
 
 ## Overview
 A3M Router is a deterministic, rule-based LLM router optimized for cost-efficiency.

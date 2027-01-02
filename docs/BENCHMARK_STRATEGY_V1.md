@@ -22,6 +22,16 @@ Do not collapse these into one score. Publish a benchmark scorecard and cost/qua
 frontier. An optional composite rank is allowed only when its formula and weights are
 pre-registered and the component metrics remain visible.
 
+## 1.1 Existing upstream benchmark contributions
+
+A3M's external contribution history is not limited to RouterArena:
+
+- [RouterEval PR #4](https://github.com/MilkThink-Lab/RouterEval/pull/4) was merged on 2026-06-03 as a custom baseline router. Its query-neighbour implementation is a useful retrieval baseline to retain and compare. The merge is not a benchmark rank.
+- [MMR-Bench PR #4](https://github.com/Hunter-Wrynn/MMR-Bench/pull/4) was merged on 2026-06-28 as a multimodal routing submission file. Its PR body reported 67% accuracy, 63.5% cost savings and 0.86 robustness, but no independent benchmark run artifact was attached; treat those figures as author-reported, not validated results.
+- [Awesome LLM Robotics PR #117](https://github.com/GT-RIPL/Awesome-LLM-Robotics/pull/117) and [Awesome LLM Gateways PR #1](https://github.com/wauputr4/awesome-llm-gateways/pull/1) are resource-list contributions, not benchmark results.
+
+See [Ecosystem Adoption History](ECOSYSTEM_ADOPTION_HISTORY.md) for the full status ledger. Do not count closed-unmerged Browser Use/CrewAI/AutoGPT proposals, or an open benchmark PR, as upstream adoption or a score.
+
 ## 2. Recommended public benchmark portfolio
 
 ### P0: direct router comparison
@@ -35,11 +45,21 @@ domains, 44 categories and easy/medium/hard difficulty, with five router-critica
 accuracy, cost, optimality, robustness and latency. It offers an automated evaluation
 framework and a live leaderboard.
 
-**Historical A3M status correction:** A3M's old [PR #144](https://github.com/RouteWorks/RouterArena/pull/144)
-was closed without merging. Its submission description gave expected performance around 76%
-accuracy, not an accepted official score. Later A3M marketing drafts that labelled 0.9404 /
-96.77% as an official accuracy result are withdrawn. The current public RouterArena leaderboard
-checked on 2026-12-27 does not list A3M. Treat the new submission as a fresh benchmark run.
+**Historical A3M status correction:** PRs #113/#120/#144 were closed without merge. A later
+[PR #152](https://github.com/RouteWorks/RouterArena/pull/152) did receive a genuine automated
+full-track evaluation (historical; not an accepted leaderboard entry): 50.59% accuracy, Arena
+score 0.5234, about $0.0381/1K and robustness
+0.0000. Maintainers said its main predictions were genuine free-tier inference, but the robustness
+file was malformed and the submission was later closed as superseded/overlapping. This is a real
+measured run, not an accepted leaderboard entry.
+
+The 96.77% / 0.9404 result from [PR #189](https://github.com/RouteWorks/RouterArena/pull/189)
+was explicitly rejected for an integrity-policy violation: 8,015/8,400 responses were marked as
+ground-truth sync, with additional placeholder rows and fabricated token stubs. That result is
+invalid and must not be quoted. The current [PR #204](https://github.com/RouteWorks/RouterArena/pull/204)
+remains open but was last found incomplete: maintainers requested complete 8,400-row predictions,
+420 robustness predictions, router config and real response/token metadata. No accepted A3M
+leaderboard placement is established.
 
 Important compliance constraint: RouterArena explicitly labels its dataset evaluation-only.
 Do not train, fit, calibrate, tune or construct router data from its prompts, labels, templates
@@ -56,7 +76,32 @@ Fairness checks before submission:
 
 Source: https://github.com/RouteWorks/RouterArena
 
-#### 2.2 LLMRouterBench — broad standardized router comparison
+#### 2.2 RouterEval — reproduce the accepted A3M query-neighbour baseline
+
+Repository: https://github.com/MilkThink-Lab/RouterEval
+
+A3M's [PR #4](https://github.com/MilkThink-Lab/RouterEval/pull/4) was merged on
+2026-06-03 and added a custom baseline that embeds queries, retrieves the top five nearest
+training queries and weights candidate-model scores by similarity. This is an accepted
+implementation contribution, not proof of a leaderboard rank.
+
+Reproduce this baseline inside A3M's common policy/evaluation interface before adding a new
+classifier:
+- train only on permitted training experiences/outcomes; never on locked holdout or benchmark
+  evaluation labels;
+- preserve exact provider/model/version identity and candidate-pool coverage;
+- compare top-k neighbour scoring with structured memory, lexical retrieval, best-fixed and
+  legacy heuristic on matched tasks;
+- report retrieval precision/relevance, effective sample size, calibration, inference/embedding
+  overhead, decision latency and cost per verified success;
+- use chronological/task-family holdouts so near-duplicate prompts and outcome leakage cannot
+  inflate results.
+
+This is the first learned-policy challenger because it reuses a concrete A3M-contributed method
+and directly tests whether semantic neighbours address the broad-retrieval problem recorded in
+[Memory Evaluation Diagnostics](MEMORY_EVALUATION_DIAGNOSTICS.md).
+
+#### 2.3 LLMRouterBench — broad standardized router comparison
 
 Repository: https://github.com/ynulihao/LLMRouterBench
 
@@ -90,7 +135,7 @@ Sources:
 - https://github.com/ynulihao/LLMRouterBench
 - https://github.com/ynulihao/LLMRouterBench/blob/main/README.md
 
-#### 2.3 AutoBench Router Benchmark — anti-fake-savings audit
+#### 2.4 AutoBench Router Benchmark — anti-fake-savings audit
 
 Reports: https://www.autobench.org/reports
 
@@ -120,7 +165,7 @@ These evaluate complete workflows, not just one completion. Keep the same agent 
 system prompt, tool schemas, context/window policy, turn/action budget, sandbox and verifier
 while changing only the routing policy.
 
-#### 2.4 Terminal-Bench 3.0 — terminal and engineering-agent work
+#### 2.5 Terminal-Bench 3.0 — terminal and engineering-agent work
 
 Official page: https://www.tbench.ai/news/terminal-bench-3-0
 
@@ -132,7 +177,7 @@ longer terminal work and non-coding tasks as well as source-code changes.
 Measure verified task pass rate, cost per solved task, elapsed time, tokens, tool/terminal
 actions, retries, and regression failures. Pin Terminal-Bench and Harbor versions.
 
-#### 2.5 SWE-Bench Pro V2 — long-horizon software engineering
+#### 2.6 SWE-Bench Pro V2 — long-horizon software engineering
 
 Leaderboard and protocol:
 https://labs.scale.com/leaderboard/swe_bench_pro_public_v2
@@ -151,7 +196,7 @@ For A3M, route every model invocation inside the same SWE agent/harness and comp
 fixed-model policies. Do not compare a router plus one agent scaffold to another vendor's
 full proprietary agent product.
 
-#### 2.6 BFCL V4 — function calling and tool use
+#### 2.7 BFCL V4 — function calling and tool use
 
 Leaderboard: https://gorilla.cs.berkeley.edu/leaderboard
 
@@ -169,7 +214,7 @@ For A3M, distinguish:
 
 A successful JSON parse is not a successful tool task.
 
-#### 2.7 tau-bench 2.0 — policy-following, multi-turn workflows
+#### 2.8 tau-bench 2.0 — policy-following, multi-turn workflows
 
 Repository: https://github.com/sierra-research/tau2-bench
 
@@ -381,3 +426,131 @@ verification and explicit rollout approval.
 - BFCL V4: https://gorilla.cs.berkeley.edu/leaderboard
 - tau-bench 2.0: https://github.com/sierra-research/tau2-bench
 - SWE-bench Multilingual: https://www.swebench.com/multilingual
+
+## 10. Actual execution results (2026-12-31, PR #85 branch `feat/coding-model-audit-report`)
+
+Status labelling used below: **executed-offline** = no model inference; **selection-only** = RouterArena prediction validation only; **smoke test** = harness check only, not a score; **blocked** = not executed.
+
+### 10.1 Benchmarks and versions actually executed
+
+| Benchmark | Version / pinned input | Status |
+|---|---|---|
+| LLMRouterBench | official `bench-release.tar.gz` from `NPULH/LLMRouterBench` (40 models, 27 datasets, 27,203 tasks in the privacy-safe table) | **executed-offline** |
+| RouterArena (`sub_10`) | pinned RouterArena commit `00cb25a470165b846a24bf3f2112d22dfc5758ce`; `model_cost/model_profiles.yaml` sha256 `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c`; dataset `router_data_10.json` sha256 `96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40` | **selection-only** |
+| Terminal-Bench | `terminal-bench` 0.2.18 (Python 3.12 venv); dataset `terminal-bench-core==0.1.1` (80 tasks cached); Docker 29.8.2 (OrbStack) | **smoke test** (oracle agent) |
+| SWE-bench Pro V2 | not installed / not cached | **blocked** |
+
+### 10.2 Commands that really ran
+
+```bash
+# LLMRouterBench
+node scripts/llmrouterbench_outcome_table.mjs --tarball /tmp/llmrouterbench.tar.gz \
+  --out artifacts/benchmarks/llmrouterbench/outcomes.jsonl \
+  --tasks-out artifacts/benchmarks/llmrouterbench/tasks.jsonl \
+  --summary artifacts/benchmarks/llmrouterbench/coverage.json
+node scripts/run_llmrouterbench_benchmark.mjs \
+  --outcomes artifacts/benchmarks/llmrouterbench/outcomes.jsonl \
+  --tasks artifacts/benchmarks/llmrouterbench/tasks.jsonl \
+  --out artifacts/benchmarks/llmrouterbench-report.json \
+  --md artifacts/benchmarks/llmrouterbench-report.md \
+  --bootstrap-samples 10000 --min-complete-models 20 --min-tasks 50
+
+# RouterArena selection-only (isolated HOME=/tmp/a3m-bench-home, placeholder keys)
+npm run bench:routerarena:profiles -- --pretty --out artifacts/benchmarks/routerarena/a3m-profiles.json
+python3 benchmarks/routerarena/build_manifest.py \
+  --price-file artifacts/benchmarks/routerarena/model_profiles.yaml \
+  --mapping artifacts/benchmarks/routerarena/candidate-mapping.json \
+  --as-of 2026-12-31 \
+  --source https://github.com/RouteWorks/RouterArena/blob/00cb25a470165b846a24bf3f2112d22dfc5758ce/model_cost/model_profiles.yaml \
+  --out artifacts/benchmarks/routerarena/manifest.json
+npm run bench:routerarena:run-manifest -- \
+  --manifest artifacts/benchmarks/routerarena/manifest.json \
+  --out artifacts/benchmarks/routerarena/run-manifest.json --split sub_10 \
+  --dataset-hash 96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40 \
+  --source-commit 00cb25a470165b846a24bf3f2112d22dfc5758ce \
+  --benchmark-name RouterArena --seed 13 --repeats 1 --status completed
+# inside pinned worktree /tmp/ra-upstream-sub10 with the A3MRouter adapter registered:
+HOME=/tmp/a3m-bench-home python3 router_inference/generate_prediction_file.py a3m-router sub_10 --no-optimality
+HOME=/tmp/a3m-bench-home python3 router_inference/check_config_prediction_files.py a3m-router sub_10
+
+# Terminal-Bench harness smoke test (oracle agent, no model inference)
+/tmp/tb-venv/bin/tb datasets download -d terminal-bench-core==0.1.1
+/tmp/tb-venv/bin/tb run -d terminal-bench-core==0.1.1 --n-tasks 5 --agent oracle --output-path /tmp/tb-runs
+```
+
+### 10.3 Result files and SHA-256 hashes
+
+Artifacts live under the gitignored `artifacts/benchmarks/` directory (never commit raw prompts, completions, ground truth or licensed data).
+
+| File | SHA-256 |
+|---|---|
+| `llmrouterbench-report.json` | `5fe4ec42e6ab8d9d08302258c08bee025649df4a468a0d12632c2982de2cfe80` |
+| `llmrouterbench-report.md` | `7383242c6670464ea00d7adee08f86717578acbe5d997de984a5281bc775a6c7` |
+| `routerarena-selection-report.json` | `e8bc581bcfd3811c765eed3e988a7ea4b630bb5ec7262fb58b1f8455b450481b` |
+| `routerarena-selection-report.md` | `3c8860f6447e3444d6983648742821e48b167693d0981153034be0d0072a6308` |
+| `routerarena/manifest.json` | `b8efc72c3e269a9e60813568c8e7cd022c84265648b8cc2c34ca879d71427409` |
+| `routerarena/model_profiles.yaml` | `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c` |
+| `routerarena/router_data_10.json` | `96842944d14c981ef833e7cbcedb4bc1e2ce694d2433fe89b0706ab59f555a40` |
+| `routerarena/a3m-router-sub_10-predictions.json` | `e32a5834ae976e3135aec94fbf9c813bb86ab971cd908862f33e462cc2efc697` |
+| `routerarena/a3m-router-full-predictions.json` | `43f5c3ef131ecaec4378701cd514bfdaa402c9c416ae0dad0cbab80b3ffae597` |
+| `routerarena/a3m-router-robustness-predictions.json` | `36a26fa1944eb2412c82145b67a179000d0f50ae9992f317bfdf3bb0c48f976f` |
+| `terminal-bench-report.json` | `d26c1a29a43be86ac0d4e8ba1ffef274a72df14fa000e7503b95b0990c1c13c4` |
+| `swe-bench-pro-v2-report.json` | `c134fede70fba01404d6b94cca8f25f97e9b80d7e515ad4ccdfb724c6092b9d0` |
+| `comparison-table.md` | `50ac7ea9704b1230464ae340f44812d89da492ee1c6548e98df901ff0e1dea1e` |
+
+### 10.4 Real outcome tables (LLMRouterBench)
+
+- Evaluated: 22 slices; skipped: 8; failed: 0.
+- Lifts available on 21 slices: mean -0.0736, median -0.0517, 4 better, 14 worse, 3 tied.
+- Best: korbench/test +0.0755; worst: gpqa/test -0.3125.
+- Skipped slices: arc-agi/v1, hle/subset_500, hle/test, mmlupro/test_3000, simpleqa/subset_500, simpleqa/test, swe-bench/verified, tau2/test (below 20 complete models or 50 tasks).
+
+| Dataset / split | Tasks | Complete models | Random expected | Cheapest eligible | Best fixed (train split) | Oracle (diagnostic) | A3M memory selected-only | A3M coverage | Lift vs best fixed | Gap to oracle |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| aime/hybrid | 60 | 38 | 0.4640 | 0.6667 | 0.8750 | 0.9667 | 0.5833 | 1.0000 | -0.2917 | 0.3833 |
+| arcc/test | 1172 | 20 | 0.8602 | 0.9382 | 0.9403 | 0.9744 | 0.9424 | 1.0000 | 0.0021 | 0.0320 |
+| arenahard/test | 750 | 35 | 0.3159 | 0.0171 | 0.8347 | 0.9880 | 0.7797 | 0.9867 | -0.0321 | 0.2083 |
+| arenahard_coding/test | 253 | 33 | 0.2757 | 0.0204 | 0.8052 | 0.9960 | 0.7260 | 0.9902 | -0.0517 | 0.2700 |
+| arenahard_creative_writing/test | 250 | 33 | 0.3829 | 0.0206 | 0.9195 | 1.0000 | 0.9438 | 1.0000 | 0.0256 | 0.0562 |
+| arenahard_math/test | 247 | 33 | 0.2280 | 0.0104 | 0.6623 | 0.9514 | 0.6757 | 0.9798 | 0.0000 | 0.2757 |
+| bbh/test | 1080 | 20 | 0.6090 | 0.8264 | 0.8843 | 0.9944 | 0.8241 | 1.0000 | -0.0602 | 0.1704 |
+| emorynlp/test | 697 | 20 | 0.3485 | 0.3441 | 0.3441 | 0.7590 | n/a | 0.0000 | n/a | n/a |
+| finqa/test | 1147 | 20 | 0.5963 | 0.6972 | 0.7473 | 0.8832 | 0.6731 | 0.7930 | -0.0934 | 0.2101 |
+| gpqa/test | 198 | 38 | 0.5258 | 0.4750 | 0.7875 | 1.0000 | 0.4750 | 1.0000 | -0.3125 | 0.5250 |
+| humaneval/test | 164 | 22 | 0.5721 | 0.6212 | 0.9242 | 0.9878 | 0.7879 | 1.0000 | -0.1364 | 0.1999 |
+| kandk/test | 700 | 20 | 0.3356 | 0.4786 | 0.7464 | 0.9957 | 0.6429 | 1.0000 | -0.1036 | 0.3529 |
+| korbench/test | 1250 | 20 | 0.3720 | 0.5360 | 0.5800 | 0.7792 | 0.7925 | 0.1060 | 0.0755 | -0.0133 |
+| livecodebench/test | 1055 | 38 | 0.4878 | 0.6066 | 0.8578 | 0.9213 | 0.7204 | 1.0000 | -0.1374 | 0.2009 |
+| livemathbench/test | 121 | 35 | 0.5277 | 0.7551 | 0.7755 | 0.8512 | 0.7551 | 1.0000 | -0.0204 | 0.0961 |
+| math500/test | 500 | 20 | 0.7010 | 0.9450 | 0.9150 | 0.9880 | 0.9450 | 1.0000 | 0.0300 | 0.0430 |
+| mathbench/test | 150 | 20 | 0.6357 | 0.9167 | 0.9167 | 1.0000 | 0.9167 | 1.0000 | 0.0000 | 0.0833 |
+| mbpp/test | 974 | 20 | 0.5222 | 0.6103 | 0.7436 | 0.9374 | 0.7429 | 0.9974 | 0.0000 | 0.1944 |
+| medqa/test | 1273 | 20 | 0.6123 | 0.7353 | 0.8333 | 0.9843 | 0.6696 | 0.8843 | -0.1752 | 0.3147 |
+| meld/test | 1232 | 20 | 0.4755 | 0.4726 | 0.5619 | 0.8799 | 0.5082 | 0.9939 | -0.0531 | 0.3717 |
+| mmlupro/test_1000 | 1001 | 36 | 0.6386 | 0.6758 | 0.8529 | 0.9690 | 0.6701 | 0.9676 | -0.1830 | 0.2989 |
+| winogrande/valid | 1267 | 20 | 0.6878 | 0.8028 | 0.8323 | 0.9968 | 0.8043 | 0.9980 | -0.0277 | 0.1925 |
+
+### 10.5 RouterArena selection-only (all three tracks)
+
+- 21 A3M profile records inventoried (`artifacts/benchmarks/routerarena/a3m-profiles.json`).
+- Pinned RouterArena commit `00cb25a470165b846a24bf3f2112d22dfc5758ce`; price file `model_cost/model_profiles.yaml` SHA-256 `ebd8cf1fa2969dc3b8d6812478fec4344f19f1e30f3fb7ea2ee503ba83c27d9c`.
+- Candidates (4): `openai/gpt-oss-120b`, `google/gemini-2.5-flash`, `MiniMax-M3`, `gpt-oss-20b`.
+- Official selection-only checks passed for all three tracks (`generate_prediction_file.py --no-optimality` exit 0, `check_config_prediction_files.py` exit 0: ALL CHECKS PASSED):
+
+| Track | Predictions | Distinct models | Top model share | Effective number of models | Distribution |
+|---|---:|---:|---:|---:|---|
+| sub_10 | 809 | 3 | 0.943 | 1.293 | MiniMax-M3: 763, gpt-oss-20b: 26, google/gemini-2.5-flash: 20 |
+| full | 8400 | 3 | 0.952 | 1.254 | MiniMax-M3: 7995, google/gemini-2.5-flash: 209, gpt-oss-20b: 196 |
+| robustness | 420 | 3 | 0.933 | 1.323 | MiniMax-M3: 392, gpt-oss-20b: 22, google/gemini-2.5-flash: 6 |
+
+- **Not an official score.** The adapter is legacy-stateless only (it is not evidence about the memory challenger), RouterArena is evaluation-only (no training/tuning), and the official inference/scoring stage (paid model calls) was not run.
+- Prediction file SHA-256: sub_10 `e32a5834ae976e3135aec94fbf9c813bb86ab971cd908862f33e462cc2efc697`, full `43f5c3ef131ecaec4378701cd514bfdaa402c9c416ae0dad0cbab80b3ffae597`, robustness `36a26fa1944eb2412c82145b67a179000d0f50ae9992f317bfdf3bb0c48f976f`.
+
+### 10.6 Terminal-Bench smoke test
+
+- 5 tasks requested; 4 produced trial results and all 4 resolved (tb reported accuracy 1.0); `eval-mteb` produced no result (17m Docker compose build in the log).
+- Oracle agent only — **not A3M routing, not a benchmark score**.
+
+### 10.7 Known limitations
+
+See `artifacts/benchmarks/benchmark-limitations.md` and `cost-estimate.md`. In short: the LLMRouterBench split reuses evaluation outcomes (exploratory); `legacy_a3m` is unavailable offline; RouterArena is legacy-stateless only; Terminal-Bench is a harness smoke test; SWE-bench Pro V2 is blocked; no paid inference was run; the local dogfood policy is not independent of the candidate code.

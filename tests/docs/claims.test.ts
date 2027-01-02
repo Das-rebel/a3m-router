@@ -84,7 +84,7 @@ const ARTIFACT_LINE =
 
 /** Lines whose purpose is to disavow a claim may quote it. */
 const DISCLAIMER_LINE =
-  /have\s+been\s+removed|not\s+backed|no\s+longer|not\s+reproducible|are\s+not\s+published|claims?\s+that\s+appear|no\s+route[- ]decision|there\s+is\s+no|exposes\s+no|not\s+wired|no\s+longer\s+quoted|cannot\s+be\s+proven|deliberately\s+absent|never\s+claimed/i;
+  /have\s+been\s+removed|not\s+backed|no\s+longer|not\s+reproducible|are\s+not\s+published|claims?\s+that\s+appear|no\s+route[- ]decision|there\s+is\s+no|exposes\s+no|not\s+wired|no\s+longer\s+quoted|cannot\s+be\s+proven|deliberately\s+absent|never\s+claimed|author[- ]reported|not\s+a\s+verified|not\s+validated|not\s+accepted|not\s+an?\s+accepted|not\s+a\s+rank|invalid\s*\/?\s*withdrawn|withdrawn|malformed|superseded|rejected|closed\s+without\s+merge/i;
 
 /**
  * The savings figure the committed benchmark artifact actually backs. A line

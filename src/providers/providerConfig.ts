@@ -58,6 +58,10 @@ export type ProviderSupportLevel = 'declared-only' | 'configured' | 'implemented
 export interface ProviderCost {
   input: number;  // USD per 1M tokens
   output: number; // USD per 1M tokens
+  /** USD per 1M cache-read tokens, when the provider declares it. */
+  cacheRead?: number;
+  /** USD per 1M cache-write tokens, when the provider declares it. */
+  cacheWrite?: number;
 }
 
 export interface ProviderDefinition {
@@ -2003,7 +2007,15 @@ export function loadConfig(configPath?: string): Record<string, ProviderDefiniti
       const config = JSON.parse(raw);
       if (config.providers) {
         for (const [id, provider] of Object.entries(config.providers)) {
-          const prov = provider as Partial<ProviderDefinition>;
+          const prov = { ...(provider as Partial<ProviderDefinition>) };
+          // Configured rates are estimates unless the operator supplies a source.
+          // An omitted price keeps the zero default explicitly unpriced.
+          const suppliedPrice = prov.costPerMillion ?? prov.costPerK;
+          if (suppliedPrice) {
+            prov.costPerK = suppliedPrice;
+            prov.costPerMillion = suppliedPrice;
+            prov.pricingSource = prov.pricingSource ?? 'user-configured estimate';
+          }
           if (_registeredProviders[id]) {
             _registeredProviders[id] = { ..._registeredProviders[id], ...prov };
           } else {
@@ -2079,7 +2091,7 @@ export function getAvailableProviders(): Record<string, ProviderDefinition> {
 // ============================================================
 
 export function registerProvider(id: string, config: Partial<ProviderDefinition>): ProviderDefinition {
-  _registeredProviders[id] = {
+  const registered = {
     id,
     name: config.name || id,
     baseUrl: config.baseUrl || '',
@@ -2093,7 +2105,20 @@ export function registerProvider(id: string, config: Partial<ProviderDefinition>
     models: [],
     ...config,
   } as ProviderDefinition;
-  return _registeredProviders[id];
+  // A default {0,0} placeholder is not evidence that a provider is free.
+  // Keep the documented USD-per-million alias in sync when callers supply
+  // either name, and mark a runtime estimate only when a price was explicit.
+  if (config.costPerMillion && !config.costPerK) {
+    registered.costPerK = config.costPerMillion;
+  }
+  if (config.costPerK && !config.costPerMillion) {
+    registered.costPerMillion = config.costPerK;
+  }
+  if (!registered.pricingSource && (config.costPerK || config.costPerMillion)) {
+    registered.pricingSource = 'runtime-configured estimate';
+  }
+  _registeredProviders[id] = registered;
+  return registered;
 }
 
 export function deregisterProvider(id: string): void {
