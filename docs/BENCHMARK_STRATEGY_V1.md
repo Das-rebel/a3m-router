@@ -4,6 +4,8 @@
 Status: proposed evaluation programme for the V4 implementation branch.
 Date: 2026-12-27.
 
+> **Scope guard (ADR-013 / ADR-016, 2027-01-02):** this document is a staged benchmark reference catalogue, not authorisation to implement adapters or run benchmarks in parallel. The only active proving ground is the existing coding workload pilot. The first decision-grade comparison must use a complete matched outcome matrix or randomised live policy assignment. Do not infer outcomes for unselected candidates or build an off-policy estimator in the initial milestone. Benchmark families below remain deferred until the evidence-to-decision loop is trustworthy and a measured gap justifies each run.
+
 ## 1. What this programme must prove
 
 A3M is an LLM router and an evidence-memory system. The benchmark must evaluate whether
@@ -238,7 +240,7 @@ benchmarks.
 At minimum:
 1. Random eligible candidate.
 2. Cheapest eligible candidate.
-3. Best single global model (selected on training/validation only).
+3. Best fixed eligible model (selected on training/validation only; this is the single fixed-model comparator unless a distinct estimand is pre-registered).
 4. A3M current legacy heuristic.
 5. A3M memory challenger.
 6. Published router baselines supported by that benchmark (e.g. RouteLLM, FrugalGPT,
@@ -279,6 +281,8 @@ Live end-to-end execution:
   privacy-safe evidence store.
 
 Offline and live numbers must be reported separately.
+
+**Counterfactual admissibility:** a candidate not selected for a task has an unobserved outcome. Never code it as a failure or success, and never treat selected-only replay as an unbiased estimate of another policy. The first A3M decision-grade experiment must use either a complete matrix of actually observed and verified candidate outcomes on matched tasks, or randomised live assignment of logical tasks to pre-registered policy arms with assignment probabilities recorded. Do not implement inverse-propensity or doubly robust estimators in the first milestone. When neither design is supported, report `insufficient_evidence`.
 
 ### 4.3 Splits and leakage
 

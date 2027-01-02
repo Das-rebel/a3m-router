@@ -26,6 +26,7 @@ names the artifact that justifies it.
 | [ADR-013](ADR-013-one-active-routing-milestone.md) | One active routing milestone; scope follows evidence | Accepted (delivery policy) | 2027-01-01 | refines ADR-001, ADR-011, ADR-012 |
 | [ADR-014](ADR-014-isolated-verifier-execution.md) | Isolated and reproducible verifier execution; the signing key never enters the sandbox | Accepted | 2026-12-31 | refines ADR-009 and ADR-015; informs ADR-001 |
 | [ADR-015](ADR-015-typed-evidence-and-trajectory-learning.md) | Typed evidence and trajectory-level learning; one verified trajectory is one quality observation | Accepted | 2026-12-31 | refines ADR-009 and ADR-011; informs ADR-001 |
+| [ADR-016](ADR-016-prove-or-reject-memory-routing-hypothesis.md) | Prove or reject the memory-routing hypothesis before continued optimisation | Accepted (evaluation and delivery policy) | 2027-01-02 | refines ADR-013; informs ADR-003, ADR-005, ADR-009, ADR-011 |
 
 ## Graph shape
 
@@ -59,6 +60,12 @@ names the artifact that justifies it.
                             |
                one challenger, one proving workload,
                one end-to-end evidence-to-decision loop
+                            |
+                        ADR-016 prove or reject
+                         the memory hypothesis
+                            |
+               bounded matched or randomised evaluation;
+               one repair cycle, then thesis review if it fails
                             |
                ADR-015 typed evidence; one trajectory =
                one quality observation; hierarchical identity
@@ -132,9 +139,12 @@ as independently verified benchmark performance.
 
 The next implementation sequence is: (1) one canonical runtime decision context and eligible pool, (2) correctly scoped and once-per-trajectory authenticated task evidence, then (3) a pre-registered matched coding-workload comparison with full-workflow economics. The legacy route remains authoritative until the rollout gate passes.
 
+[ADR-016](ADR-016-prove-or-reject-memory-routing-hypothesis.md) makes the memory challenger explicitly falsifiable: the first comparison must use a complete matched outcome matrix or randomised live policy assignment; no off-policy estimator is in the first milestone; a valid failure permits one bounded root-cause repair and fresh holdout, then pauses memory optimisation if it fails again. Missing or unsupported outcomes yield `insufficient_evidence`, never invented counterfactuals.
+
 A new paper, benchmark, integration or brainstorm is not automatically roadmap work. It must identify a measured blocker in this milestone and pass ADR-013's scope gate. ADR-012's preservation decision means compatibility, not a commitment to expand every optional capability.
 
 | Several accepted policy alternatives and preserved execution modes had no single active delivery milestone; the product sequence and PR scope allowed independent workstreams to compete | `docs/decisions/ADR-011-evidence-first-routing-decision-model.md`, `docs/decisions/ADR-012-preserve-router-execution-product.md`, `docs/PRODUCT_VISION.md` §9, PR #85 (98 commits / 74 changed files at ADR-013 adoption) | ADR-013 |
+| Customer-specific memory remains the strategic differentiator but had not earned a reproducible performance advantage; the historical memory replay was negative and exploratory, while other benchmark artifacts were selection-only, invalid or oracle smoke tests | `docs/SOTA_DELIVERY_PLAN.md`, `docs/BENCHMARK_STRATEGY_V1.md` and the historical results recorded in PR #85 | ADR-016 |
 
 ## What the graph does not yet contain
 
